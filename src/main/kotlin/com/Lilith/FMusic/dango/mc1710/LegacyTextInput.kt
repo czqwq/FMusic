@@ -182,6 +182,10 @@ object LegacyTextInput {
         val field = textField ?: return false
         val proxy = try {
             Proxy.newProxyInstance(iface.classLoader, arrayOf(iface), InvocationHandler { self, m, args ->
+                // 必须把 when 的结果返回给 InvocationHandler：Proxy 生成的 equals/hashCode/toString
+                // 直接拿这个返回值。曾经写成 when 语句 + 后面无条件 null，结果 equals 永远返回 null：
+                // lwjgl3ify 的 removeKeyboardListener 是 ArrayList.remove(listener)，拆箱 Boolean 时 NPE
+                // 被我们的 catch 吞掉，监听器从来没被移除 → 每次重开界面多注册一个 → 打字重复。
                 when (m.name) {
                     // 输入法 / 普通按键提交的文本：SDL 已经把整段给你了
                     "onTextEvent" -> {
@@ -191,14 +195,18 @@ object LegacyTextInput {
                         } catch (_: Throwable) {
                             null
                         }
-                        if (!text.isNullOrEmpty()) onText?.invoke(text)
+                        // 只让当前注册的这一个代理派发：即使移除失败（例如旧版残留的监听器还在列表里），
+                        // 残留代理也不会把同一段文本再送一遍。
+                        if (self === listener && !text.isNullOrEmpty()) onText?.invoke(text)
+                        Unit // void 方法，Proxy 会忽略这个返回值
                     }
-                    // Proxy 必须自己实现这三个 Object 方法
+                    // Proxy 必须自己实现这三个 Object 方法（equals/hashCode 必须和身份比较一致）
                     "hashCode" -> System.identityHashCode(self)
                     "equals" -> self === args?.firstOrNull()
                     "toString" -> "FMusicTextInput"
+                    // KeyboardListener 的 onKeyEvent 等其它方法都是 void：返回 null 即可
+                    else -> null
                 }
-                null
             })
         } catch (t: Throwable) {
             warnOnce(t)

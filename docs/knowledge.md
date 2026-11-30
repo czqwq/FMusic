@@ -1412,5 +1412,57 @@ PNS 频带原本应该解成"能量正确的噪声", 写错后变成静音, 听�
 - SDL (lwjgl3ify) 下 "key event 里带的字符" 与 "text event" 是两份, 只用其中一份, 否则重复输入。
 - 窗口级的输入开关 (SDL 文本输入) 必须跟着界面生命周期严格复位, 否则会波及原版聊天和其它 mod。
 
+## 41. 输入框打字重复: 动态代理的 InvocationHandler 把 equals/hashCode 返回值丢了 (2026-11-30)
+
+### 现象
+
+- 打开内置播放器 (`M`) 后在搜索框 / 歌单筛选框 / 设置路径框打字: 按一次键或输入一个汉字,
+  框里出现 **多个重复字符**; **界面重开的次数越多, 重复的字符越多** (每重开一次 +1 份)。
+- 英文和输入法提交的中文都一样重复; 从 lwjgl3ify 侧看, `InputEvents.keyboardListeners` 只增不减。
+
+### 根因
+
+`LegacyTextInput.subscribe()` 用 `Proxy.newProxyInstance` + `InvocationHandler` 注册
+`InputEvents.KeyboardListener`。handler 里 `when (m.name)` 只当**语句**用, 之后无条件 `return null`,
+于是三个 Object 方法分支算出的结果全被丢弃:
+
+- `equals` 返回 null → `InputEvents.removeKeyboardListener` 是 `ArrayList.remove(listener)`,
+  内部 `o.equals(element)` 拆箱 Boolean 时 NPE, 被 `unsubscribe()` 的
+  `catch (t: Throwable)` 吞掉 → **监听器从来没有被真正移除**;
+- 每次重开界面 `initGui()` 又 `subscribe()` 一个新代理, 旧的都留在列表里;
+  打字时 `injectTextEvent` 遍历列表, 每个残留代理都把同一段文本派给**当前**回调 → 重复 n 份;
+- `hashCode` / `toString` 返回 null 同样会污染任何用哈希容器或字符串拼接的调用方。
+
+### 修复
+
+- `LegacyTextInput.kt`: 把 `when` 改成**表达式**直接作为 handler 的返回值 —
+  `onTextEvent` 分支显式返回 `Unit` (void 方法, Proxy 忽略返回值), 其它方法 `else -> null`;
+- 顺带加一道守卫: `onTextEvent` 只在 `self === listener` (当前注册的代理) 时派发,
+  以后即使再出现"移除失败"的回归, 残留代理也不会重复输入。
+
+### 验证
+
+- `./gradlew compileKotlin` / `./gradlew build` **BUILD SUCCESSFUL**。
+- `javap -p -c` 检查编译产物 `subscribe$lambda$0`: `hashCode` 分支 `Integer.valueOf`、
+  `equals` 分支 `Boolean.valueOf`、`toString` 分支返回 `"FMusicTextInput"`, 最后统一 `areturn`,
+  不再是无条件 null。
+- `tmp/imetest/ProxyFixProbe.java` (真实 `lwjgl3ify-3.0.33-dev.jar` + 反射读 `keyboardListeners`):
+  - 旧 handler 复现: remove 时 NPE、监听器残留、重开一次变 2 个、一次输入派发 2 次;
+  - 修复后: equals/hashCode/toString 返回值正确、remove 后列表为空、
+    200 轮 add/remove 不残留、残留代理不派发、TextEvent 文本正常送达。
+- `tmp/imetest/KotlinRealProbe.java`: 直接执行**编译产物里的真实 `LegacyTextInput`**
+  (最小桩覆盖它只引用不执行到的 `Loader` / `Keyboard` / `DangoLogger`) + 真实 lwjgl3ify jar:
+  - `subscribe()` 出来的代理 `equals(self)=true`、`equals(other)=false`、
+    `hashCode()==identityHashCode`、`toString()=="FMusicTextInput"`、TextEvent 文本送达;
+  - `unsubscribe()` 后 `keyboardListeners` 为空; 100 轮 subscribe/unsubscribe 数量始终 1 → 0;
+  - 残留旧代理被 `self === listener` 挡住不派发; resize 重复 `subscribe` 不重复注册。
+- 实机 (进游戏反复开关界面打字确认不重复) 仍待验证。
+
+### 教训
+
+- Kotlin 的 `when` 当语句用不会报错; 而 `Proxy` 的 Object 方法 (equals/hashCode/toString)
+  必须由 handler **返回**结果。漏 return 的症状出现在容器代码里 (NPE 被上层 catch 吞掉),
+  从注册点完全看不出来。
+- 成对的全局 add/remove 监听器, 真机验证要包含"重开 N 次后监听器数量不增长"这一项。
 
 
