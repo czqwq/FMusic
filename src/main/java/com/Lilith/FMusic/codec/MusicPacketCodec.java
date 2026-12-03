@@ -2,12 +2,17 @@ package com.Lilith.FMusic.codec;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
 public class MusicPacketCodec {
 
+    // Existing readers consume only the URL. Appending metadata retains both the PLAY ordinal and its URL encoding.
+    private static final int PLAY_HEADER_MARKER = 0x464D4801;
     public static final CommandType[] types = CommandType.values();
 
     public static ByteBuf pack(MusicPack pack) {
@@ -25,6 +30,17 @@ public class MusicPacketCodec {
             case PLAY:
                 MusicPack.StringMusicPack pack1 = (MusicPack.StringMusicPack) pack;
                 writeString(buf, pack1.data);
+                if (pack instanceof MusicPack.PlayMusicPack) {
+                    Map<String, String> headers = ((MusicPack.PlayMusicPack) pack).headers;
+                    if (!headers.isEmpty()) {
+                        buf.writeInt(PLAY_HEADER_MARKER);
+                        buf.writeByte(headers.size());
+                        headers.forEach((name, value) -> {
+                            writeString(buf, name);
+                            writeString(buf, value);
+                        });
+                    }
+                }
                 break;
             case LYRIC:
                 MusicPack.LyricMusicPack pack2 = (MusicPack.LyricMusicPack) pack;
@@ -68,11 +84,31 @@ public class MusicPacketCodec {
     }
 
     private static String readString(ByteBuf buf) {
+        return readString(buf, Integer.MAX_VALUE);
+    }
+
+    private static String readString(ByteBuf buf, int limit) {
         int size = buf.readInt();
+        if (size < 0 || size > limit || size > buf.readableBytes()) {
+            throw new IllegalArgumentException("Invalid music packet string length");
+        }
         byte[] temp = new byte[size];
         buf.readBytes(temp);
 
         return new String(temp, StandardCharsets.UTF_8);
+    }
+
+    private static Map<String, String> readPlayHeaders(ByteBuf buf) {
+        if (buf.readableBytes() < 5 || buf.readInt() != PLAY_HEADER_MARKER) return Collections.emptyMap();
+        int count = buf.readUnsignedByte();
+        if (count > PlayHeaders.MAX_HEADERS) return Collections.emptyMap();
+        Map<String, String> headers = new LinkedHashMap<>();
+        try {
+            for (int i = 0; i < count; i++) headers.put(readString(buf, 32), readString(buf, PlayHeaders.MAX_VALUE));
+            return buf.isReadable() ? Collections.emptyMap() : headers;
+        } catch (IndexOutOfBoundsException | IllegalArgumentException ignored) {
+            return Collections.emptyMap();
+        }
     }
 
     public static MusicPack decode(ByteBuf buf) {
@@ -84,8 +120,10 @@ public class MusicPacketCodec {
         CommandType type1 = types[type];
         MusicPack pack;
         switch (type1) {
-            case INFO:
             case PLAY:
+                pack = new MusicPack.PlayMusicPack(readString(buf), readPlayHeaders(buf));
+                break;
+            case INFO:
             case IMG:
             case HUD_DATA:
                 pack = new MusicPack.StringMusicPack(type1, readString(buf));

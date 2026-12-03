@@ -7,13 +7,12 @@ import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
-import kotlin.math.tanh
 
 /**
  * 10 段均衡器：每段一个峰值滤波器（RBJ Audio EQ Cookbook 的公式），串起来。
- * 前级增益自动算：整条频响最高抬了多少 dB 就整体压多少，最后再过一道软限幅，开大了也不爆音。
+ * 前级增益自动算：整条频响最高抬了多少 dB 就整体压多少。
  *
- * 一次解码一个实例（滤波器有状态），输入输出都是交错的 16 位 PCM，原地改。
+ * 一次解码一个实例（滤波器有状态），原地处理浮点 PCM，由输出链统一限幅。
  */
 class Equalizer(private val channels: Int, private val rate: Int) {
 
@@ -87,10 +86,11 @@ class Equalizer(private val channels: Int, private val rate: Int) {
         preamp = 10f.pow(autoPreampDb(gains) / 20f)
     }
 
-    fun process(pcm: ShortArray, len: Int, gains: FloatArray) {
+    internal fun process(pcm: FloatArray, len: Int, gains: FloatArray) {
         update(gains)
         val frames = len / channels
         val g = preamp
+        var broken = false
         for (f in 0 until frames) {
             for (ch in 0 until channels) {
                 val idx = f * channels + ch
@@ -104,30 +104,17 @@ class Equalizer(private val channels: Int, private val rate: Int) {
                     s[o + 3] = s[o + 2]; s[o + 2] = y
                     x = y
                 }
-                pcm[idx] = limit(x)
+                if (!x.isFinite()) {
+                    broken = true
+                    x = 0f
+                }
+                pcm[idx] = x
             }
         }
         // 算出了 NaN / 无穷：滤波器状态清零，不然会一直没声
         if (broken) {
-            broken = false
             for (st in state) java.util.Arrays.fill(st, 0f)
         }
-    }
-
-    private var broken = false
-
-    /** 软限幅：26000 以下原样，以上用 tanh 压进剩下的余量里 */
-    private fun limit(x: Float): Short {
-        if (!x.isFinite()) {
-            broken = true
-            return 0
-        }
-        val knee = 26000f
-        val ax = abs(x)
-        if (ax <= knee) return x.toInt().toShort()
-        val room = 32767f - knee
-        val y = knee + room * tanh((ax - knee) / room)
-        return (if (x < 0) -y else y).toInt().toShort()
     }
 }
 

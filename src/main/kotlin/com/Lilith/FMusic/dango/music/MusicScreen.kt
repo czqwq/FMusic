@@ -10,6 +10,9 @@ import com.Lilith.FMusic.dango.musicui.CommentsPage
 import com.Lilith.FMusic.dango.musicui.ContextMenu
 import com.Lilith.FMusic.dango.musicui.GridPage
 import com.Lilith.FMusic.dango.musicui.Library
+import com.Lilith.FMusic.dango.musicui.ListeningPage
+import com.Lilith.FMusic.dango.musicui.LyricsPage
+import com.Lilith.FMusic.dango.musicui.RequestsPage
 import com.Lilith.FMusic.dango.musicui.LoginDialog
 import com.Lilith.FMusic.dango.musicui.Page
 import com.Lilith.FMusic.dango.musicui.PageSnapshot
@@ -49,6 +52,13 @@ class MusicScreen(
     private val platform get() = DangoClient.platform
 
     internal val ui = Ui()
+    internal var captureSample: com.Lilith.FMusic.dango.debug.DangoCaptureSample? = null
+    internal fun captureCredentialStorage() = settings.captureCredentialStorage()
+    internal var openDebug: (() -> Unit)? = null
+    private var debugKeyProgress = 0
+    internal val settingsDebugAction: (() -> Unit)?
+        get() = openDebug.takeIf { debugKeyProgress == DEBUG_KEYS.size && ScreenState.page == Page.SETTINGS }
+    private var appleConnection = ""
     internal val sidebar = Sidebar(this)
     internal val tracks = TracksPage(this)
     internal val login = LoginDialog(this)
@@ -57,12 +67,17 @@ class MusicScreen(
     /** 当前歌曲的网易云评论页 */
     internal val comments = CommentsPage(this)
     private val settings = SettingsPage(this, module)
+    private val listeningPage = ListeningPage(this)
+    private val lyricsPage = LyricsPage(this)
+    private val requestsPage = RequestsPage(this, module)
     /** 歌曲列表行上的右键菜单（目前只有"发送到点歌系统"） */
     private val songMenu = ContextMenu(ui)
 
     /** 有输入框在打字（搜索、筛选、设置里改数值 / 颜色、评论输入）：平台层据此让系统输入法可用 */
     val textInputActive: Boolean
-        get() = sidebar.searchFocused || tracks.filterFocused || settings.editing || comments.editing
+        get() = sidebar.searchFocused || tracks.filterFocused || settings.editing || comments.editing ||
+            (ScreenState.page == Page.LISTENING && listeningPage.focused) ||
+            (ScreenState.page == Page.REQUESTS && requestsPage.focused)
     private val bar = PlayerBar(this, module)
 
     private var openedAt = 0L
@@ -81,8 +96,9 @@ class MusicScreen(
         openKeyHeld = platform.isKeyDown(module.openKey.value)
         if (ScreenState.context == null) ScreenState.context = DangoClient.gfx.newCanvas()
         openedAt = System.currentTimeMillis()
+        if (captureSample != null) return
         Library.ensureSource()
-        NativeAccounts.refreshProfile(MusicSources.selected)
+        refreshAccount(MusicSources.selected)
         if (Library.playlists.isEmpty()) Library.reloadPlaylists()
         else if (Library.stale) Library.softRefresh()
         Library.loadRecommend()
@@ -97,6 +113,7 @@ class MusicScreen(
         settings.commitEdit()
         settings.stopDrag()
         tracks.scrollbarUp()
+        tracks.cancelQueueDrag()
     }
 
     private fun opacity(now: Long): Float = if (closingAt == 0L) {
@@ -110,7 +127,7 @@ class MusicScreen(
     internal fun selectSource(source: MusicSource) {
         if (source == MusicSources.selected) return
         module.selectSource(source)
-        NativeAccounts.refreshProfile(source)
+        refreshAccount(source)
         sidebar.searchText = ""
         sidebar.searchFocused = false
         ScreenState.lastQuery = ""
@@ -119,11 +136,16 @@ class MusicScreen(
         go(Page.HOME)
     }
 
+    private fun refreshAccount(source: MusicSource) {
+        if (source == MusicSource.APPLE) AppleWebPlayer.restoreNativeIfNeeded()
+        else NativeAccounts.refreshProfile(source)
+    }
+
     internal fun go(p: Page) {
         songMenu.close()
         comments.close()
         tracks.clearFilter()
-        ScreenState.page = p
+        setPage(p)
         ScreenState.backPage = null
         ScreenState.trail.clear()
         ScreenState.artist = null
@@ -141,12 +163,12 @@ class MusicScreen(
         songMenu.close()
         comments.close()
         if (ScreenState.page == Page.SETTINGS) {
-            ScreenState.page = ScreenState.settingsBack
+            setPage(ScreenState.settingsBack)
             return
         }
         val b = ScreenState.backPage
         if (b != null) {
-            ScreenState.page = b
+            setPage(b)
             ScreenState.backPage = null
             return
         }
@@ -157,13 +179,25 @@ class MusicScreen(
             return
         }
         if (ScreenState.opened?.id != snap.opened?.id) tracks.clearFilter()
-        ScreenState.page = snap.page
+        setPage(snap.page)
         ScreenState.opened = snap.opened
         ScreenState.backPage = snap.backPage
         ScreenState.artist = snap.artist
         ScreenState.lastQuery = snap.lastQuery
         tracks.resetScroll()
         grid.resetScroll()
+    }
+
+    internal fun toggleLyricsPage() {
+        if (ScreenState.page == Page.LYRICS) {
+            goBack()
+            return
+        }
+        blurTextFields()
+        songMenu.close()
+        pushTrail()
+        ScreenState.backPage = null
+        setPage(Page.LYRICS)
     }
 
     /** 记下现在的界面，之后"返回"能回到这里 */
@@ -179,10 +213,10 @@ class MusicScreen(
         val cur = ScreenState.artist
         if (ScreenState.page == Page.ARTIST && cur != null && cur.source == ref.source &&
             ((ref.id.isNotEmpty() && cur.id == ref.id) || (ref.id.isEmpty() && cur.name == ref.name))) return
-        if (ScreenState.page == Page.SETTINGS) ScreenState.page = ScreenState.settingsBack
+        if (ScreenState.page == Page.SETTINGS) setPage(ScreenState.settingsBack)
         pushTrail()
         tracks.clearFilter()
-        ScreenState.page = Page.ARTIST
+        setPage(Page.ARTIST)
         ScreenState.artist = ref
         ScreenState.backPage = null
         tracks.resetScroll()
@@ -202,7 +236,7 @@ class MusicScreen(
         }
         songMenu.close()
         ScreenState.backPage = ScreenState.page
-        ScreenState.page = Page.COMMENTS
+        setPage(Page.COMMENTS)
         comments.open(track)
         tracks.resetScroll()
         grid.resetScroll()
@@ -214,7 +248,7 @@ class MusicScreen(
         if (fromArtist) pushTrail()
         if (ScreenState.opened?.id != p.id) tracks.clearFilter()
         ScreenState.opened = p
-        ScreenState.page = Page.PLAYLIST
+        setPage(Page.PLAYLIST)
         ScreenState.backPage = if (fromArtist) null else from
         tracks.resetScroll()
         tracks.resetCoverflow()
@@ -228,7 +262,7 @@ class MusicScreen(
         sidebar.searchFocused = false
         tracks.clearFilter()
         if (ScreenState.page != Page.SEARCH) ScreenState.backPage = ScreenState.page
-        ScreenState.page = Page.SEARCH
+        setPage(Page.SEARCH)
         tracks.resetScroll()
         tracks.resetCoverflow()
         ScreenState.lastQuery = q
@@ -240,10 +274,10 @@ class MusicScreen(
         blurTextFields()
         settings.bindingKey = null
         if (ScreenState.page == Page.SETTINGS) {
-            ScreenState.page = ScreenState.settingsBack
+            setPage(ScreenState.settingsBack)
         } else {
             ScreenState.settingsBack = ScreenState.page
-            ScreenState.page = Page.SETTINGS
+            setPage(Page.SETTINGS)
             settings.resetScroll()
         }
     }
@@ -257,6 +291,9 @@ class MusicScreen(
     internal fun blurTextFields() {
         sidebar.searchFocused = false
         tracks.filterFocused = false
+        settings.blurSearch()
+        listeningPage.click(null)
+        requestsPage.blur()
     }
 
     // ---------------------------------------------------------------- 绘制
@@ -264,6 +301,13 @@ class MusicScreen(
     /** 每帧调用 */
     @JvmOverloads
     fun render(menuBackdropReady: Boolean = false) {
+        if (captureSample == null && MusicSources.selected == MusicSource.APPLE) {
+            val connection = AppleWebPlayer.authState
+            if (connection != appleConnection) {
+                appleConnection = connection
+                Library.refreshAll()
+            }
+        }
         if (closed) return
         val alpha = opacity(System.currentTimeMillis())
         if (closingAt != 0L && alpha <= 0f) {
@@ -548,6 +592,9 @@ class MusicScreen(
         settings.area = LayoutBounds()
         artistPage.area = LayoutBounds()
         comments.area = LayoutBounds()
+        listeningPage.area = LayoutBounds()
+        lyricsPage.area = LayoutBounds()
+        requestsPage.area = LayoutBounds()
 
         val s = ScreenState
         // 设置页的标签切换有自己的过渡动画，不算换页（否则整页会从透明重新淡入，看起来闪一下）
@@ -557,10 +604,21 @@ class MusicScreen(
             pageKey = key
             ui.pageAt = System.currentTimeMillis()
             tracks.onPageChanged()
+            if (s.page != Page.SETTINGS) settings.clearSearch()
+            if (s.page != Page.LISTENING) listeningPage.click(null)
+            if (s.page != Page.REQUESTS) requestsPage.blur()
         }
 
         when (s.page) {
             Page.HOME -> {
+                if (MusicSources.selected == MusicSource.APPLE || captureSample?.apple == true) {
+                    val cards = captureSample?.takeIf { it.apple }?.appleCards
+                        ?: Library.recommend ?: AppleMusicSource.shortcuts()
+                    val status = if (captureSample?.apple == true) I18n.text("Catalog and personal library")
+                        else AppleWebPlayer.message.ifBlank { I18n.text("Catalog and personal library") }
+                    grid.draw(body, "Apple Music", I18n.message(status), cards, Library.recommendLoading && cards.isEmpty())
+                    return
+                }
                 val rec = Library.recommend
                 val items = if (rec.isNullOrEmpty()) Library.playlists else rec
                 val label = if (rec.isNullOrEmpty()) I18n.text("Your playlists") else I18n.text("Recommended playlists")
@@ -573,6 +631,9 @@ class MusicScreen(
             Page.SETTINGS -> settings.draw(body)
             Page.ARTIST -> artistPage.draw(body)
             Page.COMMENTS -> comments.draw(body)
+            Page.LISTENING -> listeningPage.draw(body)
+            Page.LYRICS -> lyricsPage.draw(body)
+            Page.REQUESTS -> requestsPage.draw(body)
             else -> tracks.draw(body)
         }
     }
@@ -602,6 +663,7 @@ class MusicScreen(
         if (module.handleHotkey(mouseKey)) return
         // 鼠标侧键 / 右键：在歌曲列表的某一行上弹出右键菜单，其它地方还是返回上一页
         if (mouseButton == 1 || mouseButton == 3) {
+            tracks.cancelQueueDrag()
             if (songMenu.isOpen) {
                 songMenu.close()
                 return
@@ -635,10 +697,14 @@ class MusicScreen(
         if (tracks.scrollbarDown(mx, my)) return
         val hit = ui.hits.firstOrNull { it.first.contains(mx, my) }
         settings.onClickElsewhere(hit)
+        listeningPage.click(hit)
+        requestsPage.click(hit)
         comments.onClickElsewhere(hit)
         if (hit == null || hit.first !== sidebar.searchRect) sidebar.searchFocused = false
         if (hit == null || !sidebar.isMenuHit(hit.first)) sidebar.menuOpen = false
         if (hit == null || hit.first !== tracks.filterRect) tracks.filterFocused = false
+        if (!bar.popupRect.contains(mx, my) && tracks.queueMouseDown(mx, my)) return
+        if (!bar.popupRect.contains(mx, my) && tracks.coverMouseDown(mx, my) { hit?.second?.invoke() }) return
         hit?.second?.invoke()
     }
 
@@ -653,11 +719,23 @@ class MusicScreen(
             tracks.scrollbarDrag((platform.mouseY / ui.scale).toInt())
             return
         }
+        if (!login.visible && tracks.coverMouseMove((platform.mouseX / ui.scale).toInt())) return
         if (!login.visible) bar.mouseDrag(ui.mx, ui.my)
     }
 
-    fun mouseReleased() {
+    fun mouseReleased(mouseButton: Int) {
         if (module.openKey.value < 0) openKeyHeld = false
+        if (mouseButton == 0) {
+            val mx = (platform.mouseX / ui.scale).toInt()
+            val my = (platform.mouseY / ui.scale).toInt()
+            if (closingAt == 0L && !closed && !login.visible && !bar.popupRect.contains(mx, my)) {
+                tracks.queueMouseUp(mx, my)
+                tracks.coverMouseUp(mx, my)
+            } else {
+                tracks.cancelQueueDrag()
+                tracks.cancelCoverDrag()
+            }
+        }
         endWindowDrag()
         bar.mouseUp()
         tracks.scrollbarUp()
@@ -675,6 +753,9 @@ class MusicScreen(
         when {
             bar.add.open && bar.add.panelRect.contains(lx, ly) -> bar.add.scroll(wheel)
             settings.area.contains(lx, ly) -> settings.scroll(wheel)
+            listeningPage.area.contains(lx, ly) -> listeningPage.scroll(wheel)
+            lyricsPage.area.contains(lx, ly) -> lyricsPage.scroll(wheel)
+            requestsPage.area.contains(lx, ly) -> requestsPage.scroll(wheel)
             sidebar.listArea.contains(lx, ly) -> sidebar.scrollBy(step)
             grid.area.contains(lx, ly) -> grid.scroll(wheel)
             artistPage.area.contains(lx, ly) -> artistPage.scroll(wheel)
@@ -686,7 +767,7 @@ class MusicScreen(
     // ---------------------------------------------------------------- 键盘
 
     /** 按键：[keyCode] 是 [Keys] 键码 */
-    fun keyTyped(typedChar: Char, keyCode: Int) {
+    fun keyTyped(typedChar: Char, keyCode: Int, repeat: Boolean = false) {
         if (closingAt != 0L || closed) {
             if (keyCode == module.openKey.value) module.consumeOpenKey()
             return
@@ -700,8 +781,12 @@ class MusicScreen(
             login.keyTyped(keyCode)
             return
         }
+        if (keyCode == Keys.ESCAPE && tracks.cancelQueueDrag()) return
+        if (handleDebugKey(keyCode, repeat)) return
         // 正在输入 / 录按键的地方先拿走按键
         if (settings.keyTyped(typedChar, keyCode)) return
+        if (ScreenState.page == Page.LISTENING && listeningPage.keyTyped(typedChar, keyCode)) return
+        if (ScreenState.page == Page.REQUESTS && requestsPage.keyTyped(typedChar, keyCode)) return
         if (sidebar.keyTyped(typedChar, keyCode)) return
         if (tracks.filterKeyTyped(typedChar, keyCode)) return
         if (comments.keyTyped(typedChar, keyCode)) return
@@ -728,11 +813,37 @@ class MusicScreen(
         }
     }
 
+    private fun handleDebugKey(keyCode: Int, repeat: Boolean): Boolean {
+        if (debugKeyProgress == DEBUG_KEYS.size) return false
+        if (openDebug == null || ScreenState.page != Page.SETTINGS || textInputActive ||
+            settings.capturingKey || platform.ctrlDown) {
+            debugKeyProgress = 0
+            return false
+        }
+        if (keyCode <= Keys.NONE) return false
+        if (repeat) return debugKeyProgress > 0 || keyCode == DEBUG_KEYS[0]
+        if (keyCode == DEBUG_KEYS[debugKeyProgress]) {
+            debugKeyProgress++
+            return true
+        }
+        if (debugKeyProgress == 0) return false
+        debugKeyProgress = 0
+        return true
+    }
+
+    private fun setPage(page: Page) {
+        if (ScreenState.page != page) debugKeyProgress = 0
+        ScreenState.page = page
+    }
+
     /** 松开打开键后，下一次按下才是关闭；长按重复事件不算新按下。 */
     fun keyReleased(keyCode: Int) {
         if (keyCode == module.openKey.value) openKeyHeld = false
     }
 }
+
+private val DEBUG_KEYS = intArrayOf(Keys.UP, Keys.UP, Keys.DOWN, Keys.DOWN,
+    Keys.LEFT, Keys.RIGHT, Keys.LEFT, Keys.RIGHT, Keys.B, Keys.A)
 
 /** 播放器窗口最小多大（逻辑像素）：再小侧栏和播放栏就排不下了 */
 private const val MIN_WIN_W = 880f

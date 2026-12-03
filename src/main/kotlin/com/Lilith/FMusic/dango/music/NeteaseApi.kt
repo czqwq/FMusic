@@ -56,7 +56,7 @@ object NeteaseApi {
     private const val UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
-    private val cookieFile: File get() = DangoMusic.instance.clientDir.resolve("netease_cookie.txt").toFile()
+    private val cookieFile: File get() = DangoMusic.instance.credentials.path("netease_cookie.txt").toFile()
 
     @Volatile var nickname: String = ""
         private set
@@ -67,9 +67,10 @@ object NeteaseApi {
 
     /** 读 cookie 文件；只填了 MUSIC_U 的值也行 */
     private fun cookie(): String {
-        val f = cookieFile
-        if (!f.isFile) return ""
-        var c = String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).trim()
+        val path = try { cookieFile.toPath() } catch (_: java.io.IOException) { return "" }
+        if (!Files.isRegularFile(path)) return ""
+        var c = try { String(Files.readAllBytes(path), StandardCharsets.UTF_8).trim() }
+            catch (_: java.io.IOException) { return "" }
         if (c.isEmpty()) return ""
         if (!c.contains("=")) c = "MUSIC_U=$c"
         return c
@@ -114,11 +115,11 @@ object NeteaseApi {
 
     /** 第一次运行时创建一个带说明的空 cookie 文件，方便用户找到位置 */
     fun ensureCookieFile() {
-        val f = cookieFile
-        if (f.exists()) return
         try {
+            val f = cookieFile
+            if (f.exists()) return
             f.parentFile.mkdirs()
-            f.writeText("", StandardCharsets.UTF_8)
+            Files.createFile(f.toPath())
         } catch (_: Exception) {
         }
     }
@@ -503,6 +504,13 @@ object NeteaseApi {
         lastSearchError = errors.joinToString(", ")
         if (errors.isNotEmpty()) DangoLogger.warn("NetEase search failed: {}", lastSearchError)
         return emptyList()
+    }
+
+    internal fun findSong(id: Long): NeteaseTrack? {
+        if (id <= 0L) return null
+        val result = getJson("https://music.163.com/api/song/detail?ids=" + enc("[$id]"))
+        return result?.getAsJsonArray("songs")?.firstOrNull()?.takeIf { it.isJsonObject }
+            ?.let { NeteaseTrack.parse(it.asJsonObject) }?.takeIf { it.id == id }
     }
 
     private fun done(songs: List<NeteaseTrack>): List<NeteaseTrack> {

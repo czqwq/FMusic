@@ -11,6 +11,8 @@ import com.Lilith.FMusic.dango.lyrics.LyricSplit
 import com.Lilith.FMusic.dango.lyrics.Lyrics
 import com.Lilith.FMusic.dango.lyrics.LyricsProvider
 import com.Lilith.FMusic.dango.lyrics.TextFlash
+import com.Lilith.FMusic.dango.mc1710.CockpitLyricsScreen
+import com.Lilith.FMusic.dango.mc1710.LegacyWallLyrics
 import com.Lilith.FMusic.dango.module.Category
 import com.Lilith.FMusic.dango.module.Module
 import com.Lilith.FMusic.dango.module.ModuleMeta
@@ -66,7 +68,64 @@ class LyricsModule : Module() {
 
     /** 默认关：FMusic 原有 HUD 已经在显示歌词，世界里的 3D 歌词让玩家在播放器设置里自己开 */
     @ModuleValue("3D lyrics", "Show lyrics floating in the world")
-    private val worldMode = BooleanValue(false)
+    internal val worldMode = BooleanValue(false)
+
+    @ModuleValue("3D lyric lines", "Number of lines in the world, including upcoming lyrics")
+    private val worldLines = IntValue(1, 4, 1)
+
+    @ModuleValue("Wall lyrics", "Project lyrics on the block surface you are looking at")
+    internal val wallMode = BooleanValue(false)
+
+    @ModuleValue("Wall lyric range", "Maximum distance to look for a projection surface")
+    private val wallRange = IntValue(4, 128, 32)
+
+    @ModuleValue("Wall lyric history", "Include previous lines in the wall projection")
+    private val wallHistory = IntValue(1, 12, 4)
+
+    @ModuleValue("Wall lyric size", "Size of text on the block surface")
+    private val wallScale = FloatValue(0.5f, 2f, 1f, 1)
+
+    @ModuleValue("Wall lyric glow", "Use a glowing projection style on walls")
+    internal val wallGlow = BooleanValue(true)
+
+    @ModuleValue("Cockpit lyrics", "Show a separate synced lyric panel on the HUD")
+    private val cockpit = BooleanValue(false)
+
+    @ModuleValue("Cockpit style", "Choose the original lyric panel or the perspective side display")
+    private val cockpitStyle = IntValue(0, 1, 1)
+
+    @ModuleValue("Cockpit side", "Which side of the screen the cockpit lyrics sit on")
+    private val cockpitSide = IntValue(0, 1, 1)
+
+    @ModuleValue("Cockpit colors", "Cover color follows each song; or use your own color, a cover gradient, a rainbow, or a flowing aurora of the cover colors")
+    private val cockpitColors = IntValue(COCKPIT_COVER, COCKPIT_AURORA, COCKPIT_COVER)
+
+    @ModuleValue("Color in letters", "How much of the color goes into the letters themselves; 0 keeps white letters with a colored glow")
+    private val cockpitTint = FloatValue(0f, 1f, 0.2f, 2)
+
+    @ModuleValue("Glass text", "Cockpit lyrics are see-through glass that bends what is behind them")
+    private val cockpitGlass = BooleanValue(false)
+
+    @ModuleValue("Inertia", "Cockpit lyrics lag a little when you turn or jump, then spring back")
+    private val cockpitInertia = BooleanValue(false)
+
+    @ModuleValue("Cockpit mouse", "Hold Left Alt to scroll the cockpit lyrics or click a line to seek")
+    private val cockpitMouse = BooleanValue(false)
+
+    @ModuleValue("Cockpit lyric lines", "Number of lines around the current lyric")
+    private val cockpitLines = IntValue(1, 7, 3)
+
+    @ModuleValue("Cockpit position X", "Horizontal placement of the lyric HUD")
+    private val cockpitX = FloatValue(0f, 1f, 0.97f, 2)
+
+    @ModuleValue("Cockpit position Y", "Vertical placement of the lyric HUD")
+    private val cockpitY = FloatValue(0f, 1f, 0.45f, 2)
+
+    @ModuleValue("Cockpit lyric color", "Color of the currently sung line")
+    private val cockpitColor = ColorValue(0xF7E1D7)
+
+    @ModuleValue("Lyrics with F1", "Keep lyrics visible when the vanilla HUD is hidden")
+    internal val lyricsWithF1 = BooleanValue(true)
 
     /** 快捷键"开关歌词"用 */
     fun toggleLyrics() = worldMode.toggle()
@@ -88,6 +147,12 @@ class LyricsModule : Module() {
 
     @ModuleValue("Night glow only", "Turn glow off in daylight and back on when it gets dark")
     private val glowNightOnly = BooleanValue(false)
+
+    @ModuleValue("Custom glow color", "Off: the glow takes the lyric's own color. On: tint it with the color below")
+    private val customGlow = BooleanValue(false)
+
+    @ModuleValue("Glow color", "Glow tint, multiplied onto the lyric color (works best with white or light lyrics)")
+    private val glowColor = ColorValue(0xFFFFFF)
 
     @ModuleValue("Glow strength", "Glow brightness")
     private val glowStrength = FloatValue(0f, 3f, 0.3f, 2)
@@ -159,8 +224,14 @@ class LyricsModule : Module() {
     @ModuleValue("Spin", "Creatures also spin around steadily")
     private val danceSpin = BooleanValue(false)
 
+    @ModuleValue("Spin speed", "How fast creatures spin: 1× is one turn every four beats")
+    private val danceSpinSpeed = FloatValue(0.25f, 4f, 1f, 2)
+
     @ModuleValue("Bounce amount", "How much creatures squash and stretch")
     private val danceAmount = FloatValue(0.2f, 2f, 1.3f, 1)
+
+    @ModuleValue("Dance range", "Maximum distance at which mobs dance, in blocks")
+    private val danceRange = IntValue(1, 4096, 4096)
 
     @ModuleValue("Beat offset", "Move the bounce earlier or later if it doesn't land on the beat")
     private val danceOffset = IntValue(-300, 300, 0)
@@ -187,6 +258,11 @@ class LyricsModule : Module() {
     }
 
     private val cover = CoverArt()
+    private val side = SideLyrics()
+    private var sideTrackKey = ""
+    private var sideTrackAt = 0L
+    private var sideAccent = CoverArt.DEFAULT_ACCENT
+    private var sidePalette = emptyList<Int>()
     private val fetcher = Executors.newSingleThreadExecutor { r -> Thread(r, "Dango-Lyrics").apply { isDaemon = true } }
 
     private object NotFound
@@ -259,6 +335,13 @@ class LyricsModule : Module() {
     private val notFoundAt = ConcurrentHashMap<String, Long>()
 
     private fun lyricsFor(key: String): Lyrics? = cache[key] as? Lyrics
+
+    internal fun displayLyrics(track: NeteaseTrack): Lyrics? {
+        requestLyrics(NowPlaying(track, false))
+        return lyricsFor(track.key)
+    }
+
+    internal fun lyricsPending(track: NeteaseTrack): Boolean = track.key in pending
 
     private fun requestLyrics(s: NowPlaying) {
         val key = s.key
@@ -334,7 +417,9 @@ class LyricsModule : Module() {
         // 生物跟着节奏摇：每帧把设置同步过去，各版本画生物时读
         Dance.enabled = enabled && dance.get()
         Dance.spin = danceSpin.get()
+        Dance.spinSpeed = danceSpinSpeed.value
         Dance.amount = danceAmount.value
+        Dance.range = danceRange.value
         Dance.offsetMs = danceOffset.value
         Dance.auto = danceAuto.get()
         Dance.tap = danceTap.get()
@@ -347,7 +432,7 @@ class LyricsModule : Module() {
         updateClock()
         val s = current
         // 小柱子的颜色取自封面，所以只开 Now playing 也要加载封面
-        if (s != null && (showCover.get() || nowPlaying.get() || lyricColors.value == COLORS_COVER || lyricColors.value == COLORS_GRADIENT)) {
+        if (s != null && (showCover.get() || nowPlaying.get() || cockpit.get() || lyricColors.value == COLORS_COVER || lyricColors.value == COLORS_GRADIENT)) {
             s.track.coverUrl.takeIf { it.isNotEmpty() }?.let { cover.requestUrl(s.key, it) }
         }
         cover.upload()
@@ -358,6 +443,8 @@ class LyricsModule : Module() {
         }
         val lyrics = currentKey?.let { lyricsFor(it) }
         val paused = s != null && !s.playing
+        val hidden = net.minecraft.client.Minecraft.getMinecraft().gameSettings.hideGUI
+        if (hidden && !lyricsWithF1.get()) return
         if (s != null && lyrics != null) {
             val pos = songPos.toLong()
             val idx = lyrics.indexAt(pos)
@@ -407,7 +494,11 @@ class LyricsModule : Module() {
                                 glowPass = false
                             }
                             // 光晕是字本身的颜色扩散出去，不另外染色
-                            deepGlow.end(1f, 1f, 1f, glowAmount * 4f, glowRadius.value)
+                            val tint = if (customGlow.get()) glowColor.value else 0xFFFFFF
+                            deepGlow.end(
+                                (tint shr 16 and 255) / 255f, (tint shr 8 and 255) / 255f, (tint and 255) / 255f,
+                                glowAmount * 4f, glowRadius.value,
+                            )
                         }
                     } catch (t: Throwable) {
                         // 发光出任何错都不影响歌词本身：关掉发光，下面照常画字
@@ -418,6 +509,14 @@ class LyricsModule : Module() {
                     gfx.world.resync()
                 }
                 drawWorld(e.partialTicks, songNow, lyrics, beat)
+                if (s != null && !paused && lyrics != null) drawUpcoming(lyrics, songNow)
+            }
+            if (wallMode.get() && s != null && !paused && lyrics != null) {
+                val index = lyrics.activeIndexAt(songNow)
+                if (index >= 0) {
+                    val lines = lyrics.lines.subList((index + 1 - wallHistory.value).coerceAtLeast(0), index + 1)
+                    LegacyWallLyrics.draw(lines.map { it.text }, e.partialTicks, wallRange.value, wallScale.value, wallGlow.get())
+                }
             }
         }
     }
@@ -430,6 +529,129 @@ class LyricsModule : Module() {
         DangoClient.gfx.guarded {
             if (nowPlaying.get() && s != null && !songCardCovers()) drawNowPlaying(s, currentKey?.let { lyricsFor(it) })
             Dance.tapStatus()?.let { drawTapStatus(it) }
+        }
+        if (net.minecraft.client.Minecraft.getMinecraft().currentScreen !is CockpitLyricsScreen) renderCockpit()
+    }
+
+    internal fun cockpitMouseAvailable(): Boolean = enabled && cockpit.get() && cockpitMouse.get() &&
+        MusicPlayer.shownTrack?.key?.let(::lyricsFor)?.lines?.isNotEmpty() == true
+
+    internal fun seekCockpit(position: Long) {
+        if (!MusicPlayer.listening && !MusicPlayer.external) MusicPlayer.seek(position)
+    }
+
+    internal fun renderCockpit(interaction: CockpitLyricsScreen? = null, mouseX: Int = -1, mouseY: Int = -1) {
+        interaction?.clearPanel()
+        if (interaction == null && enabled && ((cockpit.get() && cockpitStyle.value == 1) || !side.idle)) {
+            drawSideLyrics()
+            if (cockpitStyle.value == 1) return
+        }
+        if (!enabled || !cockpit.get()) return
+        val track = MusicPlayer.shownTrack ?: return
+        val lyrics = lyricsFor(track.key) ?: return
+        if (lyrics.lines.isEmpty()) return
+        val position = MusicPlayer.shownPositionMs
+        val index = if (interaction == null) lyrics.activeIndexAt(position) else lyrics.indexAt(position)
+        if (interaction == null && (index < 0 || MusicPlayer.shownState != MusicPlayer.State.PLAYING)) return
+        val gfx = DangoClient.gfx
+        val platform = DangoClient.platform
+        val width = platform.windowWidth / platform.guiScale.coerceAtLeast(1)
+        val height = platform.windowHeight / platform.guiScale.coerceAtLeast(1)
+        val boxWidth = (width / 2).coerceAtMost(190)
+        if (boxWidth <= 20) return
+        val base = (index - (cockpitLines.value - 1) / 2).coerceAtLeast(0)
+        val first = (base + (interaction?.offset ?: 0)).coerceIn(0, (lyrics.lines.size - cockpitLines.value).coerceAtLeast(0))
+        if (interaction != null) interaction.offset = first - base
+        val lines = lyrics.lines.subList(first, minOf(first + cockpitLines.value, lyrics.lines.size))
+        val showTranslation = translation.get() && index in first until first + lines.size && !lyrics.lines[index].translation.isNullOrBlank()
+        val boxHeight = lines.size * 12 + 8 + (if (showTranslation) 11 else 0) + (if (interaction != null) 14 else 0)
+        val x = ((width - boxWidth) * cockpitX.value).toInt()
+        val y = ((height - boxHeight) * cockpitY.value).toInt()
+        val hits = mutableListOf<Pair<IntRange, Long>>()
+        val seekable = interaction != null && !MusicPlayer.external && !MusicPlayer.listening
+        gfx.guarded {
+            val hud = gfx.hud
+            hud.begin()
+            try {
+                hud.rect(x, y, x + boxWidth, y + boxHeight, 0xA0151720.toInt())
+                var rowY = y + 5
+                val font = net.minecraft.client.Minecraft.getMinecraft().fontRenderer
+                fun draw(text: String, color: Int, time: Long?, rowHeight: Int) {
+                    val range = rowY until rowY + rowHeight
+                    if (seekable && time != null) {
+                        hits += range to time
+                        if (mouseX in x until x + boxWidth && mouseY in range) hud.rect(x + 2, rowY, x + boxWidth - 2, rowY + rowHeight, 0x80404A5A.toInt())
+                    }
+                    hud.text(font.trimStringToWidth(text, boxWidth - 12), x + 6f, rowY.toFloat(), color, true)
+                    rowY += rowHeight
+                }
+                if (interaction != null) draw(track.name, 0xFFEDEBF2.toInt(), 0L, 14)
+                lines.forEachIndexed { i, line ->
+                    val current = i + first == index
+                    draw(line.text, if (current) 0xFF000000.toInt() or cockpitColor.value else 0xFFB6B8C2.toInt(), line.timeMs, 12)
+                    if (current && showTranslation) {
+                        line.translation?.let { draw(it, 0xFFB6B8C2.toInt(), line.timeMs, 11) }
+                    }
+                }
+            } finally {
+                hud.end()
+            }
+        }
+        interaction?.updatePanel(x, y, boxWidth, boxHeight, hits)
+    }
+
+    private fun drawSideLyrics() {
+        val track = MusicPlayer.shownTrack
+        val frame = track?.let {
+            val now = System.nanoTime()
+            if (it.key != sideTrackKey) {
+                sideTrackKey = it.key
+                sideTrackAt = now
+            }
+            if (cover.shownKey == it.key) {
+                sideAccent = cover.accent
+                sidePalette = cover.palette
+            } else if (now - sideTrackAt >= 6_000_000_000L ||
+                (it.coverUrl.isEmpty() && now - sideTrackAt >= 1_500_000_000L)) {
+                sideAccent = CoverArt.DEFAULT_ACCENT
+                sidePalette = emptyList()
+            }
+            val lyrics = lyricsFor(it.key)
+            val position = MusicPlayer.shownPositionMs
+            SideLyrics.Frame(it.key, it.name, it.artists.joinToString(" / "), lyrics?.lines.orEmpty(),
+                lyrics?.indexAt(position) ?: -1, position, sideAccent, sidePalette,
+                MusicPlayer.beatPulse(position), cockpit.get() && cockpitStyle.value == 1 && !DangoClient.platform.chatOpen)
+        }
+        if (track == null) {
+            sideTrackKey = ""
+            sideAccent = CoverArt.DEFAULT_ACCENT
+            sidePalette = emptyList()
+        }
+        DangoClient.gfx.guarded {
+            side.draw(frame, SideLyrics.Settings(cockpitSide.value == 1, cockpitGlass.get(),
+                cockpitInertia.get(), translation.get(), cockpitColors.value, cockpitColor.value, cockpitTint.value))
+        }
+    }
+
+    private fun drawUpcoming(lyrics: Lyrics, pos: Long) {
+        if (worldLines.value <= 1) return
+        val index = lyrics.activeIndexAt(pos)
+        val line = active ?: return
+        if (index < 0) return
+        val gfx = DangoClient.gfx
+        val world = gfx.world
+        world.begin()
+        world.push(line.x - world.cameraX, line.y - world.cameraY, line.z - world.cameraZ,
+            line.yaw, line.pitch, (distance.value / 420f) * scale.value)
+        try {
+            lyrics.lines.drop(index + 1).take(worldLines.value - 1).forEachIndexed { row, next ->
+                val text = next.text.take(100)
+                val opacity = (160f - (next.timeMs - pos).coerceIn(0L, 20_000L) / 200f).toInt()
+                gfx.text.pixelText(text, -gfx.text.pixelWidth(text) / 2f,
+                    (line.lines.size + 1) * 11f + row * 12f, (opacity shl 24) or 0xEEEEFF, true)
+            }
+        } finally {
+            world.pop()
         }
     }
 

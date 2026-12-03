@@ -32,14 +32,17 @@ import com.Lilith.FMusic.dango.update.UpdateChecker
 
 /**
  * 内置网易云播放器。按 Open key（默认 M）打开播放器界面，播放自己的网易云歌单。
- * 登录：把网易云网页版的 MUSIC_U Cookie 填进 config/fmusic/dango/netease_cookie.txt
+ * 登录资料由 CredentialStorage 管理。
  * 开着 Lyrics 模块时，会优先用这里的播放进度、歌曲 ID 和封面。
  */
 @ModuleMeta(Category.MUSIC, "NeteaseMusic")
 class NeteaseMusicModule : Module() {
 
     @ModuleValue("Music source", "Select a music provider")
-    private val musicSource = IntValue(0, 2, 0)
+    private val musicSource = IntValue(0, MusicSource.values().lastIndex, 0)
+
+    @ModuleValue("Store cookies in game config", "Applies after restarting Minecraft")
+    internal val credentialsInConfig = BooleanValue(false)
 
     fun selectSource(source: MusicSource) {
         musicSource.setValue(source.ordinal)
@@ -219,6 +222,9 @@ class NeteaseMusicModule : Module() {
     }
 
     override fun onDisable() {
+        com.Lilith.FMusic.dango.music.BilibiliRequests.disconnect()
+        focusPauseToken = null
+        MusicPlayer.focusGain = 1f
         // 关闭模块不是"用户主动停止"，保留续播记录，下次打开模块 / 重启游戏还能接着放
         MusicPlayer.stop(clearResume = false)
     }
@@ -275,6 +281,8 @@ class NeteaseMusicModule : Module() {
     private fun changeVolume(d: Float) {
         volume.setValue((volume.value + d).coerceIn(0f, 1f))
         MusicPlayer.volume = volume.value
+        updatePlaybackFocus()
+        MusicPlayer.fadeMs = trackFade.value
     }
 
     fun toggleShuffle() {
@@ -391,6 +399,7 @@ class NeteaseMusicModule : Module() {
 
     @EventHandler
     fun onHud(e: HudRenderEvent) {
+        renderListeningHud(hidden = false)
         if (!RoomAcoustics.debugRays) return
         val room = RoomAcoustics.room ?: return
         val lines = listOf(
@@ -403,6 +412,44 @@ class NeteaseMusicModule : Module() {
             hud.begin()
             lines.forEachIndexed { n, line -> hud.text(line, 4f, 60f + n * 10f, 0xFFFFFFFF.toInt(), true) }
             hud.end()
+        }
+    }
+
+    internal fun renderListeningHud(hidden: Boolean) {
+        if (!enabled) return
+        com.Lilith.FMusic.dango.music.AppleWebPlayer.tick()
+        val requests = com.Lilith.FMusic.dango.music.BilibiliRequests
+        val queue = if (bilibiliHud.get() && (!hidden || requestsWithF1.get())) requests.queue() else emptyList()
+        val connected = bilibiliHud.get() && (!hidden || requestsWithF1.get()) && requests.connectedRoom != null
+        val peer = com.Lilith.FMusic.dango.rooms.ListeningClient.view?.target
+            ?.takeIf { !it.room && MusicPlayer.listening && nearbyNotice.get() && (!hidden || nearbyWithF1.get()) }
+        if (!connected && queue.isEmpty() && peer == null) return
+        val gfx = DangoClient.gfx
+        val platform = DangoClient.platform
+        val width = platform.windowWidth / platform.guiScale.coerceAtLeast(1)
+        val panel = (width - 16).coerceIn(0, 195)
+        if (panel < 40) return
+        val lines = buildList {
+            if (connected || queue.isNotEmpty()) {
+                add("${com.Lilith.FMusic.dango.i18n.I18n.text("Request queue")} · ${queue.size}")
+                if (MusicPlayer.requestPlaying) MusicPlayer.current?.let { add("▶ ${it.name}") }
+                queue.take(4).forEach { add("• ${it.track.name}") }
+            }
+            if (peer != null) add(com.Lilith.FMusic.dango.i18n.I18n.format("Listening nearby: %s", peer.peer.name))
+        }
+        gfx.guarded {
+            val hud = gfx.hud
+            hud.begin()
+            try {
+                val y = 52
+                val font = net.minecraft.client.Minecraft.getMinecraft().fontRenderer
+                hud.rect(5, y, 5 + panel, y + lines.size * 11 + 8, 0xA0151720.toInt())
+                lines.forEachIndexed { i, line ->
+                    hud.text(font.trimStringToWidth(line, panel - 12), 11f, y + 5f + i * 11f, 0xFFF2EEF4.toInt(), true)
+                }
+            } finally {
+                hud.end()
+            }
         }
     }
 
@@ -432,6 +479,7 @@ class NeteaseMusicModule : Module() {
         val selectedNeteaseQuality = NeteaseQuality.fromSetting(neteaseQuality.value)
         if (MusicPlayer.neteaseQuality != selectedNeteaseQuality) MusicPlayer.switchNeteaseQuality(selectedNeteaseQuality)
         MusicPlayer.prefetchEnabled = prefetchNext.get()
+        MusicPlayer.prefetchRequests()
         MusicPlayer.audioBufferMs = audioBuffer.value.toInt()
         ResumeStore.enabled = enabled && resumeSession.get()
         MusicPlayer.shuffle = shuffle.get()
@@ -477,6 +525,61 @@ class NeteaseMusicModule : Module() {
             hotkeyDown[key] = now
         }
     }
+
+    @ModuleValue("Bilibili request HUD", "Show the live request queue on screen")
+    internal val bilibiliHud = BooleanValue(false)
+
+    @ModuleValue("Background playback", "How music behaves when the game is paused or in the background")
+    private val playbackFocus = IntValue(0, 2, 0)
+
+    @ModuleValue("Background volume", "Relative volume when background playback is set to lower volume")
+    private val backgroundGain = FloatValue(0f, 1f, 0.25f, 2)
+
+    @ModuleValue("Track edge fade", "Fade in at playback start and fade out at the end of the track (ms)")
+    private val trackFade = IntValue(0, 1200, 0)
+
+    private var focusPauseToken: Int? = null
+
+    private fun updatePlaybackFocus() {
+        val mc = net.minecraft.client.Minecraft.getMinecraft()
+        val background = mc.isGamePaused || !org.lwjgl.opengl.Display.isActive()
+        val target = if (background && playbackFocus.value == 2) backgroundGain.value else 1f
+        val old = MusicPlayer.focusGain
+        MusicPlayer.focusGain = if (kotlin.math.abs(target - old) < 0.005f) target else old + (target - old) * 0.25f
+        if (background && playbackFocus.value == 1) {
+            if (!MusicPlayer.isPausedForListening(focusPauseToken)) focusPauseToken = MusicPlayer.pauseForListening()
+        } else {
+            MusicPlayer.resumeAfterListening(focusPauseToken)
+            focusPauseToken = null
+        }
+    }
+
+    @ModuleValue("Requests with F1", "Keep the request HUD visible when the vanilla HUD is hidden")
+    private val requestsWithF1 = BooleanValue(false)
+
+    @ModuleValue("Nearby listening hint", "Show which nearby player you are following")
+    private val nearbyNotice = BooleanValue(true)
+
+    @ModuleValue("Nearby hint with F1", "Keep the nearby listening hint visible when the vanilla HUD is hidden")
+    private val nearbyWithF1 = BooleanValue(false)
+
+    @ModuleValue("Live room number", "The Bilibili live room used for local requests")
+    internal val bilibiliRoom = com.Lilith.FMusic.dango.module.values.TextValue()
+
+    @ModuleValue("Share nearby", "Share your current song with players near you")
+    internal val shareNearby = BooleanValue(false)
+
+    @ModuleValue("Hear nearby", "Hear songs from nearby players in the same dimension")
+    internal val hearNearby = BooleanValue(false)
+
+    @ModuleValue("Share to listening room", "Let the other members of your current room follow your song")
+    internal val shareRoom = BooleanValue(true)
+
+    @ModuleValue("Hear listening room", "Follow the room speaker regardless of dimension")
+    internal val hearRoom = BooleanValue(true)
+
+    @ModuleValue("Listening room pauses local playback", "Resume your personal music after leaving the room")
+    internal val roomTakeover = BooleanValue(true)
 }
 
 /** 调试射线的颜色：第 0~4 次反弹 */

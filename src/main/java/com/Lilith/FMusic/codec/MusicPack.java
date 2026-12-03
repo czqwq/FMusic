@@ -1,5 +1,7 @@
 package com.Lilith.FMusic.codec;
 
+import java.util.Map;
+
 public class MusicPack {
 
     public CommandType type;
@@ -15,6 +17,16 @@ public class MusicPack {
         public StringMusicPack(CommandType type, String data) {
             super(type);
             this.data = data;
+        }
+    }
+
+    public static final class PlayMusicPack extends StringMusicPack {
+
+        public final Map<String, String> headers;
+
+        public PlayMusicPack(String url, Map<String, String> headers) {
+            super(CommandType.PLAY, url);
+            this.headers = PlayHeaders.sanitize(headers);
         }
     }
 

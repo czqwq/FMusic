@@ -9,6 +9,9 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.logging.Level;
 
 import net.minecraft.util.StatCollector;
@@ -40,9 +43,13 @@ public final class BilibiliLiveClient {
 
     private static final byte[] DANMU_MSG_MARKER = "DANMU_MSG".getBytes(Strings.UTF_8);
 
-    private final BiliMusicBridge plugin;
+    private final Supplier<PluginSettings> settingsSource;
     private final CookieStore cookies;
-    private final SongRequestService requests;
+    private final Consumer<DanmakuMessage> requests;
+    private final Consumer<String> debug;
+    private final Consumer<String> info;
+    private final Consumer<String> warning;
+    private final BiConsumer<Level, Throwable> failure;
     private final Object supervisorLock = new Object();
     private final AtomicBoolean running = new AtomicBoolean();
     private final AtomicBoolean reconnectRequested = new AtomicBoolean();
@@ -63,9 +70,30 @@ public final class BilibiliLiveClient {
     private volatile byte[][] prefixPatterns = new byte[0][];
 
     public BilibiliLiveClient(BiliMusicBridge plugin, CookieStore cookies, SongRequestService requests) {
-        this.plugin = plugin;
+        this(
+            plugin::getSettings,
+            cookies,
+            requests::acceptDanmaku,
+            plugin::debug,
+            plugin::info,
+            plugin::warning,
+            (level, error) -> plugin.log(level, StatCollector.translateToLocal("fmusic.log.bili.live_fail"), error));
+    }
+
+    public BilibiliLiveClient(PluginSettings settings, CookieStore cookies, Consumer<DanmakuMessage> requests) {
+        this(() -> settings, cookies, requests, message -> {}, message -> {}, message -> {}, (level, error) -> {});
+    }
+
+    private BilibiliLiveClient(Supplier<PluginSettings> settingsSource, CookieStore cookies,
+        Consumer<DanmakuMessage> requests, Consumer<String> debug, Consumer<String> info, Consumer<String> warning,
+        BiConsumer<Level, Throwable> failure) {
+        this.settingsSource = settingsSource;
         this.cookies = cookies;
         this.requests = requests;
+        this.debug = debug;
+        this.info = info;
+        this.warning = warning;
+        this.failure = failure;
     }
 
     public void start() {
@@ -126,7 +154,7 @@ public final class BilibiliLiveClient {
         int backoff = 3;
         while (running.get() && myEpoch == epoch.get()) {
             boolean reconnectImmediately = false;
-            PluginSettings settings = plugin.getSettings();
+            PluginSettings settings = settingsSource.get();
             if (settings.roomId <= 0L) {
                 setState(State.WAITING_FOR_ROOM, myEpoch);
                 sleepInterruptibly(5000L);
@@ -149,10 +177,10 @@ public final class BilibiliLiveClient {
                 reconnectCount.incrementAndGet();
                 lastError = safeMessage(e);
                 if (settings.debug) {
-                    plugin.log(Level.WARNING, StatCollector.translateToLocal("fmusic.log.bili.live_fail"), e);
+                    failure.accept(Level.WARNING, e);
                 } else {
-                    plugin.warning(
-                        StatCollector.translateToLocalFormatted("fmusic.log.bili.live_fail_detail", lastError));
+                    warning
+                        .accept(StatCollector.translateToLocalFormatted("fmusic.log.bili.live_fail_detail", lastError));
                 }
             } finally {
                 closeSocketIfCurrent(myEpoch);
@@ -188,7 +216,7 @@ public final class BilibiliLiveClient {
         RoomInfo room = api.resolveRoom(settings.roomId);
         realRoomId.set(room.realRoomId);
         if (room.liveStatus == 0) {
-            plugin.warning(StatCollector.translateToLocalFormatted("fmusic.log.bili.room_offline", room.realRoomId));
+            warning.accept(StatCollector.translateToLocalFormatted("fmusic.log.bili.room_offline", room.realRoomId));
         }
         api.ensureDeviceIds();
         DanmuInfo danmuInfo = api.getDanmuInfo(room.realRoomId);
@@ -216,7 +244,7 @@ public final class BilibiliLiveClient {
                 }
                 last = e;
                 closeSocketIfCurrent(myEpoch);
-                plugin.debug(
+                debug.accept(
                     StatCollector
                         .translateToLocalFormatted("fmusic.log.bili.host_failed", server.host, safeMessage(e)));
             }
@@ -252,7 +280,7 @@ public final class BilibiliLiveClient {
         setState(State.CONNECTED, myEpoch);
         connectedAt = System.currentTimeMillis();
         lastError = "";
-        plugin.info(
+        info.accept(
             "Connected to Bilibili room " + roomId
                 + " via "
                 + connectedHost
@@ -331,7 +359,7 @@ public final class BilibiliLiveClient {
                 processPacket(packet);
             }
         } catch (Exception e) {
-            plugin.debug(StatCollector.translateToLocalFormatted("fmusic.log.bili.malformed", safeMessage(e)));
+            debug.accept(StatCollector.translateToLocalFormatted("fmusic.log.bili.malformed", safeMessage(e)));
         }
     }
 
@@ -346,7 +374,7 @@ public final class BilibiliLiveClient {
         if (!containsBytes(data, DANMU_MSG_MARKER)) {
             return;
         }
-        PluginSettings settings = plugin.getSettings();
+        PluginSettings settings = settingsSource.get();
         if (settings != null && !containsAnyPrefix(data, prefixPatterns(settings))) {
             return;
         }
@@ -354,7 +382,7 @@ public final class BilibiliLiveClient {
             JsonValue body = Json.parse(new String(data, Strings.UTF_8));
             processCommand(body);
         } catch (IllegalArgumentException e) {
-            plugin.debug(StatCollector.translateToLocalFormatted("fmusic.log.bili.invalid_json", e.getMessage()));
+            debug.accept(StatCollector.translateToLocalFormatted("fmusic.log.bili.invalid_json", e.getMessage()));
         }
     }
 
@@ -376,8 +404,8 @@ public final class BilibiliLiveClient {
             return;
         }
         danmakuCount.incrementAndGet();
-        requests.acceptDanmaku(new DanmakuMessage(uid, username, text, System.currentTimeMillis()));
-        plugin.debug(StatCollector.translateToLocalFormatted("fmusic.log.bili.danmaku", username, text));
+        requests.accept(new DanmakuMessage(uid, username, text, System.currentTimeMillis()));
+        debug.accept(StatCollector.translateToLocalFormatted("fmusic.log.bili.danmaku", username, text));
     }
 
     private byte[][] prefixPatterns(PluginSettings settings) {

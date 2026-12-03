@@ -32,7 +32,8 @@ object DangoAudioArbiter {
 
     /** DangoMusic 此刻是否正在出声（加载中 / 暂停都不算） */
     val dangoPlaying: Boolean get() = try {
-        MusicPlayer.state == MusicPlayer.State.PLAYING
+        MusicPlayer.state == MusicPlayer.State.PLAYING ||
+            (MusicPlayer.listening && MusicPlayer.shownState == MusicPlayer.State.PLAYING)
     } catch (_: Throwable) {
         false
     }

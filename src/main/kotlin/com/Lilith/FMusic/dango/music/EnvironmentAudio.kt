@@ -126,8 +126,8 @@ object EnvironmentAudio {
         coefCutoff = -1f
     }
 
-    /** 处理一帧（交错存放的 16 位样本，[length] 是样本总数），原地修改 */
-    fun process(pcm: ShortArray, length: Int, channels: Int, sampleRate: Int, frameMs: Float) {
+    /** 原地处理交错的浮点样本，返回本帧是否应用了环境音效。 */
+    internal fun process(pcm: FloatArray, length: Int, channels: Int, sampleRate: Int, frameMs: Float): Boolean {
         if (!paramsFinite()) restoreParams()
         val k = 1f - exp(-frameMs / SMOOTH_MS)
         cutoff = exp(ln(cutoff) + (ln(targetCutoff) - ln(cutoff)) * k)
@@ -139,7 +139,7 @@ object EnvironmentAudio {
         gain += (targetGain - gain) * k
         val filtering = cutoff < OPEN_CUTOFF * 0.97f
         val reverb = wet > 0.002f
-        if (!filtering && !reverb && gain > 0.999f) return
+        if (!filtering && !reverb && gain > 0.999f) return false
 
         val ch = channels.coerceIn(1, 2)
         if (sampleRate != rate) setup(sampleRate)
@@ -162,7 +162,7 @@ object EnvironmentAudio {
         while (i + ch - 1 < length) {
             var mono = 0f
             for (c in 0 until ch) {
-                var v = pcm[i + c].toFloat()
+                var v = pcm[i + c]
                 if (filtering) {
                     val y = b0 * v + b1 * x1[c] + b2 * x2[c] - a1 * y1[c] - a2 * y2[c]
                     x2[c] = x1[c]; x1[c] = v
@@ -188,13 +188,13 @@ object EnvironmentAudio {
                 // 回声大的时候原声让出一点余量，加起来不顶满
                 val duck = 1f - DRY_DUCK * wet
                 if (ch == 2) {
-                    pcm[i] = limit((dry[0] * duck + wl) * gain)
-                    pcm[i + 1] = limit((dry[1] * duck + wr) * gain)
+                    pcm[i] = checkedSample((dry[0] * duck + wl) * gain)
+                    pcm[i + 1] = checkedSample((dry[1] * duck + wr) * gain)
                 } else {
-                    pcm[i] = limit((dry[0] * duck + (wl + wr) * 0.5f) * gain)
+                    pcm[i] = checkedSample((dry[0] * duck + (wl + wr) * 0.5f) * gain)
                 }
             } else {
-                for (c in 0 until ch) pcm[i + c] = limit(dry[c] * gain)
+                for (c in 0 until ch) pcm[i + c] = checkedSample(dry[c] * gain)
             }
             i += ch
         }
@@ -208,9 +208,10 @@ object EnvironmentAudio {
                 DangoLogger.warn("Environment audio: non-finite sample, reverb state cleared")
             }
         }
+        return true
     }
 
-    /** [limit] 遇到 NaN / 无穷时记下，这一帧处理完清空状态 */
+    /** 遇到 NaN / 无穷时记下，这一帧处理完清空状态。 */
     private var broken = false
     private var brokenLoggedAt = 0L
 
@@ -238,26 +239,18 @@ object EnvironmentAudio {
         for (st in combStore) st.fill(0f)
     }
 
-    /**
-     * 写回 16 位前的软限幅（#58）：回声叠在原声上、低通滤波的过冲都可能超出满幅，
-     * 低音重的歌原声本来就接近满幅，直接截断会大片削波、听起来"炸"。
-     * 低于 [LIMIT_KNEE] 原样不动，超出的部分平滑压进剩下的余量里，永远到不了满幅。
-     */
-    /** 限幅前见过的最大绝对值（诊断 / 测试用，[takePeak] 读完清零） */
+    /** 环境音效送去统一限幅前的最大绝对值（[takePeak] 读完清零）。 */
     @Volatile private var peakBeforeLimit = 0f
     internal fun takePeak(): Float = peakBeforeLimit.also { peakBeforeLimit = 0f }
 
-    private fun limit(x: Float): Short {
+    private fun checkedSample(x: Float): Float {
         if (!x.isFinite()) {
             broken = true
-            return 0
+            return 0f
         }
         val a = kotlin.math.abs(x)
         if (a > peakBeforeLimit) peakBeforeLimit = a
-        if (a <= LIMIT_KNEE) return x.toInt().toShort()
-        val room = 32767f - LIMIT_KNEE
-        val y = LIMIT_KNEE + room * kotlin.math.tanh((a - LIMIT_KNEE) / room)
-        return (if (x < 0) -y else y).toInt().toShort()
+        return x
     }
 
     /** 湿声峰值包络，和它的起音 / 释放系数（按采样率算） */
@@ -356,8 +349,6 @@ object EnvironmentAudio {
 
     /** 不加滤波时的截止频率（等于不处理） */
     private const val OPEN_CUTOFF = 20000f
-    /** 软限幅从这里开始压（约 -1.9 dBFS），之下完全不变 */
-    private const val LIMIT_KNEE = 26000f
     private const val WATER_CUTOFF = 450f
     /** 完全封闭的石头房里闷到多少 */
     private const val HARD_ROOM_CUTOFF = 10000f

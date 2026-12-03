@@ -10,17 +10,23 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import net.minecraft.util.StatCollector;
 
+import org.apache.hc.client5.http.impl.DefaultRedirectStrategy;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
 import org.apache.hc.client5.http.impl.classic.HttpClients;
 import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpHost;
+import org.apache.hc.core5.http.HttpRequest;
 import org.apache.hc.core5.http.message.BasicHeader;
+import org.apache.hc.core5.http.protocol.HttpContext;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
@@ -41,6 +47,7 @@ import io.netty.buffer.ByteBuf;
  */
 public class FMusicCore {
 
+    static final String PLAY_REQUEST_HEADERS = "fmusic.playRequestHeaders";
     public static final CommandType[] types = CommandType.values();
 
     private static final Gson gson = new Gson();
@@ -132,6 +139,19 @@ public class FMusicCore {
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36 Edg/146.0.0.0"));
         client = HttpClients.custom()
             .setDefaultHeaders(headers)
+            .setRedirectStrategy(new DefaultRedirectStrategy() {
+
+                @Override
+                public boolean isRedirectAllowed(HttpHost current, HttpHost next, HttpRequest request,
+                    HttpContext context) {
+                    Object metadata = context.getAttribute(PLAY_REQUEST_HEADERS);
+                    if (!current.equals(next) && metadata instanceof Map) {
+                        ((Map<?, ?>) metadata).keySet()
+                            .forEach(name -> request.removeHeaders((String) name));
+                    }
+                    return super.isRedirectAllowed(current, next, request, context);
+                }
+            })
             .build();
 
         File configFile = new File(file.toFile(), "fmusic_client.json");
@@ -345,6 +365,9 @@ public class FMusicCore {
                 break;
             case PLAY:
                 MusicPack.StringMusicPack pack5 = (MusicPack.StringMusicPack) pack;
+                Map<String, String> playHeaders = pack5 instanceof MusicPack.PlayMusicPack
+                    ? ((MusicPack.PlayMusicPack) pack5).headers
+                    : Collections.emptyMap();
                 FMusicLog.debug(
                     LOGGER,
                     StatCollector
@@ -355,10 +378,10 @@ public class FMusicCore {
                         LOGGER,
                         StatCollector.translateToLocalFormatted("fmusic.log.player.next_queued", pack5.data));
                     clearHudOnly();
-                    player.queueMusic(pack5.data);
+                    player.queueMusic(pack5.data, playHeaders);
                 } else {
                     stopPlaying();
-                    player.setMusic(pack5.data);
+                    player.setMusic(pack5.data, playHeaders);
                 }
                 break;
             case IMG:

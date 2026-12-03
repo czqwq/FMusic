@@ -51,6 +51,13 @@ public final class PluginSettings {
         return load(new Values((Map<?, ?>) loaded));
     }
 
+    public static PluginSettings forClient(long roomId) {
+        Map<String, Object> config = new java.util.HashMap<>();
+        config.put("room-id", roomId);
+        config.put("song-request", Collections.singletonMap("prefixes", java.util.Arrays.asList("/song", "/点歌", "点歌")));
+        return load(new Values(config));
+    }
+
     private static PluginSettings load(Values config) {
         long roomId = Math.max(0L, config.getLong("room-id", 0L));
         boolean autoConnect = config.getBoolean("auto-connect", true);

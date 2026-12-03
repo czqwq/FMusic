@@ -138,6 +138,7 @@ object LegacyGfx : Gfx {
     override val world: WorldView = LegacyWorld
     override val glow: GlowPass = DeepGlow()
     override val hud: HudCanvas = LegacyHud
+    override val glassText: com.Lilith.FMusic.dango.gfx.GlassTextPass = com.Lilith.FMusic.dango.lyrics.GlassText()
 
     /**
      * 直接用 GL 绑过贴图 / 设过颜色之后恢复成中性状态，免得后面的绘制沿用我们的颜色和贴图。
@@ -172,6 +173,19 @@ object LegacyText : TextCanvas {
     override fun translate(x: Float, y: Float) = GL11.glTranslatef(x, y, 0f)
     override fun rotate(degrees: Float) = GL11.glRotatef(degrees, 0f, 0f, 1f)
     override fun scale(x: Float, y: Float) = GL11.glScalef(x, y, 1f)
+
+    private val shear = org.lwjgl.BufferUtils.createFloatBuffer(16)
+
+    override fun skewX(t: Float) {
+        // 列优先：第二列 (-t, 1, 0, 0) → x' = x - t·y
+        shear.clear()
+        shear.put(1f).put(0f).put(0f).put(0f)
+        shear.put(-t).put(1f).put(0f).put(0f)
+        shear.put(0f).put(0f).put(1f).put(0f)
+        shear.put(0f).put(0f).put(0f).put(1f)
+        shear.flip()
+        GL11.glMultMatrix(shear)
+    }
 
     override fun color(r: Float, g: Float, b: Float, a: Float) = GL11.glColor4f(r, g, b, a)
 

@@ -13,6 +13,48 @@ kotlin {
     }
 }
 
+val applePublishDir = layout.buildDirectory.dir("apple-player/publish")
+val buildApplePlayer = providers.gradleProperty("bundleApplePlayer").map(String::toBoolean).orElse(true)
+val publishApplePlayer = tasks.register<Exec>("publishApplePlayer") {
+    inputs.files(fileTree("tools/apple-native-player") { include("*.cs", "*.csproj") })
+    inputs.file("tools/apple-web-bridge/extension/adapter.js")
+    outputs.dir(applePublishDir)
+    commandLine(
+        providers.gradleProperty("dotnetExecutable").getOrElse("dotnet"),
+        "publish", "tools/apple-native-player/AppleNativePlayer.csproj", "-c", "Release", "-r", "win-x64",
+        "--self-contained", "false", "-p:EnableWindowsTargeting=true",
+        "-o", applePublishDir.get().asFile.absolutePath,
+    )
+}
+
+val bundleApplePlayer = tasks.register<Zip>("bundleApplePlayer") {
+    dependsOn(publishApplePlayer)
+    archiveFileName.set("windows-x64.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("apple-player/bundle"))
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    val files = listOf(
+        "DangoApplePlayer.exe", "DangoApplePlayer.dll", "DangoApplePlayer.deps.json",
+        "DangoApplePlayer.runtimeconfig.json", "Microsoft.Web.WebView2.Core.dll",
+        "Microsoft.Web.WebView2.WinForms.dll", "runtimes/win-x64/native/WebView2Loader.dll",
+    )
+    val published = applePublishDir
+    from(published) {
+        include(files + "WebView2Loader.dll")
+    }
+    into("licenses") {
+        from("src/main/resources/META-INF/licenses/DangoMusic-GPL-3.0.txt")
+        from("third-party/webview2") { rename { "WebView2-SDK-$it" } }
+    }
+    doFirst {
+        files.forEach { check(published.get().file(it).asFile.isFile) { "Missing Apple player build output: $it" } }
+    }
+}
+
+tasks.processResources {
+    if (buildApplePlayer.get()) from(bundleApplePlayer) { into("assets/fmusicdango/apple-player") }
+}
+
 // 移植代码保持 DangoMusic 上游的原始排版，交给 spotless 会自动改写成另一种风格，
 // 反而让以后同步上游的 diff 变得没法看。这里把移植过来的文件排除在 spotless 之外。
 spotless {

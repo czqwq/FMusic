@@ -3,9 +3,15 @@ package com.Lilith.FMusic.client.core;
 import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.Buffer;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.Map;
 import java.util.Stack;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -14,9 +20,12 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.util.StatCollector;
 
 import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.config.RequestConfig;
 import org.apache.hc.client5.http.impl.classic.CloseableHttpResponse;
+import org.apache.hc.client5.http.protocol.HttpClientContext;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.io.CloseMode;
+import org.apache.hc.core5.util.Timeout;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.lwjgl.BufferUtils;
@@ -26,9 +35,11 @@ import com.Lilith.FMusic.Config;
 import com.Lilith.FMusic.client.core.objs.PlayTaskObj;
 import com.Lilith.FMusic.client.core.player.decoder.BuffPack;
 import com.Lilith.FMusic.client.core.player.decoder.IDecoder;
+import com.Lilith.FMusic.client.core.player.decoder.m4a.FragmentedM4ADecoder;
 import com.Lilith.FMusic.client.core.player.decoder.m4a.M4ADecoder;
 import com.Lilith.FMusic.client.core.player.decoder.mp3.Mp3Decoder;
 import com.Lilith.FMusic.client.core.player.decoder.ogg.OggDecoder;
+import com.Lilith.FMusic.codec.PlayHeaders;
 import com.Lilith.FMusic.server.core.FMusic;
 
 /**
@@ -49,6 +60,12 @@ public class FMusicPlayer extends InputStream {
 
     /** 判定"自然结束在即"的剩余 AL buffer 数量 (每个 buffer 约 20~30ms 音频) */
     private static final int NEAR_END_BUFFERS = 200;
+    private static final long MAX_FRAGMENT_BYTES = 64L * 1024 * 1024;
+    private static final long FRAGMENT_TIMEOUT = TimeUnit.SECONDS.toNanos(90);
+    private static final RequestConfig AUDIO_REQUEST = RequestConfig.custom()
+        .setResponseTimeout(Timeout.ofSeconds(10))
+        .setAuthenticationEnabled(false)
+        .build();
 
     /** 外部命令线程与 fmusic_run 线程的共享状态锁 */
     private final Object lock = new Object();
@@ -60,8 +77,11 @@ public class FMusicPlayer extends InputStream {
     private volatile PlayTaskObj nowTask;
     /** 当前任务的 URL, 仅 fmusic_run 线程访问 (断点续传重连用) */
     private String taskUrl;
+    private Map<String, String> taskHeaders = Collections.emptyMap();
     private CloseableHttpResponse response;
     private BufferedInputStream content;
+    private Path fragmentFile;
+    private InputStream fragmentStream;
     private volatile boolean isClose = false;
     private volatile boolean reload = false;
     private IDecoder decoder;
@@ -102,6 +122,7 @@ public class FMusicPlayer extends InputStream {
      * POS 先于 PLAY 到达时缓存的跳转时间 (ms), 任务开始时应用; 由 lock 保护
      */
     private int pendingTime = 0;
+    private long pendingTimeAt;
 
     public FMusicPlayer(IntBuffer source) {
         this.source = source;
@@ -166,10 +187,15 @@ public class FMusicPlayer extends InputStream {
      * 让缓冲中的尾部音频自然播完后再开始新歌。
      */
     public void queueMusic(String url) {
+        queueMusic(url, Collections.emptyMap());
+    }
+
+    public void queueMusic(String url, Map<String, String> headers) {
         synchronized (lock) {
             PlayTaskObj taskObj = new PlayTaskObj();
             taskObj.time = 0;
             taskObj.url = url;
+            taskObj.headers = PlayHeaders.sanitize(headers);
             tasks.push(taskObj);
         }
         semaphore.release();
@@ -192,10 +218,12 @@ public class FMusicPlayer extends InputStream {
                 // 播放任务尚未开始 (PLAY/POS 同批到达时 POS 先于任务弹出), 缓存待任务开始时应用
                 FMusicLog.debug(LOGGER, StatCollector.translateToLocal("fmusic.log.player.seek_cached"));
                 pendingTime = time;
+                pendingTimeAt = System.nanoTime();
                 return;
             }
             FMusicLog.debug(LOGGER, StatCollector.translateToLocalFormatted("fmusic.log.player.seek_request", time));
             task.time = time;
+            task.positionAtNanos = System.nanoTime();
             if (!isPlay) {
                 // 任务仍在启动阶段 (连接/解码器初始化), run 线程会在解码器就绪后应用新的 time, 无需重启
                 return;
@@ -212,9 +240,11 @@ public class FMusicPlayer extends InputStream {
         if (taskUrl == null) {
             throw new IOException("No active play task url");
         }
-        HttpGet request = new HttpGet(taskUrl);
-        request.setHeader("Range", "bytes=" + local + "-");
-        response = FMusicCore.client.execute(request);
+        HttpGet request = audioRequest(taskUrl, local, taskHeaders);
+        HttpClientContext context = HttpClientContext.create();
+        context.setAttribute(FMusicCore.PLAY_REQUEST_HEADERS, taskHeaders);
+        context.setCookieStore(new org.apache.hc.client5.http.cookie.BasicCookieStore());
+        response = FMusicCore.client.execute(request, context);
         int statusCode = response.getCode();
         if (statusCode < 200 || statusCode >= 400) {
             throw new IOException("Unexpected code " + statusCode);
@@ -224,7 +254,6 @@ public class FMusicPlayer extends InputStream {
             throw new IOException("Response entity is null");
         }
         contentLength = entity.getContentLength();
-        reconnectCount = 0;
         if (local == 0) {
             totalLength = contentLength;
         }
@@ -237,6 +266,15 @@ public class FMusicPlayer extends InputStream {
             LOGGER,
             StatCollector
                 .translateToLocalFormatted("fmusic.log.player.connect", local, statusCode, contentLength, totalLength));
+    }
+
+    static HttpGet audioRequest(String url, long offset, Map<String, String> headers) {
+        HttpGet request = new HttpGet(url);
+        request.setConfig(AUDIO_REQUEST);
+        PlayHeaders.sanitize(headers)
+            .forEach(request::setHeader);
+        request.setHeader("Range", "bytes=" + offset + "-");
+        return request;
     }
 
     private void resetSource() {
@@ -314,6 +352,7 @@ public class FMusicPlayer extends InputStream {
             if (pendingTime > 0) {
                 // 应用 PLAY 前到达的 POS 缓存, 避免从头播放
                 task.time = pendingTime;
+                task.positionAtNanos = pendingTimeAt;
                 FMusicLog.debug(
                     LOGGER,
                     StatCollector.translateToLocalFormatted("fmusic.log.player.seek_applied", pendingTime));
@@ -321,6 +360,8 @@ public class FMusicPlayer extends InputStream {
             }
             nowTask = task;
             taskUrl = task.url;
+            taskHeaders = task.headers;
+            reconnectCount = 0;
             isClose = false;
             reload = false;
             isPlay = false;
@@ -419,6 +460,7 @@ public class FMusicPlayer extends InputStream {
                     local = 0;
                     connect();
                 } catch (Exception e) {
+                    streamClose();
                     FMusicLog.warn(
                         LOGGER,
                         StatCollector.translateToLocalFormatted("fmusic.log.player.fetch_fail", task.url));
@@ -427,13 +469,26 @@ public class FMusicPlayer extends InputStream {
                     continue;
                 }
 
-                byte[] head = new byte[4];
-                content.mark(4);
-                content.read(head);
+                byte[] head = new byte[64];
+                content.mark(head.length);
+                int headRead = readHeader(content, head);
                 content.reset();
 
-                if (head[0] == 0 && head[1] == 0 && head[2] == 0 && head[3] == 0x1c) {
-                    decoder = new M4ADecoder(this);
+                boolean mp4 = headRead >= 8 && brand(head, 4).equals("ftyp");
+                boolean fragmented = mp4 && isFragmented(head, headRead);
+                if (mp4) {
+                    if (fragmented) {
+                        fragmentFile = downloadFragment(task);
+                        streamClose();
+                        try {
+                            decoder = new FragmentedM4ADecoder(fragmentFile.toFile());
+                        } catch (IOException e) {
+                            fragmentStream = Files.newInputStream(fragmentFile);
+                            decoder = new M4ADecoder(fragmentStream);
+                        }
+                    } else {
+                        decoder = new M4ADecoder(this);
+                    }
                     FMusicLog.debug(LOGGER, StatCollector.translateToLocal("fmusic.log.player.fmt_m4a"));
                 } else if (head[0] == 'I' && head[1] == 'D' && head[2] == '3') {
                     decoder = new Mp3Decoder(this);
@@ -481,7 +536,9 @@ public class FMusicPlayer extends InputStream {
                 int seek;
                 synchronized (lock) {
                     // 启动阶段到达的 POS 只更新了 task.time, 这里统一读取并应用
-                    seek = task.time;
+                    long elapsed = fragmented ? TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - task.positionAtNanos)
+                        : 0L;
+                    seek = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, task.time + elapsed));
                     isPlay = true;
                 }
                 if (seek != 0) {
@@ -692,6 +749,10 @@ public class FMusicPlayer extends InputStream {
     }
 
     public void setMusic(String url) {
+        setMusic(url, Collections.emptyMap());
+    }
+
+    public void setMusic(String url, Map<String, String> headers) {
         synchronized (lock) {
             if (nowTask != null && nowTask.url != null && nowTask.url.equalsIgnoreCase(url)) {
                 return;
@@ -706,6 +767,7 @@ public class FMusicPlayer extends InputStream {
             PlayTaskObj taskObj = new PlayTaskObj();
             taskObj.time = 0;
             taskObj.url = url;
+            taskObj.headers = PlayHeaders.sanitize(headers);
             tasks.push(taskObj);
         }
         semaphore.release();
@@ -735,9 +797,84 @@ public class FMusicPlayer extends InputStream {
     }
 
     private void decodeClose() throws Exception {
-        if (decoder != null) {
-            decoder.close();
+        try {
+            if (decoder != null) decoder.close();
+        } finally {
             decoder = null;
+            try {
+                if (fragmentStream != null) fragmentStream.close();
+            } finally {
+                fragmentStream = null;
+                if (fragmentFile != null) {
+                    Path file = fragmentFile;
+                    fragmentFile = null;
+                    Files.deleteIfExists(file);
+                }
+            }
+        }
+    }
+
+    private static int readHeader(InputStream input, byte[] bytes) throws IOException {
+        int count = 0;
+        while (count < bytes.length) {
+            int n = input.read(bytes, count, bytes.length - count);
+            if (n <= 0) break;
+            count += n;
+        }
+        return count;
+    }
+
+    private static String brand(byte[] bytes, int offset) {
+        return new String(bytes, offset, 4, StandardCharsets.US_ASCII);
+    }
+
+    static boolean isFragmented(byte[] bytes, int count) {
+        if (count < 12 || !"ftyp".equals(brand(bytes, 4))) return false;
+        int boxSize = ByteBuffer.wrap(bytes, 0, 4)
+            .getInt();
+        for (int offset = 8; offset + 4 <= Math.min(count, boxSize); offset += 4) {
+            if (offset == 12) continue; // minor version
+            switch (brand(bytes, offset)) {
+                case "dash":
+                case "msdh":
+                case "msix":
+                case "iso5":
+                case "iso6":
+                    return true;
+                default:
+                    break;
+            }
+        }
+        return false;
+    }
+
+    private Path downloadFragment(PlayTaskObj task) throws IOException {
+        if (totalLength > MAX_FRAGMENT_BYTES) throw new IOException("Fragment exceeds download limit");
+        Path target = Files.createTempFile("fmusic-fmp4-", ".m4a");
+        boolean complete = false;
+        try {
+            long written = 0;
+            long start = System.nanoTime();
+            byte[] buffer = new byte[16384];
+            try (OutputStream out = Files.newOutputStream(target)) {
+                while (true) {
+                    if (!isRun || isCancelled(task)) throw new IOException("Fragment download cancelled");
+                    if (System.nanoTime() - start >= FRAGMENT_TIMEOUT)
+                        throw new IOException("Fragment download timed out");
+                    int count = content.read(buffer);
+                    if (count < 0) break;
+                    written += count;
+                    if (written > MAX_FRAGMENT_BYTES) throw new IOException("Fragment exceeds download limit");
+                    out.write(buffer, 0, count);
+                }
+            }
+            if (written == 0 || totalLength > 0 && written != totalLength) {
+                throw new IOException("Fragment download incomplete");
+            }
+            complete = true;
+            return target;
+        } finally {
+            if (!complete) Files.deleteIfExists(target);
         }
     }
 

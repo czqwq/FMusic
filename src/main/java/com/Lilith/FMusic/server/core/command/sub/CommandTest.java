@@ -1,11 +1,14 @@
 package com.Lilith.FMusic.server.core.command.sub;
 
+import java.util.Map;
+
 import net.minecraft.util.StatCollector;
 
 import com.Lilith.FMusic.server.FMusicServer;
 import com.Lilith.FMusic.server.core.FMusic;
 import com.Lilith.FMusic.server.core.IMusicApi;
 import com.Lilith.FMusic.server.core.command.ACommand;
+import com.Lilith.FMusic.server.core.music.PlayRuntime;
 import com.Lilith.FMusic.server.core.objs.music.SongInfoObj;
 
 public class CommandTest extends ACommand {
@@ -42,7 +45,7 @@ public class CommandTest extends ACommand {
                 .sendMessage(sender, StatCollector.translateToLocalFormatted("fmusic.cmd.test_playing", musicID));
             FMusicServer.LOGGER
                 .debug(StatCollector.translateToLocalFormatted("fmusic.log.server.test_url", name, musicID));
-            FMusic.side.sendMusic(name, musicID);
+            FMusic.side.sendMusic(name, musicID, PlayRuntime.resolvePlayHeaders(api, null, musicID));
             return;
         }
 
@@ -64,6 +67,14 @@ public class CommandTest extends ACommand {
                 String url = api.getPlayUrl(musicID);
                 FMusic.side
                     .sendMessage(sender, StatCollector.translateToLocalFormatted("fmusic.cmd.test_play_url", url));
+                Map<String, String> headers = PlayRuntime.resolvePlayHeaders(api, musicID, url);
+                if (!headers.isEmpty()) {
+                    FMusic.side.sendMessage(
+                        sender,
+                        StatCollector.translateToLocalFormatted(
+                            "fmusic.cmd.test_play_headers",
+                            String.join(", ", headers.keySet())));
+                }
             } catch (Exception e) {
                 FMusic.side.sendMessage(sender, StatCollector.translateToLocal("fmusic.cmd.test_parse_err"));
                 e.printStackTrace();

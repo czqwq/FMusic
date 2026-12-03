@@ -29,12 +29,16 @@ object MusicPlayer {
         private set
     @Volatile var index = -1
         private set
+    /** 重排后，仍可从原歌单接收后续加载的歌曲。 */
+    private var reorderedPlaylist: List<NeteaseTrack>? = null
 
     @Volatile var shuffle = false
     /** 歌曲自然播完时重播当前曲目；手动切歌仍按队列 / Shuffle 工作。 */
     @Volatile var repeatOne = false
     /** 0..1 */
     @Volatile var volume = 0.2f
+    @Volatile internal var focusGain = 1f
+    @Volatile internal var fadeMs = 0
 
     /** 声音从哪里放：0 自动（安卓用游戏的 OpenAL，电脑用 Java Sound），1 Java Sound，2 游戏的 OpenAL。换了就从当前位置重新开始放 */
     @Volatile var outputMode = OUTPUT_AUTO
@@ -70,8 +74,8 @@ object MusicPlayer {
     /** 预取好的下一首（只留一首，避免占太多内存） */
     private class Prepared(val trackKey: String, val qualityTag: String, val audio: Fetched, val at: Long)
     @Volatile private var prepared: Prepared? = null
-    /** 正在预取的下一首（用于取消；null = 没有在预取） */
-    @Volatile private var prefetchKey: String? = null
+    private class PrefetchRequest(val key: String)
+    @Volatile private var prefetchRequest: PrefetchRequest? = null
 
     /** 电台式的队列（私人 FM）：快放完时用它再要几首接在后面；普通歌单是 null */
     @Volatile var radio: (() -> List<NeteaseTrack>)? = null
@@ -87,6 +91,11 @@ object MusicPlayer {
     @Volatile private var positionSampledAt = 0L
     @Volatile private var seekBaseMs = 0L
     @Volatile private var pausedAtMs = 0L
+    @Volatile private var appleClock = ApplePlaybackClock()
+    @Volatile internal var appleAttached = false
+        private set
+    private var applePendingStart: (() -> Long)? = null
+    private var applePendingPause = false
 
     val durationMs: Long get() = current?.durationMs ?: 0L
 
@@ -154,7 +163,12 @@ object MusicPlayer {
      * 万一解码线程停了也不会让歌词一直往前飘。
      */
     val positionMs: Long
-        get() = when (state) {
+        get() {
+            if (state == State.PLAYING && current?.source == MusicSource.APPLE) {
+                val position = appleClock.positionAt(System.nanoTime())
+                return if (durationMs > 0) position.coerceAtMost(durationMs) else position
+            }
+            return when (state) {
             State.PLAYING -> {
                 val elapsed = ((System.nanoTime() - positionSampledAt) / 1000).coerceIn(0L, 200_000L)
                 val us = positionMicrosAt + elapsed
@@ -162,6 +176,7 @@ object MusicPlayer {
             }
             State.PAUSED -> pausedAtMs
             else -> 0L
+            }
         }
 
     val active: Boolean get() = current != null && (state == State.PLAYING || state == State.PAUSED || state == State.LOADING)
@@ -169,23 +184,63 @@ object MusicPlayer {
     // ---------------------------------------------------------------- 别的播放器（系统媒体）
 
     /** 自己没在放、别的播放器在放（设置里打开了"显示其它播放器"）：界面和 HUD 显示它，按钮也转给它 */
-    val external: Boolean get() = !active && SystemMedia.track != null
-    val shownTrack: NeteaseTrack? get() = if (external) SystemMedia.track else current
-    val shownState: State get() = if (external) (if (SystemMedia.playing) State.PLAYING else State.PAUSED) else state
-    val shownPositionMs: Long get() = if (external) SystemMedia.positionMs else positionMs
-    val shownDurationMs: Long get() = if (external) SystemMedia.durationMs else durationMs
-    val shownActive: Boolean get() = active || SystemMedia.track != null
+    internal val listening: Boolean get() = com.Lilith.FMusic.dango.rooms.ListeningAudio.track != null &&
+        state != State.PLAYING && state != State.LOADING
+    val external: Boolean get() = !listening && !active && SystemMedia.track != null
+    val shownTrack: NeteaseTrack? get() = when {
+        listening -> com.Lilith.FMusic.dango.rooms.ListeningAudio.track
+        external -> SystemMedia.track
+        else -> current
+    }
+    val shownState: State get() = when {
+        listening -> com.Lilith.FMusic.dango.rooms.ListeningAudio.state
+        external -> if (SystemMedia.playing) State.PLAYING else State.PAUSED
+        else -> state
+    }
+    val shownPositionMs: Long get() = when {
+        listening -> com.Lilith.FMusic.dango.rooms.ListeningAudio.position
+        external -> SystemMedia.positionMs
+        else -> positionMs
+    }
+    val shownDurationMs: Long get() = if (external) SystemMedia.durationMs else shownTrack?.durationMs ?: 0L
+    val shownActive: Boolean get() = listening || active || SystemMedia.track != null
+    internal val shownMessage: String get() = when {
+        listening -> com.Lilith.FMusic.dango.rooms.ListeningAudio.message
+        external -> ""
+        else -> message
+    }
+
+    @Synchronized internal fun pauseForListening(): Int? {
+        if (state != State.PLAYING) return null
+        togglePause()
+        return generation
+    }
+
+    internal fun isPausedForListening(token: Int?): Boolean = token != null && generation == token && state == State.PAUSED
+
+    @Synchronized internal fun resumeAfterListening(token: Int?) {
+        if (isPausedForListening(token)) togglePause()
+    }
+
+    internal fun fetchListeningAudio(track: NeteaseTrack, active: () -> Boolean): ByteArray? =
+        fetch(track, qualityFor(track), active)?.takeUnless { it.info.trialOnly || it.info.replaced }?.bytes
+
+    internal fun openListeningOutput(format: AudioFormat): AudioOutput = openOutput(format, bufferBytes(format))
 
     // ---------------------------------------------------------------- 队列控制
 
     @Synchronized @JvmOverloads fun playQueue(tracks: List<NeteaseTrack>, startIndex: Int, radio: (() -> List<NeteaseTrack>)? = null) {
         if (tracks.isNotEmpty() && !canPlay(tracks[Math.floorMod(startIndex, tracks.size)])) return
         queue = tracks
+        reorderedPlaylist = null
         this.radio = radio
         playIndex(startIndex)
     }
 
     private val failedTracks = HashSet<String>()
+    @Volatile private var playingRequest = false
+    internal val requestPlaying: Boolean get() = playingRequest
+    private var prefetchedRequest: BilibiliRequests.Request? = null
     private val failureTimer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "Dango-Skip").apply { isDaemon = true } }
     @Volatile var skipNotice = 0L
         private set
@@ -195,6 +250,10 @@ object MusicPlayer {
         playIndexInternal(i)
     }
 
+    @Synchronized internal fun playQueueSlot(expected: List<NeteaseTrack>, slot: Int) {
+        if (queue === expected && slot in expected.indices) playIndex(slot)
+    }
+
     private fun playIndexInternal(i: Int) {
         val q = queue
         if (q.isEmpty()) return
@@ -202,6 +261,17 @@ object MusicPlayer {
         val track = q[idx]
         if (!canPlay(track)) return
         index = idx
+        playingRequest = false
+        startTrack(track)
+        if (radio != null && idx >= q.size - 2) extendRadio(null)
+    }
+
+    private fun startTrack(track: NeteaseTrack, startAt: (() -> Long)? = null, paused: Boolean = false) {
+        if (current?.source == MusicSource.APPLE) AppleWebPlayer.command("stop")
+        appleAttached = false
+        applePendingStart = null
+        applePendingPause = false
+        appleClock = ApplePlaybackClock()
         val gen = ++generation
         stopLine()
         audio = null
@@ -212,9 +282,22 @@ object MusicPlayer {
         fromCache = false
         cancelPrefetchUnless(track)
         saveResume()
+        if (track.source == MusicSource.APPLE) {
+            applePendingStart = startAt
+            applePendingPause = paused
+            if (!AppleWebPlayer.load(track)) {
+                state = State.ERROR
+                message = AppleWebPlayer.message
+            }
+            return
+        }
         val requestedQuality = qualityFor(track)
-        loader.execute { load(gen, track, requestedQuality) }
-        if (radio != null && idx >= q.size - 2) extendRadio(null)
+        loader.execute { load(gen, track, requestedQuality, startAt, paused) }
+        if (playingRequest) failureTimer.schedule({
+            synchronized(this) {
+                if (gen == generation && state == State.LOADING) fail(gen, "The requested song took too long to load")
+            }
+        }, 10, java.util.concurrent.TimeUnit.SECONDS)
     }
 
     /** 电台：再要几首接到队列后面（去掉已经在队列里的），然后执行 [then] */
@@ -228,12 +311,16 @@ object MusicPlayer {
                     DangoLogger.warn("Radio fetch failed: {}", e.toString())
                     emptyList()
                 }
-                if (radio !== fetch) return@execute
-                val have = queue.mapTo(HashSet()) { it.key }
-                val fresh = more.filter { have.add(it.key) }
-                if (fresh.isNotEmpty()) queue = queue + fresh
+                synchronized(this) {
+                    if (radio !== fetch) return@execute
+                    val have = queue.mapTo(HashSet()) { it.key }
+                    val fresh = more.filter { have.add(it.key) }
+                    if (fresh.isNotEmpty()) queue = queue + fresh
+                }
             }
-            then?.invoke()
+            synchronized(this) {
+                if (radio === fetch) then?.invoke()
+            }
         }
     }
 
@@ -241,10 +328,39 @@ object MusicPlayer {
      * 歌单还在加载时就开始放了：加载出更多后把队列换成更长的版本。
      * 只在队列还是 [from] 本身、并且 [to] 以它为开头时才换，当前这首和播放位置都不变。
      */
-    fun growQueue(from: List<NeteaseTrack>, to: List<NeteaseTrack>) {
-        if (queue !== from || radio != null || to.size <= from.size) return
+    @Synchronized fun growQueue(from: List<NeteaseTrack>, to: List<NeteaseTrack>) {
+        if ((queue !== from && reorderedPlaylist !== from) || radio != null || to.size <= from.size) return
         for (i in from.indices) if (from[i].key != to[i].key) return
-        queue = to
+        if (queue === from) {
+            queue = to
+        } else {
+            queue = queue + to.subList(from.size, to.size)
+            reorderedPlaylist = to
+        }
+    }
+
+    /** 按下标保留当前播放的条目，因为队列中可能有重复歌曲。 */
+    @Synchronized internal fun moveQueueTrack(expected: List<NeteaseTrack>, from: Int, to: Int): Boolean {
+        if (queue !== expected || from == to || from !in expected.indices || to !in expected.indices) return false
+        val reordered = expected.toMutableList()
+        reordered.add(to, reordered.removeAt(from))
+        if (reorderedPlaylist == null && radio == null) reorderedPlaylist = expected
+        index = when {
+            index == from -> to
+            from < index && to >= index -> index - 1
+            from > index && to <= index -> index + 1
+            else -> index
+        }
+        queue = reordered
+        val refreshPrefetch = prefetchRequest != null || prepared != null || positionMs >= 5_000L
+        val next = reordered.getOrNull(index + 1)
+        if (next != null) cancelPrefetchUnless(next) else {
+            prepared = null
+            prefetchRequest = null
+        }
+        if (refreshPrefetch && active && audio != null) schedulePrefetch(generation)
+        saveResume()
+        return true
     }
 
     /** 一起听已移除：没有房间来源 / 私有云盘的限制，本地单人播放一律可放。 */
@@ -259,21 +375,12 @@ object MusicPlayer {
      */
     @Synchronized fun playTrackAt(track: NeteaseTrack, startAt: () -> Long, paused: Boolean) {
         if (!canPlay(track)) return
+        playingRequest = false
         queue = listOf(track)
+        reorderedPlaylist = null
         radio = null
         index = 0
-        val gen = ++generation
-        stopLine()
-        audio = null
-        current = track
-        state = State.LOADING
-        message = "加载中…"
-        currentQuality = null
-        fromCache = false
-        cancelPrefetchUnless(track)
-        saveResume()
-        val requestedQuality = qualityFor(track)
-        loader.execute { load(gen, track, requestedQuality, startAt, paused) }
+        startTrack(track, startAt, paused)
     }
 
     /**
@@ -298,6 +405,7 @@ object MusicPlayer {
     @Synchronized private fun reloadCurrent() {
         if (external) return
         val track = current ?: return
+        if (track.source == MusicSource.APPLE) return
         if (state != State.PLAYING && state != State.PAUSED && state != State.LOADING) return
         val paused = state == State.PAUSED
         val at = if (state == State.PLAYING || paused) positionMs else 0L
@@ -310,7 +418,7 @@ object MusicPlayer {
         currentQuality = null
         fromCache = false
         prepared = null
-        prefetchKey = null
+        prefetchRequest = null
         saveResume()
         val requested = qualityFor(track)
         loader.execute { load(gen, track, requested, { at }, paused) }
@@ -319,6 +427,7 @@ object MusicPlayer {
     /** 把一首歌插在当前这首后面，放完接着原来的队列 */
     @Synchronized fun playNext(track: NeteaseTrack) {
         val q = queue
+        reorderedPlaylist = null
         if (q.isEmpty() || index !in q.indices) {
             queue = listOf(track)
             playIndex(0)
@@ -339,21 +448,56 @@ object MusicPlayer {
         startDecode(gen, bytes, target)
     }
 
-    fun next() {
+    @Synchronized fun next() {
+        if (listening) return
         if (external) return SystemMedia.next()
+        if (current?.source == MusicSource.APPLE && AppleWebPlayer.stationActive) return AppleWebPlayer.command("next")
+        if (advanceRequest()) return
         val q = queue
-        if (q.isEmpty()) return
+        if (q.isEmpty()) {
+            if (playingRequest) stop(clearResume = false)
+            return
+        }
         // 电台按顺序往下放；放到最后一首时先要几首新的再切
         if (radio != null) {
             if (index + 1 < q.size) playIndex(index + 1)
-            else { val from = index; extendRadio { if (index == from) playIndex(from + 1) } }
+            else {
+                val gen = generation
+                extendRadio { if (gen == generation) playIndex(index + 1) }
+            }
             return
         }
         playIndex(if (shuffle && q.size > 1) pickRandom(q.size) else index + 1)
     }
 
-    fun prev() {
+    @Synchronized internal fun playRequest(request: BilibiliRequests.Request) {
+        if (listening || !BilibiliRequests.remove(request)) return
+        saveResume()
+        playingRequest = true
+        startTrack(request.track)
+    }
+
+    private fun advanceRequest(): Boolean {
+        val request = BilibiliRequests.poll() ?: return false
+        saveResume()
+        playingRequest = true
+        startTrack(request.track)
+        return true
+    }
+
+    @Synchronized internal fun prefetchRequests() {
+        if (state != State.PLAYING && state != State.PAUSED) return
+        val first = BilibiliRequests.first()
+        if (prefetchedRequest !== first) {
+            prefetchedRequest = first
+            schedulePrefetch(generation)
+        }
+    }
+
+    @Synchronized fun prev() {
+        if (listening) return
         if (external) return SystemMedia.prev()
+        if (current?.source == MusicSource.APPLE && AppleWebPlayer.stationActive) return AppleWebPlayer.command("previous")
         if (positionMs > 3000) {
             seek(0)
             return
@@ -367,8 +511,27 @@ object MusicPlayer {
         return r
     }
 
-    fun togglePause() {
+    @Synchronized fun togglePause() {
+        if (listening) return com.Lilith.FMusic.dango.rooms.ListeningAudio.toggle()
         if (external) return SystemMedia.togglePause()
+        val track = current
+        if (track?.source == MusicSource.APPLE) {
+            when (state) {
+                State.PLAYING -> if (AppleWebPlayer.tryCommand("pause", null)) {
+                    pausedAtMs = positionMs
+                    state = State.PAUSED
+                    saveResume()
+                }
+                State.PAUSED -> if (appleAttached) AppleWebPlayer.command("play")
+                    else {
+                        val at = pausedAtMs
+                        startTrack(track, { at })
+                    }
+                State.ERROR -> startTrack(track)
+                else -> Unit
+            }
+            return
+        }
         when (state) {
             State.PLAYING -> {
                 pausedAtMs = positionMs
@@ -401,7 +564,17 @@ object MusicPlayer {
     }
 
     fun seek(ms: Long) {
+        if (listening) return
         if (external) return SystemMedia.seek(ms)
+        if (current?.source == MusicSource.APPLE) {
+            val target = ms.coerceIn(0L, durationMs)
+            if (appleAttached) AppleWebPlayer.command("seek", target / 1000.0)
+            else if (state == State.PAUSED) {
+                pausedAtMs = target
+                saveResume()
+            }
+            return
+        }
         if (audio == null) return
         seekLocal(ms)
     }
@@ -424,15 +597,71 @@ object MusicPlayer {
     @Synchronized fun stop(clearResume: Boolean) {
         if (!clearResume) saveResumeNow() else ResumeStore.clear()
         ++generation
+        if (current?.source == MusicSource.APPLE) AppleWebPlayer.command("stop")
+        appleAttached = false
+        applePendingStart = null
+        applePendingPause = false
         stopLine()
         audio = null
         current = null
+        playingRequest = false
+        prefetchedRequest = null
         currentQuality = null
         fromCache = false
         state = State.STOPPED
         message = ""
         prepared = null
-        prefetchKey = null
+        prefetchRequest = null
+    }
+
+    @Synchronized internal fun acceptAppleState(
+        track: NeteaseTrack, position: Long, playing: Boolean, stationQueue: List<NeteaseTrack>?,
+        receivedAt: Long, seekSequence: Long,
+    ) {
+        val sameTrack = current?.key == track.key
+        if (!sameTrack) {
+            ++generation
+            stopLine()
+            audio = null
+            currentQuality = null
+            fromCache = false
+            playingRequest = false
+        }
+        if (stationQueue != null || !sameTrack) {
+            val candidates = stationQueue?.takeIf { it.isNotEmpty() } ?: queue
+            val found = candidates.indexOfFirst { it.key == track.key }
+            queue = if (found >= 0) candidates else listOf(track)
+            index = found.coerceAtLeast(0)
+            if (!sameTrack) radio = null
+        }
+        current = track
+        appleAttached = true
+        appleClock = appleClock.report(position, receivedAt, seekSequence, sameTrack && state == State.PLAYING && playing)
+        pausedAtMs = position
+        state = if (playing) State.PLAYING else State.PAUSED
+        message = ""
+        applePendingStart?.let { AppleWebPlayer.command("seek", it().coerceIn(0L, track.durationMs) / 1000.0) }
+        if (applePendingPause) AppleWebPlayer.command("pause")
+        applePendingStart = null
+        applePendingPause = false
+    }
+
+    @Synchronized internal fun clearAppleState(reason: String = "") {
+        if (current?.source != MusicSource.APPLE) return
+        appleAttached = false
+        applePendingStart = null
+        applePendingPause = false
+        if (reason.isEmpty()) {
+            stop(clearResume = false)
+        } else {
+            state = State.ERROR
+            message = reason
+        }
+    }
+
+    @Synchronized internal fun finishAppleTrack() {
+        if (current?.source != MusicSource.APPLE) return
+        if (repeatOne && !playingRequest) playIndex(index) else next()
     }
 
     /**
@@ -448,8 +677,9 @@ object MusicPlayer {
         stopLine()
         audio = null
         prepared = null
-        prefetchKey = null
+        prefetchRequest = null
         queue = tracks
+        reorderedPlaylist = null
         radio = null
         index = restoredIndex
         current = tracks[restoredIndex]
@@ -468,10 +698,11 @@ object MusicPlayer {
         try {
             if (gen != generation) return
             val active = { gen == generation }
-            val fetched = takePrepared(track) ?: fetch(track, requestedQuality, active)
+            val fetched = takePrepared(gen, track) ?: fetch(track, requestedQuality, active)
             if (gen != generation) return
             if (fetched == null) return fail(gen, loadFailureMessage(track))
             val url = fetched.info
+            if (playingRequest && (url.trialOnly || url.replaced)) return fail(gen, "The requested full version is unavailable")
             val bytes = fetched.bytes
             val actualQuality = fetched.actualQuality
             synchronized(this) {
@@ -525,6 +756,7 @@ object MusicPlayer {
      * 正常播放和下一首预取共用这一条链路，所以预取好的音频和现下的完全一样。
      */
     private fun fetch(track: NeteaseTrack, requestedQuality: AudioQuality, active: () -> Boolean): Fetched? {
+        if (track.source == MusicSource.APPLE) return null
         val cache = if (requestedQuality.cacheEnabled) MusicCache.access() else null
         val identity = cacheIdentity(track)
         val cached = if (cache != null) cache.read(identity, requestedQuality, active) else null
@@ -583,6 +815,18 @@ object MusicPlayer {
         if (gen != generation) return
         state = State.ERROR
         message = msg
+        if (playingRequest) {
+            val failedGeneration = ++generation
+            failureTimer.schedule({
+                synchronized(this) {
+                    if (failedGeneration == generation && state == State.ERROR) {
+                        skipNotice = System.nanoTime()
+                        next()
+                    }
+                }
+            }, 2, java.util.concurrent.TimeUnit.SECONDS)
+            return
+        }
         current?.let { failedTracks.add(it.key) }
         if (failedTracks.size >= 10 || queue.none { it.key !in failedTracks }) {
             message = msg + " · " + "Auto-skip stopped after repeated playback failures."
@@ -747,8 +991,12 @@ object MusicPlayer {
             var decodedMs = skipped
             // 变速变调：写进声卡的每一块都记一笔"声卡时间 ↔ 歌曲时间"，进度按它算
             val trackKey = current?.key
+            val gain = trackGain.takeIf { it.isFinite() } ?: 1f
             var stretcher: SoundStretcher? = null
             var equalizer: Equalizer? = null
+            val limiter = SoftLimiter()
+            var processed = FloatArray(0)
+            var data = ByteArray(0)
             var outUs = 0L
             var songOutMs = skipped.toDouble()
             clearAnchors()
@@ -790,9 +1038,10 @@ object MusicPlayer {
                     Thread.sleep(15)
                 }
                 if (gen != generation) break
-                if (volume != appliedVolume) {
-                    out.setVolume(volume)
-                    appliedVolume = volume
+                val outputVolume = volume * focusGain
+                if (outputVolume != appliedVolume) {
+                    out.setVolume(outputVolume)
+                    appliedVolume = outputVolume
                 }
                 val len = frame.length
                 val pcm = frame.samples
@@ -821,9 +1070,6 @@ object MusicPlayer {
                 }
                 avgEnergy = if (avgEnergy == 0f) energy else avgEnergy + (energy - avgEnergy) * (frameMs / 1000f).coerceAtMost(1f)
                 decodedMs += frameMs
-                // 音量均衡、环境音效（水下变闷、洞穴回声……）在鼓点检测之后加，不影响节奏判断
-                val gain = trackGain
-                if (gain != 1f) for (idx in 0 until len) pcm[idx] = (pcm[idx] * gain).toInt().coerceIn(-32768, 32767).toShort()
                 // 变速变调：都是 1 就不经过它（没有延迟）；从 1 调开时新建，调回 1 时扔掉，歌曲时间直接对回解码位置
                 val tune = SoundTuning.effective(trackKey)
                 var outPcm = pcm
@@ -845,19 +1091,32 @@ object MusicPlayer {
                 outUs += outFrames * 1_000_000L / frame.rate
                 songOutMs += outMs * tune.speed
                 if (outLen == 0) continue
+                // 变速变调之后用浮点处理增益、均衡与混响，写入声卡时才量化为 16 位。
+                if (processed.size < outLen) processed = FloatArray(outLen)
+                for (i in 0 until outLen) processed[i] = outPcm[i] * gain
                 // 均衡器：关着就不经过（再开时滤波器从静止开始）
                 val eqGains = tune.eq
                 if (eqGains == null) equalizer = null
-                else (equalizer ?: Equalizer(ch, frame.rate).also { equalizer = it }).process(outPcm, outLen, eqGains)
-                EnvironmentAudio.process(outPcm, outLen, ch, frame.rate, outMs)
-                val data = ByteArray(outLen * 2)
-                for (k in 0 until outLen) {
-                    val v = outPcm[k].toInt()
-                    data[k * 2] = (v and 0xFF).toByte()
-                    data[k * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+                else (equalizer ?: Equalizer(ch, frame.rate).also { equalizer = it }).process(processed, outLen, eqGains)
+                val environmentApplied = EnvironmentAudio.process(processed, outLen, ch, frame.rate, outMs)
+                if (gain > 1f || eqGains != null || environmentApplied) limiter.process(processed, outLen, ch, frame.rate)
+                else limiter.reset()
+                val byteCount = outLen * 2
+                if (data.size < byteCount) data = ByteArray(byteCount)
+                val fade = fadeMs
+                val trackEnd = durationMs
+                for (i in 0 until outLen) {
+                    val envelope = if (fade == 0) 1f else {
+                        val elapsed = outUs / 1000.0 - outMs + (i / ch) * 1000.0 / frame.rate
+                        val ending = if (trackEnd > 0) ((trackEnd - chunkSongMs - (i / ch) * tune.speed * 1000.0 / frame.rate) / fade) else 1.0
+                        minOf(elapsed / fade, ending).coerceIn(0.0, 1.0).toFloat()
+                    }
+                    val v = (processed[i] * envelope).toInt()
+                    data[i * 2] = (v and 0xFF).toByte()
+                    data[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
                 }
                 try {
-                    out.write(data, 0, data.size)
+                    out.write(data, 0, byteCount)
                 } catch (e: Throwable) {
                     if (!out.lost || gen != generation) throw e
                     // 游戏重启了声音系统：换一个新的输出，从这一块接着放（缓冲里没放完的零点几秒丢掉）
@@ -870,9 +1129,9 @@ object MusicPlayer {
                     outUs = outFrames * 1_000_000L / frame.rate
                     appliedVolume = -1f
                     if (reopened.lost) throw e
-                    reopened.setVolume(volume)
-                    appliedVolume = volume
-                    reopened.write(data, 0, data.size)
+                    reopened.setVolume(outputVolume)
+                    appliedVolume = outputVolume
+                    reopened.write(data, 0, byteCount)
                 }
                 // 顺便把声卡的实际播放位置记下来给渲染线程用（见 positionMs 的说明）：
                 // 只有解码线程碰声卡，渲染线程永远不会被阻塞的 write() 挡住。
@@ -881,7 +1140,7 @@ object MusicPlayer {
                 // 已经放出去 5 秒：在后台准备下一首，切歌时直接用（只在内存里，失败就当没预取）
                 if (!prefetchScheduled && decodedMs - skipped >= 5_000f) {
                     prefetchScheduled = true
-                    schedulePrefetch()
+                    schedulePrefetch(gen)
                 }
             }
             if (finished && out == null && gen == generation) {
@@ -908,12 +1167,16 @@ object MusicPlayer {
             } catch (_: Exception) {
             }
         }
-        if (finished && gen == generation) {
-            if (repeatOne) {
-                // 复用已下载的音频，从头解码，不重新请求播放地址或下载。
-                seek(0L)
-            } else {
-                next()
+        if (finished) {
+            synchronized(this) {
+                if (gen != generation) return
+                if (!playingRequest && repeatOne) {
+                    if (advanceRequest()) return
+                    // 复用已下载的音频，从头解码，不重新请求播放地址或下载。
+                    seek(0L)
+                } else {
+                    next()
+                }
             }
         }
     }
@@ -942,30 +1205,36 @@ object MusicPlayer {
         if (track.source == MusicSource.NETEASE) "netease:${neteaseQuality.key}" else "audio:${quality.key}"
 
     /** 下一首要放的歌；电台 / 随机 / 单曲循环时不预取（下一首不确定或不需要重新下载） */
-    private fun schedulePrefetch() {
-        if (!prefetchEnabled || radio != null || shuffle || repeatOne) return
-        val q = queue
-        val nextIndex = index + 1
-        if (nextIndex !in q.indices) return
-        val track = q[nextIndex]
+    @Synchronized private fun schedulePrefetch(gen: Int) {
+        if (gen != generation || !prefetchEnabled) return
+        val requestTrack = BilibiliRequests.first()?.track
+        val track = requestTrack ?: run {
+            if (radio != null || shuffle || repeatOne) return
+            queue.getOrNull(index + 1) ?: return
+        }
         val tag = qualityTag(track)
         val key = "${track.key}|$tag"
-        if (prefetchKey == key) return
+        if (prefetchRequest?.key == key) return
         // 已经有一首预取好的也没必要再预取
         prepared?.let { if (it.trackKey == track.key && it.qualityTag == tag) return else prepared = null }
-        prefetchKey = key
+        val request = PrefetchRequest(key)
+        prefetchRequest = request
         val requested = qualityFor(track)
         prefetcher.execute {
-            val alive = { prefetchKey == key }
+            val alive = { prefetchRequest === request }
             try {
                 val fetched = fetch(track, requested, alive) ?: return@execute
-                if (!alive()) return@execute
-                prepared = Prepared(track.key, tag, fetched.copy(prefetched = true), System.currentTimeMillis())
+                synchronized(this) {
+                    if (!alive()) return@execute
+                    prepared = Prepared(track.key, tag, fetched.copy(prefetched = true), System.currentTimeMillis())
+                }
                 DangoLogger.info("Prefetched next track ({} KB)", fetched.bytes.size / 1024)
             } catch (e: Throwable) {
                 if (alive()) DangoLogger.info("Prefetch skipped: {}", e.javaClass.simpleName)
             } finally {
-                if (prefetchKey == key) prefetchKey = null
+                synchronized(this) {
+                    if (alive()) prefetchRequest = null
+                }
             }
         }
     }
@@ -974,16 +1243,17 @@ object MusicPlayer {
     private fun cancelPrefetchUnless(track: NeteaseTrack) {
         val p = prepared
         if (p != null && (p.trackKey != track.key || p.qualityTag != qualityTag(track))) prepared = null
-        val key = prefetchKey
-        if (key != null && key != "${track.key}|${qualityTag(track)}") prefetchKey = null
+        val key = prefetchRequest?.key
+        if (key != null && key != "${track.key}|${qualityTag(track)}") prefetchRequest = null
     }
 
     /** 拿走预取好的音频（档位对不上 / 放太久就丢掉）；实际档位偏低也照样用，播放栏显示的是实际音质 */
-    private fun takePrepared(track: NeteaseTrack): Fetched? {
+    @Synchronized private fun takePrepared(gen: Int, track: NeteaseTrack): Fetched? {
+        if (gen != generation) return null
         val p = prepared ?: return null
         if (p.trackKey != track.key || p.qualityTag != qualityTag(track)) return null
         prepared = null
-        prefetchKey = null
+        if (prefetchRequest?.key == "${p.trackKey}|${p.qualityTag}") prefetchRequest = null
         if (System.currentTimeMillis() - p.at > PREPARED_MAX_AGE_MS) return null
         return p.audio
     }
@@ -996,8 +1266,8 @@ object MusicPlayer {
     }
 
     /** 定时 / 切歌 / 暂停时把续播进度写进文件（异步） */
-    private fun saveResume() {
-        if (!ResumeStore.enabled) return
+    @Synchronized private fun saveResume() {
+        if (!ResumeStore.enabled || playingRequest) return
         if (current == null || state == State.STOPPED) return
         val q = queue
         if (index !in q.indices) return
@@ -1005,8 +1275,8 @@ object MusicPlayer {
     }
 
     /** 退出游戏时同步写一次，保证最后落盘的是最终进度 */
-    fun saveResumeNow() {
-        if (!ResumeStore.enabled) return
+    @Synchronized fun saveResumeNow() {
+        if (!ResumeStore.enabled || playingRequest) return
         if (current == null || state == State.STOPPED) return
         val q = queue
         if (index !in q.indices) return

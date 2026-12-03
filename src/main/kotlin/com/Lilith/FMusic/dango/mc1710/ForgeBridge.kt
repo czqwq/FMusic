@@ -6,8 +6,12 @@ import com.Lilith.FMusic.dango.DangoMusic
 import com.Lilith.FMusic.dango.events.HudRenderEvent
 import com.Lilith.FMusic.dango.events.TickEvent
 import com.Lilith.FMusic.dango.events.WorldRenderEndEvent
+import com.Lilith.FMusic.dango.module.impls.music.DynamicIslandModule
+import com.Lilith.FMusic.dango.module.impls.music.LyricsModule
+import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 
 import com.Lilith.FMusic.dango.platform.VanillaMusicHold
+import com.Lilith.FMusic.dango.rooms.ListeningClient
 import cpw.mods.fml.common.FMLCommonHandler
 import cpw.mods.fml.common.eventhandler.SubscribeEvent
 import cpw.mods.fml.common.gameevent.TickEvent as ForgeTickEvent
@@ -34,6 +38,8 @@ class ForgeBridge {
         @JvmStatic
         fun register() {
             val bridge = ForgeBridge()
+            ListeningClient.init()
+            DangoDebugCapture.registerIfEnabled()
             MinecraftForge.EVENT_BUS.register(bridge)
             if (FMLCommonHandler.instance().bus() !== MinecraftForge.EVENT_BUS) {
                 FMLCommonHandler.instance().bus().register(bridge)
@@ -51,14 +57,17 @@ class ForgeBridge {
     @SubscribeEvent
     fun onClientTick(e: ForgeTickEvent.ClientTickEvent) {
         if (e.phase != ForgeTickEvent.Phase.START) return
+        FreecamScreen.guardTick(net.minecraft.client.Minecraft.getMinecraft())
         try {
             LegacyGl.init()
         } catch (t: Throwable) {
             DangoLogger.error("Dango Music GL init failed: {}", t)
         }
         // 和 FMusic 那边的播放器互让：轮询本播放器是否刚开播（见 DangoAudioArbiter 的说明）
-        DangoAudioArbiter.tick()
         DangoMusic.callEvent(TickEvent)
+        ListeningClient.tick()
+        DangoAudioArbiter.tick()
+        CockpitLyricsScreen.tick()
     }
 
     @SubscribeEvent
@@ -69,6 +78,19 @@ class ForgeBridge {
     @SubscribeEvent
     fun onOverlay(e: RenderGameOverlayEvent.Pre) {
         if (e.type == RenderGameOverlayEvent.ElementType.HELMET) DangoMusic.callEvent(HudRenderEvent)
+    }
+
+    @SubscribeEvent
+    fun onHiddenHud(e: ForgeTickEvent.RenderTickEvent) {
+        if (e.phase != ForgeTickEvent.Phase.END) return
+        val mc = net.minecraft.client.Minecraft.getMinecraft()
+        if (!mc.gameSettings.hideGUI || mc.theWorld == null || mc.currentScreen != null) return
+        val modules = DangoMusic.instance.moduleManager
+        val lyrics = modules.get(LyricsModule::class.java)
+        if (lyrics.lyricsWithF1.get()) lyrics.renderCockpit()
+        val island = modules.get(DynamicIslandModule::class.java)
+        if (island.islandWithF1.get()) island.render(HudRenderEvent)
+        modules.get(NeteaseMusicModule::class.java).renderListeningHud(hidden = true)
     }
 
     // ---------------------------------------------------------------- 原版背景音乐让路

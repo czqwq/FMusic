@@ -574,3 +574,173 @@ Invalid comment ID	评论 ID 无效
 Could not load comments	加载评论失败
 Could not reach NetEase. Please retry.	连不上网易云，请重试
 NetEase returned an unexpected response. Please retry.	网易云返回了异常响应，请重试
+Drag to reorder	拖动调整顺序
+Search all settings (Ctrl+F)	搜索全部设置（Ctrl+F）
+No matching settings	没有匹配的设置
+
+Listening rooms	听歌房
+Listening rooms are unavailable on this server	当前服务端未启用听歌房
+Listening to %s · %s	正在跟随 %s · %s
+In room: %s	所在房间：%s
+Nearby sharing range: %d blocks	附近共享范围：%d 格
+Room name	房间名
+Create room	创建房间
+Room invitations	听歌房邀请
+%s invited you to %s	%s 邀请你加入 %s
+Accept	接受
+Decline	拒绝
+Open rooms	开放房间
+No listening rooms yet	还没有听歌房
+Invite a player	邀请同服玩家
+Invite	邀请
+Share nearby	向附近玩家共享
+Hear nearby	收听附近玩家
+Share to listening room	向听歌房共享
+Hear listening room	收听房间音乐
+Listening room pauses local playback	进房收听时暂停个人播放
+Multiplayer sharing	多人共享
+Nearby listening hint	显示附近收听提示
+Nearby hint with F1	F1 时保留附近收听提示
+Listening nearby: %s	正在收听附近玩家 %s
+Loading shared song…	正在加载共享歌曲…
+Listening paused locally	已暂停本机收听
+Following %s	正在跟随 %s
+Cannot play this shared song with your music account	当前音源账号无法播放这首共享歌曲
+Share your current song with players near you	向附近玩家共享正在播放的歌曲
+Hear songs from nearby players in the same dimension	收听同维度附近玩家的歌曲
+Let the other members of your current room follow your song	允许同房玩家跟随你的歌曲
+Follow the room speaker regardless of dimension	允许跨维度跟随房间播放
+Resume your personal music after leaving the room	离开收听时恢复个人播放
+Open lyrics	打开大歌词页
+Loading lyrics…	正在加载歌词…
+No synced lyrics for this song	这首歌暂无同步歌词
+Following lyrics	正在跟随
+Follow lyrics	跟随播放
+Hide translation	隐藏翻译
+Show translation	显示翻译
+3D lyric lines	3D 歌词行数
+Number of lines in the world, including upcoming lyrics	包括待唱歌词在内的世界歌词行数
+Wall lyrics	墙面歌词
+Block surface projection	方块表面投影
+Wall lyric range	墙面投影距离
+Wall lyric history	墙面歌词留痕
+Wall lyric size	墙面歌词字号
+Wall lyric glow	墙面歌词发光
+Project lyrics on the block surface you are looking at	把歌词投影到视线指向的方块表面
+Maximum distance to look for a projection surface	寻找投影表面的最大距离
+Include previous lines in the wall projection	墙面投影保留的已唱歌词行数
+Size of text on the block surface	方块表面上的文字大小
+Use a glowing projection style on walls	使用带发光描边的投影样式
+Cockpit lyrics	驾驶舱歌词
+Synced lyric HUD	同步歌词 HUD
+Cockpit lyric lines	驾驶舱歌词行数
+Cockpit position X	驾驶舱横向位置
+Cockpit position Y	驾驶舱纵向位置
+Cockpit lyric color	驾驶舱当前行颜色
+Show a separate synced lyric panel on the HUD	显示独立的同步歌词面板
+Number of lines around the current lyric	当前歌词及附近歌词的行数
+Horizontal placement of the lyric HUD	歌词 HUD 的横向位置
+Vertical placement of the lyric HUD	歌词 HUD 的纵向位置
+Color of the currently sung line	正在唱的歌词行颜色
+Lyrics with F1	F1 时保留歌词
+Keep lyrics visible when the vanilla HUD is hidden	原版界面隐藏时仍渲染世界歌词、墙面歌词和驾驶舱歌词
+Lyric capsule	歌词胶囊
+Island with F1	F1 时保留灵动岛
+Show the current lyric in the compact island between song notifications	灵动岛收起后显示当前歌词，间奏时显示歌名
+Keep the island visible when the vanilla HUD is hidden	原版界面隐藏时仍显示灵动岛
+Bilibili requests	B 站直播点播台
+Bilibili request HUD	B 站点歌 HUD
+Live room number	直播间号
+Connect / retry	连接 / 重试
+Disconnect	断开
+Simulate chat	模拟弹幕
+Simulated chat	模拟弹幕
+Copy cookie path	复制 Cookie 路径
+/song song name or ID	/song 歌名或歌曲 ID
+Enter a valid live room number	请输入有效的直播间号
+Choose a song version	请选择歌曲版本
+No matching requests	没有找到匹配歌曲
+Request queued	点播已入队
+Request already queued or queue full	歌曲已在点播队列中，或队列已满
+Request queue	点播队列
+The requested full version is unavailable	点播的完整版本不可播放
+Requests with F1	F1 时保留点歌台
+Show the live request queue on screen	在屏幕上显示直播点播队列
+Keep the request HUD visible when the vanilla HUD is hidden	原版界面隐藏时仍显示直播点播队列
+Show which nearby player you are following	显示当前收听的是哪位附近玩家
+Keep the nearby listening hint visible when the vanilla HUD is hidden	原版界面隐藏时仍显示附近收听提示
+Bilibili STOPPED	未连接
+Bilibili WAITING_FOR_ROOM	等待房间号
+Bilibili INITIALIZING	正在初始化
+Bilibili CONNECTING	正在连接直播间
+Bilibili AUTHENTICATING	正在验证连接
+Bilibili CONNECTED	直播间已连接
+Bilibili RECONNECT_WAIT	等待重连
+Bilibili STOPPING	正在断开
+Background playback	后台播放
+Keep playing	继续播放
+Pause and resume	暂停并恢复
+Lower volume	降低音量
+Background volume	后台音量
+Track edge fade	曲首曲尾淡化
+How music behaves when the game is paused or in the background	单人游戏暂停或切到后台时的音乐行为
+Relative volume when background playback is set to lower volume	后台降音量模式下的相对音量
+Fade in at playback start and fade out at the end of the track (ms)	播放开始时淡入，曲尾淡出，单位为毫秒
+Export settings	导出设置
+Export saved and path copied	已导出设置并复制文件路径
+Could not export settings	导出设置失败
+The requested song took too long to load	点播歌曲加载超时
+Cockpit mouse	驾驶舱鼠标操作
+Hold Left Alt to scroll the cockpit lyrics or click a line to seek	按住左 Alt 可滚动驾驶舱歌词或点击跳转
+Dance range	生物跳舞范围
+Maximum distance at which mobs dance, in blocks	生物跟随节奏跳舞的最大距离，单位为格
+Debug mode	调试模式
+Free camera	自由视角
+Back to settings	返回设置
+Freecam · WASD/Space/Shift to move · Mouse to look · Tab/Esc to return	自由视角 · 移动键和鼠标控制镜头 · Tab/Esc 返回
+Catalog and personal library	曲库与个人媒体库
+Library songs	媒体库歌曲
+Favorite songs	收藏歌曲
+Apple Music popular songs	Apple Music 热门歌曲
+Starting embedded Apple player	正在启动 Apple Music 播放组件
+Sign in to Apple Music in the login window	请在播放组件窗口登录 Apple Music
+Embedded player is not connected; show its window to check startup	Apple 播放组件未连接，请打开组件窗口检查
+Apple Music website sign-in is not yet authorized for library access	请在 Apple 官方页面授权后访问媒体库
+Restoring Apple Music session; library access is not ready	正在恢复 Apple Music 登录状态
+Connect Apple Music using the account button	请通过左下角账号按钮连接 Apple Music
+The embedded Apple player currently requires Windows	Apple Music 原生播放需要 Windows x64
+Cockpit side	驾驶舱位置
+Which side of the screen the cockpit lyrics sit on	驾驶舱歌词放在屏幕哪一侧
+Left	左侧
+Right	右侧
+Cockpit colors	驾驶舱配色
+Cover color follows each song; or use your own color, a cover gradient, a rainbow, or a flowing aurora of the cover colors	封面主色会跟着每首歌变；也可以用自己选的颜色、封面渐变、彩虹，或者封面颜色流动的极光
+Aurora	极光
+Cockpit color	驾驶舱颜色
+Used when Cockpit colors is set to Custom color	驾驶舱配色选“自定义颜色”时用
+Color in letters	文字染色
+How much of the color goes into the letters themselves; 0 keeps white letters with a colored glow	字本身染上多少颜色；0 是白字配彩色光晕
+Glass text	玻璃字
+Cockpit lyrics are see-through glass that bends what is behind them	驾驶舱歌词的字是透明玻璃，折射后面的画面
+Inertia	惯性
+Cockpit lyrics lag a little when you turn or jump, then spring back	转视角或跳跃时，驾驶舱歌词稍微滞后再弹回来
+Spin speed	转圈速度
+How fast creatures spin: 1× is one turn every four beats	转圈有多快：1× 是四拍转一圈
+Custom glow color	自定义发光颜色
+Off: the glow takes the lyric's own color. On: tint it with the color below	关闭时光晕跟随字色，打开后用下面的颜色给光晕染色
+Glow color	发光颜色
+Glow tint, multiplied onto the lyric color (works best with white or light lyrics)	光晕的颜色，会叠在字色上（白色或浅色歌词效果最好）
+Cockpit style	驾驶舱歌词样式
+Choose the original lyric panel or the perspective side display	选择歌词面板或透视侧边显示
+Lyric panel	歌词面板
+Perspective side display	透视侧边显示
+Credential storage	凭证存储
+Login data	登录资料
+Store cookies in game config	把 Cookie 存到游戏配置目录
+Applies after restarting Minecraft	重启 Minecraft 后生效
+Potential cookie leakage risk	可能存在cookie泄漏风险
+Credential migration incomplete	凭证迁移未完成，请检查旧目录
+Active: game config	当前使用游戏配置目录
+Active: user directory	当前使用用户目录
+Copy login directory	复制凭证目录
+Unable to open credential storage	无法打开凭证存储目录

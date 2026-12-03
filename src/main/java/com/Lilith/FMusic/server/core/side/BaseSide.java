@@ -2,7 +2,9 @@ package com.Lilith.FMusic.server.core.side;
 
 import java.io.File;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Locale;
+import java.util.Map;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
@@ -219,6 +221,10 @@ public abstract class BaseSide {
      * @param url    地址
      */
     public final void sendMusic(String player, String url) {
+        sendMusic(player, url, Collections.emptyMap());
+    }
+
+    public final void sendMusic(String player, String url, Map<String, String> headers) {
         FMusicServer.LOGGER
             .debug(StatCollector.translateToLocalFormatted("fmusic.log.server.send_music_direct", player, url));
         PlayMusic.addNowPlayPlayer(player);
@@ -226,7 +232,11 @@ public abstract class BaseSide {
         if (player1 == null) return;
         try {
             if (FMusic.isSkip(player, getPlayerServer(player), false)) return;
-            send(player1, new MusicPack.StringMusicPack(CommandType.PLAY, url));
+            send(
+                player1,
+                new MusicPack.PlayMusicPack(
+                    url,
+                    com.Lilith.FMusic.server.core.utils.UrlHeaderMatcher.publicDefaults(url, headers)));
         } catch (Exception e) {
             FMusic.log.data(StatCollector.translateToLocal("fmusic.log.core.music_send_err"));
             e.printStackTrace();
@@ -418,6 +428,13 @@ public abstract class BaseSide {
      * @param url 歌曲Url
      */
     public final void sendMusic(String url) {
+        sendMusic(url, Collections.emptyMap());
+    }
+
+    public final void sendMusic(String url, Map<String, String> headers) {
+        MusicPack.PlayMusicPack playback = new MusicPack.PlayMusicPack(
+            url,
+            com.Lilith.FMusic.server.core.utils.UrlHeaderMatcher.publicDefaults(url, headers));
         FMusicServer.LOGGER
             .debug(StatCollector.translateToLocalFormatted("fmusic.log.server.send_music_broadcast", url));
         for (Object player : getPlayers()) {
@@ -426,7 +443,7 @@ public abstract class BaseSide {
             name = name.toLowerCase(Locale.ROOT);
             if (FMusic.isSkip(name, getPlayerServer(player), false)) continue;
             try {
-                send(player, new MusicPack.StringMusicPack(CommandType.PLAY, url));
+                send(player, playback);
                 PlayMusic.addNowPlayPlayer(name);
             } catch (Exception e) {
                 FMusic.log.data(StatCollector.translateToLocal("fmusic.log.core.music_send_err"));

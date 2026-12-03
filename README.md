@@ -27,6 +27,19 @@ Minecraft 1.7.10 (Forge) 音乐模组
   Song card + 灵动岛, 环境音效与房间回声, 生物踩点 (支持 YSMU 等替换模型), 云盘浏览, 可自定义快捷键
   - 播放栏上的**均衡器** (10 段, 11 个预设, 自动前级) 和**变速变调** (速度 0.5x~2x, 音调 ±12 半音,
     可选"音调跟着速度"), 都能按歌记住 (同一首歌下次自动沿用)
+  - **播放队列排序**：点底栏的队列按钮，切到列表视图后拖动歌曲序号左边的六点手柄。拖到列表边缘会自动滚动，松手后按新顺序播放，当前歌曲继续播放。
+  - **搜索设置**：在设置页点击搜索框或按 `Ctrl+F`，可以用中英文跨分类搜索，并在结果里直接修改设置。
+  - **软限幅**：音量均衡、均衡器与环境音效混合后统一限制峰值，减少增益叠加造成的削波和声像偏移。
+  - **听歌房与附近共享**：同服玩家在侧栏「听歌房」建房、加入或邀请。房间同步曲目、播放进度、暂停和速度，可以跨维度；附近共享在同维度按距离衰减，默认关闭。两端均需安装支持听歌房的 FMusic。各玩家通过自己的网易云、QQ 音乐或酷狗账号取流，按账号权限播放。听歌房在服务器关闭后清空。
+  - **大歌词页**：点击底栏当前歌曲的封面打开，支持逐字高亮、翻译、自动跟随和滚轮浏览。播放个人歌曲时点击歌词可跳转。
+  - **世界歌词与 HUD**：设置 →「歌词」可同时开 3D 世界歌词、墙面歌词和驾驶舱歌词。3D 歌词支持自定义光晕色，墙面歌词可随准星投到方块表面并沿凹角、凸角折弯。驾驶舱歌词默认用透视侧边样式，支持左右侧、实心发光字、玻璃字、惯性和五种配色。也可切回歌词面板。开启「驾驶舱鼠标操作」后，按住左 Alt 可滚动浏览、点击歌词跳转。灵动岛可开启歌词胶囊。F1 后是否显示歌词、灵动岛、点播台和附近收听提示，可以分别设置。
+  - **封面与节拍动画**：封面墙、歌单头图及封面流中央按需加载高清封面。生物弹跳连续跟拍，转圈速度可单独调节。
+  - **自由视角**：进入世界后，在播放器设置页依次按 `↑ ↑ ↓ ↓ ← → ← → B A`，然后点击出现的「调试模式」。拖动标题栏可移动调试台，在台上可切换 3D 歌词、墙面歌词、发光、灵动岛和点播 HUD。进入「自由视角」后，用已绑定的移动、跳跃、潜行、冲刺键和鼠标移动镜头。Tab / Esc 回调试台，两种界面都可使用播放快捷键。
+  - **Apple Music**：在内置播放器左下角切换到 Apple Music，点「登录」打开 Apple 官方授权。游戏内可搜索曲目、浏览热门榜、个人媒体库、播放列表、推荐及电台，并用底栏或快捷键控制播放。Windows x64 需要 .NET 8 Desktop Runtime x64 和 WebView2 Evergreen Runtime。首次使用时 JAR 自动解包原生播放组件，WebView2 登录资料随下方的凭证存储设置保存。
+  - **登录凭证**：Windows 默认存入 `%USERPROFILE%/.dango/<实例标识>/`，Linux 等系统默认存入 `$HOME/.dango/<实例标识>/`。升级后游戏启动时迁移网易云、QQ、酷狗、客户端 B 站和 Apple Music 登录资料。设置 →「音乐与 HUD」→「凭证存储」可复制当前目录，或切回 `config/fmusic/dango/` 并在重启后生效。**切回游戏配置目录可能存在 Cookie 泄漏风险。**
+  - **Apple Music 歌词**：可将本地 `apple-<曲目ID>.ttml`、`.yrc` 或 `.lrc` 放入 `config/fmusic/dango/lyrics/apple/`。同名 `.offset` 文件可设置毫秒偏移。没有本地歌词时，会用曲名、歌手和时长匹配网易云歌词。
+  - **客户端 B 站直播点播台**：从侧栏进入，输入直播间号并连接。支持 `/song 歌名`、`/song 歌名 歌手`、`/song 网易云歌曲ID`、网易云单曲链接和 `/点歌`，也可以模拟弹幕。多个搜索结果可手动选版本或复制点歌指令。支持预取、排序、移除和立即播放，点播队列优先播放，随后回到个人歌单。
+  - **封面流与播放设置**：在封面模式横向拖动，松手后自动播放居中的歌曲。可设置游戏后台或单人暂停时继续播放、暂停并恢复、或逐步降低音量，也可以设置曲首曲尾的淡化时间。「导出设置」将导出文件路径复制到剪贴板。
   - 鼠标停在播放栏 / 设置页的按钮上会弹出**悬浮提示**（显示按钮名称和已绑定的快捷键）
   - 设置 → **音乐与 HUD / 播放器 → 音质**可选标准（128 kbps）、高音质（默认，优先 320 kbps）和无损（FLAC），切换后立即按新档位重新加载当前歌曲（保持播放位置）；
     播放栏均衡器按钮左边的音质徽章也可以点开弹出列表快速切换（只影响本机，不影响服务端点歌和其它播放器）。
@@ -56,6 +69,12 @@ Minecraft 1.7.10 (Forge) 音乐模组
     上面那条右键点歌是两套系统之间唯一的桥 (只把歌**送过去**, 不接管服务端的播放)
   - HUD 三套并存 (老 HUD / Song card / 灵动岛), **默认只开老 HUD**, 新样式在播放器设置里自己开
   - 配置与登录凭证在 `config/fmusic/dango/` (均衡/变速的按歌记录在 `sound_tuning.json`); 详见 [docs/dango-port.md](docs/dango-port.md)
+
+### 听歌房与客户端直播点播配置
+
+- 听歌房由服务端 `config/fmusic/dango/listening-server.cfg` 管理，可以设置启用状态、附近共享范围和每房人数。游戏内 `/dangomusic list` 查看房间，`/dangomusic create 房间名` 建房，`/dangomusic join 房间名` 加入，也可在侧栏操作。
+- 客户端 B 站点播使用当前凭证目录下的 `bilibili/cookie.json`。首次连接会创建文件，页面可以复制实际路径。如 B 站要求登录，将浏览器中自己账号的 Cookie 导出为 JSON 或 Cookie 请求头填入文件，再点「连接 / 重试」。服务端 B 站点歌由 `fmusic_server/bili/config.json` 管理。
+- 导出的设置文件保存在 `config/fmusic/dango/`，可在退出目标实例后替换其同目录下的 `config.json`。导出文件包含播放器设置，直播间号和账号凭证单独保存在本机。
 
 ## 构建
 
@@ -111,6 +130,23 @@ gradlew.bat build
 
 ## 开发
 
+完整发行 JAR 构建需要 .NET 8 SDK 和 NuGet 访问权限，用于打包 Windows Apple Music 组件。可用 `-PdotnetExecutable=<dotnet 路径>` 指定 SDK。如果只调试其它功能，可用 `-PbundleApplePlayer=false` 构建不含 Apple 组件的 JAR。
+
+### Debug Capture 自动截图
+
+给 Minecraft 客户端的 JVM 参数添加 `-Dfmusic.debugCapture=E:/IDEA/FMusic/tmp/fmusic-captures`，或在开发环境用 PowerShell 启动：
+
+```powershell
+$env:FMUSIC_DEBUG_CAPTURE = Join-Path (Get-Location) 'tmp/fmusic-captures'
+try {
+    .\gradlew.bat runClient '-PrunClientWorkingDirectory=tmp/fmusic-client-capture'
+} finally {
+    Remove-Item Env:FMUSIC_DEBUG_CAPTURE
+}
+```
+
+客户端到达主菜单后，使用预设曲目、歌词和队列截图听歌房、大歌词页、B 站点播台、设置与 Apple Music，随后创建独立的单人测试存档，截图调试台、凹角和凸角墙面，以及实心和玻璃两种驾驶舱歌词。测试检查折弯字形、Tab 恢复视角和驾驶舱着色器合成。每次运行的 PNG 与 `capture.tsv` 保存在独立的 `fmusic-*` 子目录，截图结束后客户端自动退出。
+
 - 架构说明与踩坑记录见 [docs/knowledge.md](docs/knowledge.md)
 - 冒烟测试: `gradlew runServer25` (需 `run/server/eula.txt` 含 `eula=true`; **不会自动退出**, 需手动终止)
 - Mixin: 早期 mixin 在 `com.Lilith.FMusic.mixins.early` (配置 `mixins.FMusic.json`),
@@ -134,5 +170,6 @@ gradlew.bat build
 | 酷狗音乐 API | [AllMusic_Kugou](https://github.com/hutuyee/AllMusic_Kugou) (ds.haaa) | GPL-3.0 (同 AllMusic) |
 | B站直播弹幕点歌 | [BiliMusicBridge](https://github.com/hutuyee/BiliMusicBridge) | MIT |
 | 内置客户端播放器 (液态玻璃播放器/3D 歌词/Song card/灵动岛/扫码登录/环境音效等) | [DangoMusic](https://github.com/Sorihiko/DangoMusic) (Sorihiko) | GPL-3.0 (与本项目兼容) |
+| 播放队列拖拽、设置搜索、输出软限幅，以及听歌房、歌词和直播点播等功能参考 | [DangoMusic Community Edition](https://github.com/1gbc/DangoMusic-CommunityEdition) (1gbc 及贡献者) | GPL-3.0 |
 
 按 AGPL-3.0 条款, 对本项目的使用、修改与分发需保持本许可证并保留上述版权声明;

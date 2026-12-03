@@ -75,7 +75,8 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
     fun draw(bar: LayoutBounds) {
         val ctx = ui.ctx
         drawPanel(bar)
-        val t = MusicPlayer.shownTrack
+        val sample = screen.captureSample
+        val t = sample?.track ?: MusicPlayer.shownTrack
         // 上面一排放封面、按钮和音量（中线在 [ry]），下面是横贯整条栏的进度条
         val ry = bar.y + 34f
 
@@ -85,15 +86,19 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val coverBox = LayoutBounds(bar.x + PROGRESS_INSET, ry - cs / 2f, cs, cs)
         ui.drawCover(coverBox, t?.let { CoverCache.trackRounded(it, 0.27f) }, 13f)
         ctx.drawShape(coverBox, ShapeStyle(Color.TRANSPARENT, 13f, 1f, Color(1f, 1f, 1f, 0.10f)))
+        if (t != null) {
+            ui.hits += coverBox to { screen.toggleLyricsPage() }
+            ui.tip(coverBox, I18n.text("Open lyrics"), above = true)
+        }
         val infoX = coverBox.right + 12f
         // 窗口窄时歌名区跟着缩短，别压到中间的按钮上（红心也要留位置）
         // 左边界：播放模式按钮（中间那组最左边）再留一点空
         val leftLimit = bar.x + bar.width / 2f - 136f
         // 歌名后面的小按钮：网易云红心、加到歌单的 +、评论；放不下（窗口太窄）就不显示，免得压到播放模式按钮
-        val likeWanted = t != null && !MusicPlayer.external && MusicSources.api(t.source).canLike
-        val addWanted = add.available(t)
+        val likeWanted = sample == null && t != null && !MusicPlayer.external && MusicSources.api(t.source).canLike
+        val addWanted = sample == null && add.available(t)
         // 评论只有网易云有；按钮上带评论数，所以比其它小按钮宽一点
-        val commentWanted = t != null && !MusicPlayer.external && t.source == MusicSource.NETEASE
+        val commentWanted = sample == null && t != null && !MusicPlayer.external && t.source == MusicSource.NETEASE
         val room = leftLimit - infoX - 40f - 12f
         var used = 0f
         val likeShown = likeWanted && room >= used + 32f
@@ -107,9 +112,10 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val infoW = (leftLimit - infoX - extras - (if (extras > 0f) 12f else 8f)).coerceIn(40f, 220f)
         val title = t?.name ?: I18n.text("Not playing")
         ui.text(ui.trim(title, infoW, 13f, Theme.FONT_SEMIBOLD), infoX, coverBox.y + 9f, 13f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+        val playerMessage = MusicPlayer.shownMessage
         val sub = when {
             t == null -> "-"
-            !MusicPlayer.external && MusicPlayer.message.isNotEmpty() -> I18n.message(MusicPlayer.message)
+            playerMessage.isNotEmpty() -> I18n.message(playerMessage)
             else -> t.artists.joinToString(" / ")
         }
         val skipAt = MusicPlayer.skipNotice
@@ -122,7 +128,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         }
         if (sub != lastSubtitle) { lastSubtitle = sub; subtitleAt = System.nanoTime() }
         val overflow = ui.width(sub, 11f) - infoW
-        if (MusicPlayer.message.isNotEmpty() && overflow > 0f) {
+        if (playerMessage.isNotEmpty() && overflow > 0f) {
             val seconds = (System.nanoTime() - subtitleAt) / 1e9
             val travel = overflow / 28.0
             val phase = seconds % (travel * 2 + 3)
@@ -135,7 +141,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             ui.beginClip(LayoutBounds(infoX, coverBox.y + 23f, infoW, 20f))
             ui.text(sub, infoX - offset, coverBox.y + 27f, 11f, Theme.TEXT_SECONDARY)
             ui.endClip()
-        } else if (t != null && MusicPlayer.message.isEmpty()) {
+        } else if (t != null && playerMessage.isEmpty()) {
             // 歌手名可以点，打开歌手页
             drawArtistLinks(screen, t, infoX, coverBox.y + 27f, infoW, 11f, Theme.TEXT_SECONDARY)
         } else ui.text(ui.trim(sub, infoW, 11f), infoX, coverBox.y + 27f, 11f, Theme.TEXT_SECONDARY)
@@ -214,8 +220,8 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         ui.tip(queueB, I18n.text("Queue"), above = true)
 
         // 进度条：在栏的底部，两端上方标时间（当前时间亮一点）；鼠标移上去变粗、出现圆钮
-        val dur = MusicPlayer.shownDurationMs
-        val pos = MusicPlayer.shownPositionMs
+        val dur = sample?.track?.durationMs ?: MusicPlayer.shownDurationMs
+        val pos = sample?.position ?: MusicPlayer.shownPositionMs
         // 两头各留一段，不贴着播放栏的圆角
         progRect = LayoutBounds(bar.x + PROGRESS_INSET, bar.bottom - 11f, bar.width - PROGRESS_INSET * 2, 3f)
         if (!seeking) {
@@ -273,14 +279,20 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             tuneX = rightEdge + 14f - 32f
         }
         // 变速变调紧挨着音量，均衡器再往左一个
-        tune.drawButton(LayoutBounds(tuneX, vy - 14f, 32f, 28f), vy)
+        val apple = (t?.source ?: MusicSources.selected) == MusicSource.APPLE
+        if (apple) {
+            tune.open = false
+            eq.open = false
+        } else {
+            tune.drawButton(LayoutBounds(tuneX, vy - 14f, 32f, 28f), vy)
+        }
         // 均衡器：再往左一个
         val eqB = LayoutBounds(tuneX - BTN_STEP, vy - 14f, 32f, 28f)
-        eq.drawButton(eqB, vy)
+        if (!apple) eq.drawButton(eqB, vy)
         // 音质徽章：放在均衡器左边（用户需求截图的位置）；窗口太窄放不下时不画
         val qualityW = quality.badgeWidth()
         val qualityX = eqB.x - 8f - qualityW
-        if (!MusicPlayer.external && qualityX >= queueB.right + 6f) {
+        if (!MusicPlayer.external && !apple && qualityX >= queueB.right + 6f) {
             quality.drawButton(LayoutBounds(qualityX, vy - 13f, qualityW, 26f))
         } else {
             quality.open = false

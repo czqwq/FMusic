@@ -1,11 +1,14 @@
 package com.Lilith.FMusic.server.core.music;
 
+import java.util.Collections;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import net.minecraft.util.StatCollector;
 
+import com.Lilith.FMusic.codec.MusicPack;
 import com.Lilith.FMusic.server.FMusicServer;
 import com.Lilith.FMusic.server.core.FMusic;
 import com.Lilith.FMusic.server.core.IMusicApi;
@@ -14,6 +17,7 @@ import com.Lilith.FMusic.server.core.objs.message.Msg;
 import com.Lilith.FMusic.server.core.objs.music.MusicObj;
 import com.Lilith.FMusic.server.core.objs.music.SongInfoObj;
 import com.Lilith.FMusic.server.core.utils.HudUtils;
+import com.Lilith.FMusic.server.core.utils.UrlHeaderMatcher;
 
 public class PlayRuntime {
 
@@ -57,6 +61,22 @@ public class PlayRuntime {
             service2 = null;
         }
         PlayMusic.musicLessTime = 0;
+        PlayMusic.playback = null;
+    }
+
+    public static Map<String, String> resolvePlayHeaders(IMusicApi api, String id, String url) {
+        Map<String, String> headers = Collections.emptyMap();
+        if (api != null && url != null) {
+            try {
+                headers = api.getPlayHeaders(id, url);
+            } catch (RuntimeException | LinkageError e) {
+                FMusicServer.LOGGER.warn(
+                    "Could not resolve audio request headers: {}",
+                    e.getClass()
+                        .getSimpleName());
+            }
+        }
+        return UrlHeaderMatcher.publicDefaults(url, headers);
     }
 
     /**
@@ -80,6 +100,8 @@ public class PlayRuntime {
 
     private static void clear() {
         isPlay = false;
+        PlayMusic.playback = null;
+        PlayMusic.url = null;
 
         VoteItem vote = PlayMusic.getVote();
         if (vote != null && vote.getType() == VoteItem.VoteType.NEXT
@@ -259,6 +281,8 @@ public class PlayRuntime {
                     HudUtils.sendHudTime();
                     HudUtils.sendHudLyricData();
                     FMusic.side.sendHudUtilsAll();
+                    PlayMusic.playback = null;
+                    PlayMusic.url = null;
                     PlayMusic.nowPlayMusic = PlayMusic.remove(0);
                     if (FMusic.side.onMusicPlay(PlayMusic.nowPlayMusic)) {
                         FMusic.side.broadcastInTask(FMusic.getMessage().musicPlay.cancel);
@@ -290,7 +314,11 @@ public class PlayRuntime {
                         isPlay = true;
                         FMusicServer.LOGGER.debug(
                             StatCollector.translateToLocalFormatted("fmusic.log.server.play_task", PlayMusic.url));
-                        FMusic.side.sendMusic(PlayMusic.url);
+                        MusicPack.PlayMusicPack playback = new MusicPack.PlayMusicPack(
+                            PlayMusic.url,
+                            resolvePlayHeaders(api, PlayMusic.nowPlayMusic.getId(), PlayMusic.url));
+                        PlayMusic.playback = playback;
+                        FMusic.side.sendMusic(playback.data, playback.headers);
                         if (!FMusic.getConfig().mutePlayMessage) {
                             SongInfoObj music = PlayMusic.nowPlayMusic;
                             if (FMusic.getConfig().showInBar) {

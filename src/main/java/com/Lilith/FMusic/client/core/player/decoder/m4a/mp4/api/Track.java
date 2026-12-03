@@ -218,6 +218,10 @@ public abstract class Track {
         return tkhd.isTrackEnabled();
     }
 
+    public int getTrackId() {
+        return tkhd.getTrackID();
+    }
+
     // tkhd
 
     /**

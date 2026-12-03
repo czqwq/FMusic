@@ -52,6 +52,15 @@ class Lyrics(rawLines: List<LyricLine>, val sourceName: String) {
         }
         return ans
     }
+
+    /** Leave HUD space clear during long instrumental gaps. */
+    fun activeIndexAt(pos: Long): Int {
+        val i = indexAt(pos)
+        val line = lines.getOrNull(i) ?: return -1
+        val end = line.words?.lastOrNull()?.let { it.startMs + it.durMs + 1_800L }
+            ?: (line.timeMs + 8_000L)
+        return if (line.text.isNotBlank() && pos <= end) i else -1
+    }
 }
 
 /**

@@ -609,3 +609,16 @@ fmusic.message.push.err3=这首歌已经在插歌投票中了
 fmusic.usage.hud.reset=
 fmusic.desc.hud.reset=重置全部界面位置
 fmusic.log.core.config_repair=<gold>[FMusic]<yellow>配置文件缺少部分设置，已自动补齐并保留原有配置
+
+fmusic.listening.room_name=房间名为空、已被使用，或服务器听歌房已满。
+fmusic.listening.room_missing=找不到该听歌房或邀请。
+fmusic.listening.room_full=这个听歌房已满。
+fmusic.listening.player_missing=找不到已启用听歌房的玩家。
+fmusic.listening.already_member=该玩家已在房间里。
+fmusic.listening.invites_full=该玩家的待处理邀请已满。
+fmusic.listening.invite_chat=%s 邀请你加入听歌房 %s。按 M 打开听歌房查看。
+fmusic.listening.invite_sent=听歌房邀请已发出。
+fmusic.listening.usage=用法：/dangomusic <list|create|join|leave|invite|accept|decline>
+fmusic.listening.unavailable=本服听歌房尚未启用或客户端尚未连接。
+fmusic.listening.empty=当前没有听歌房。
+fmusic.cmd.test_play_headers=<gold>[FMusic]<white>附加播放请求头 %s

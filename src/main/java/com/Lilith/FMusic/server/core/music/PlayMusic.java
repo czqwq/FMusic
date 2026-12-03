@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 
 import net.minecraft.util.StatCollector;
 
+import com.Lilith.FMusic.codec.MusicPack;
 import com.Lilith.FMusic.server.core.FMusic;
 import com.Lilith.FMusic.server.core.IMusicApi;
 import com.Lilith.FMusic.server.core.objs.config.LimitObj;
@@ -66,6 +67,7 @@ public class PlayMusic {
      * 播放链接
      */
     public static String url;
+    public static volatile MusicPack.PlayMusicPack playback;
     /**
      * 错误次数
      */

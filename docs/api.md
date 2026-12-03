@@ -159,6 +159,13 @@ playUrlAll("http://example.com/a.mp3")         // 对所有人播放
 |---|---|
 | `void playUrl(String player, String url)` | 对指定玩家即时播放直链 |
 | `void playUrlAll(String url)` | 对所有玩家即时播放直链 |
+| `void playUrl(String player, String url, Map<String, String> headers)` | 对指定玩家播放直链并附带公开请求头 |
+| `void playUrlAll(String url, Map<String, String> headers)` | 对所有玩家播放直链并附带公开请求头 |
+
+外部音源可以覆写 `IMusicApi.getPlayHeaderRules()` 声明按域名匹配的规则，或覆写
+`IMusicApi.getPlayHeaders(id, url)` 动态返回请求头。服务端只会下发 `Referer`、`Origin`、
+`User-Agent`、`Accept` 和 `Accept-Language`。Cookie、Authorization 和 Range 由过滤器拦截，
+客户端下载和续传时自行生成 Range。旧客户端仍能读取同一个播放包中的 URL。
 
 ### 4.4 搜索
 

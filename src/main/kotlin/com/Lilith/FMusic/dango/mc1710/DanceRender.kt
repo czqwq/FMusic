@@ -109,6 +109,8 @@ object DanceRender {
     /** 这一帧确实要抖就套姿势并返回帧；否则返回 null（不碰矩阵 / 朝向） */
     private fun poseFrame(entity: Entity, x: Double, y: Double, z: Double): Frame? {
         if (worldDepth <= 0 || entity !is EntityLivingBase) return null
+        val range = Dance.range.toDouble()
+        if (x * x + y * y + z * z > range * range) return null
         val pose = Dance.pose() ?: return null
         // 以脚下为轴：1.7.10 的 RenderPlayer 和 YSMU 都会先减掉 yOffset 再画模型
         val feetY = y - entity.yOffset
