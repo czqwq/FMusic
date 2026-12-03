@@ -1,0 +1,317 @@
+package com.Lilith.FMusic.dango.mc1710
+
+import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.debug.DangoCaptureSample
+import com.Lilith.FMusic.dango.music.AppleLyrics
+import com.Lilith.FMusic.dango.music.BundledApplePlayer
+import com.Lilith.FMusic.dango.lyrics.GlassText
+import com.Lilith.FMusic.dango.module.impls.music.COCKPIT_AURORA
+import com.Lilith.FMusic.dango.module.impls.music.COCKPIT_GRADIENT
+import com.Lilith.FMusic.dango.module.impls.music.SideLyrics
+import com.Lilith.FMusic.dango.musicui.Page
+import com.Lilith.FMusic.dango.platform.Keys
+import cpw.mods.fml.common.FMLCommonHandler
+import cpw.mods.fml.common.eventhandler.SubscribeEvent
+import cpw.mods.fml.common.gameevent.TickEvent
+import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.GuiScreen
+import net.minecraft.init.Blocks
+import net.minecraft.util.ScreenShotHelper
+import net.minecraft.world.WorldSettings
+import net.minecraft.world.WorldType
+import net.minecraftforge.client.event.RenderWorldLastEvent
+import net.minecraftforge.common.MinecraftForge
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.util.Locale
+import javax.imageio.ImageIO
+import kotlin.math.floor
+
+/** Opt-in visual smoke test for the real Dango screens and world renderer. */
+internal class DangoDebugCapture private constructor(private val destination: Path) {
+    private enum class Shot(val page: Page? = null) {
+        LISTENING(Page.LISTENING), LYRICS(Page.LYRICS), REQUESTS(Page.REQUESTS), SETTINGS(Page.SETTINGS),
+        APPLE_MUSIC(Page.HOME), APPLE_LYRICS(Page.LYRICS),
+        CREDENTIAL_STORAGE(Page.SETTINGS),
+        DEBUG_UNLOCKED, DEBUG_MODE, WALL_CONCAVE, WALL_CONVEX, FREECAM_RETURN, COCKPIT_SOLID, COCKPIT_GLASS,
+    }
+
+    private data class Wall(val x: Int, val y: Int, val z: Int, val concave: Boolean)
+
+    private val sample = DangoCaptureSample()
+    private val cockpit = SideLyrics()
+    private val cockpitScreen = object : GuiScreen() {
+        override fun doesGuiPauseGame() = false
+    }
+    private val shots = Shot.values()
+    private val results = mutableListOf("page\tstatus\twidth\theight\tfile")
+    private var startedAt = 0L
+    private var firstFrameAt = 0L
+    private var index = 0
+    private val shot get() = shots[index]
+    private var screen: LegacyMusicScreen? = null
+    private var worldSettingsScreen: LegacyMusicScreen? = null
+    private var drawer: DangoDebugScreen? = null
+    private var freecam: FreecamScreen? = null
+    private var wallFrameAt = 0L
+    private var wallHit = ""
+    private var concave: Wall? = null
+    private var convex: Wall? = null
+    private var cameraOwner: net.minecraft.entity.EntityLivingBase? = null
+    private var thirdPerson = 0
+    private var turned = 0
+    private var worldLaunched = false
+    private var readyAt = 0L
+    private var nextShot = false
+    private var finished = false
+
+    @SubscribeEvent
+    fun tick(event: TickEvent.ClientTickEvent) {
+        if (finished || event.phase != TickEvent.Phase.END) return
+        val mc = Minecraft.getMinecraft()
+        val now = System.nanoTime()
+        if (startedAt == 0L) startedAt = now
+        try {
+            check(now - startedAt < 180_000_000_000L) { "Timed out waiting for ${shot.name} (folded glyphs: $turned)" }
+            if (screen == null) {
+                if (!LegacyPlatform.inMainMenu) return
+                screen = LegacyMusicScreen(mc.currentScreen).also {
+                    it.capture(sample)
+                    mc.displayGuiScreen(it)
+                    it.capturePage(Page.LISTENING)
+                }
+            }
+            if (nextShot) {
+                if (index == shots.lastIndex) return finish(mc)
+                index++
+                nextShot = false
+                firstFrameAt = 0L
+                turned = 0
+                wallFrameAt = 0L
+                wallHit = ""
+                val page = shot.page
+                if (page != null) {
+                    sample.apple = shot == Shot.APPLE_MUSIC || shot == Shot.APPLE_LYRICS
+                    if (shot == Shot.APPLE_MUSIC) checkAppleComponent()
+                    screen?.capturePage(page)
+                    if (shot == Shot.CREDENTIAL_STORAGE) screen?.captureCredentialStorage()
+                }
+            }
+            when (shot) {
+                Shot.DEBUG_UNLOCKED -> enterWorld(mc, now)
+                Shot.DEBUG_MODE -> if (drawer == null) {
+                    checkNotNull(worldSettingsScreen).captureOpenDebug()
+                    drawer = mc.currentScreen as? DangoDebugScreen ?: error("Debug mode did not open")
+                }
+                Shot.WALL_CONCAVE -> if (freecam == null) {
+                    val debug = checkNotNull(drawer)
+                    val player = checkNotNull(mc.thePlayer)
+                    val playerX = player.posX
+                    val playerZ = player.posZ
+                    val playerYaw = player.rotationYaw
+                    cameraOwner = mc.renderViewEntity
+                    thirdPerson = mc.gameSettings.thirdPersonView
+                    debug.openFreecam()
+                    freecam = mc.currentScreen as? FreecamScreen ?: error("Free camera did not open")
+                    frameWall(checkNotNull(concave))
+                    check(player.posX == playerX && player.posZ == playerZ && player.rotationYaw == playerYaw) {
+                        "Free camera changed player position or rotation"
+                    }
+                }
+                Shot.WALL_CONVEX -> if (wallFrameAt == 0L) frameWall(checkNotNull(convex))
+                Shot.FREECAM_RETURN -> if (freecam != null) {
+                    freecam?.captureReturn()
+                    freecam = null
+                    check(mc.currentScreen === drawer && mc.renderViewEntity === cameraOwner &&
+                        mc.gameSettings.thirdPersonView == thirdPerson) { "Tab did not restore the previous camera and debug panel" }
+                }
+                Shot.COCKPIT_SOLID -> if (mc.currentScreen === drawer) mc.displayGuiScreen(cockpitScreen)
+                else -> Unit
+            }
+            if (wallFrameAt != 0L && now - wallFrameAt > 8_000_000_000L && turned == 0) {
+                error("Wall did not fold (hit=$wallHit, screen=${mc.currentScreen?.javaClass?.simpleName})")
+            }
+        } catch (error: Exception) {
+            fail(mc, error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    private fun checkAppleComponent() {
+        val lyrics = AppleLyrics.parse(
+            """<tt xmlns="http://www.w3.org/ns/ttml"><body><p begin="12s"><span begin="12s" end="13s">灯火</span></p></body></tt>""",
+            "ttml",
+        )
+        check(lyrics?.lines?.singleOrNull()?.words?.singleOrNull()?.text == "灯火") { "Apple TTML parsing failed" }
+        if (System.getProperty("os.name", "").startsWith("Windows")) {
+            val executable = BundledApplePlayer.install(destination.resolve("apple-component"))
+            check(Files.isRegularFile(executable)) { "Bundled Apple player could not be extracted" }
+        }
+    }
+
+    private fun enterWorld(mc: Minecraft, now: Long) {
+        if (!worldLaunched) {
+            worldLaunched = true
+            val settings = WorldSettings(921L, WorldSettings.GameType.CREATIVE, false, false, WorldType.FLAT)
+            mc.launchIntegratedServer("debug-${destination.fileName}", "FMusic Debug Capture", settings)
+            return
+        }
+        val world = mc.theWorld ?: return
+        val player = mc.thePlayer ?: return
+        if (readyAt == 0L) readyAt = now
+        if (worldSettingsScreen != null || now - readyAt < 1_200_000_000L) return
+        val x = floor(player.posX).toInt()
+        val y = floor(player.boundingBox.minY).toInt().coerceAtLeast(5) + 2
+        val z = floor(player.posZ).toInt() + 10
+        val inside = Wall(x - 6, y, z, true)
+        val outside = Wall(x + 6, y, z, false)
+        concave = inside
+        convex = outside
+        for (height in y - 3..y + 4) {
+            for (dx in 0..4) {
+                world.setBlock(inside.x + dx, height, z, Blocks.stonebrick, 0, 3)
+                for (dz in 0..4) world.setBlock(outside.x + dx, height, z + dz, Blocks.stonebrick, 0, 3)
+            }
+            for (dz in 1..4) world.setBlock(inside.x - 1, height, z - dz, Blocks.stonebrick, 0, 3)
+        }
+        val playerScreen = LegacyMusicScreen().also { it.capture(sample) }
+        mc.displayGuiScreen(playerScreen)
+        playerScreen.capturePage(Page.SETTINGS)
+        val code = listOf(Keys.UP, Keys.UP, Keys.DOWN, Keys.DOWN, Keys.LEFT, Keys.RIGHT,
+            Keys.LEFT, Keys.RIGHT, Keys.B, Keys.A)
+        check(!playerScreen.debugAvailable) { "Debug action was visible by default" }
+
+        playerScreen.captureDebugKey(Keys.UP)
+        playerScreen.captureDebugKey(Keys.F)
+        code.drop(1).forEach { playerScreen.captureDebugKey(it) }
+        check(!playerScreen.debugAvailable) { "Wrong key did not reset the debug sequence" }
+
+        playerScreen.captureDebugKey(Keys.UP)
+        playerScreen.captureDebugKey(Keys.UP, repeat = true)
+        code.drop(2).forEach { playerScreen.captureDebugKey(it) }
+        check(!playerScreen.debugAvailable) { "Held key advanced the debug sequence" }
+
+        code.dropLast(1).forEach { playerScreen.captureDebugKey(it) }
+        check(!playerScreen.debugAvailable) { "Partial sequence unlocked the debug action" }
+        playerScreen.capturePage(Page.LISTENING)
+        playerScreen.capturePage(Page.SETTINGS)
+        playerScreen.captureDebugKey(Keys.A)
+        check(!playerScreen.debugAvailable) { "Debug sequence survived leaving settings" }
+
+        code.forEach { playerScreen.captureDebugKey(it) }
+        check(playerScreen.debugAvailable) { "Correct sequence did not unlock the debug action" }
+        worldSettingsScreen = playerScreen
+    }
+
+    private fun frameWall(wall: Wall) {
+        val x = wall.x + if (wall.concave) 2.3 else -2.1
+        val y = wall.y + 0.6
+        val z = wall.z - 3.8
+        checkNotNull(freecam).captureView(x, y, z, wall.x + 0.5, wall.y + 0.5, wall.z.toDouble())
+        wallFrameAt = System.nanoTime()
+    }
+
+    @SubscribeEvent
+    fun drawWorld(event: RenderWorldLastEvent) {
+        if (finished || freecam == null) return
+        val wall = when (shot) {
+            Shot.WALL_CONCAVE -> concave
+            Shot.WALL_CONVEX -> convex
+            else -> null
+        } ?: return
+        val hit = Minecraft.getMinecraft().renderViewEntity?.rayTrace(32.0, event.partialTicks)
+        wallHit = hit?.let { "${it.blockX - wall.x},${it.blockY - wall.y},${it.blockZ - wall.z} side ${it.sideHit}" } ?: "miss"
+        if (hit == null || hit.blockX != wall.x || hit.blockY != wall.y || hit.blockZ != wall.z || hit.sideHit != 2) return
+        DangoClient.gfx.guarded {
+            turned = LegacyWallLyrics.draw(
+                listOf("Follow the lanterns round the corner", "灯火越过河流，歌声转过墙角"),
+                event.partialTicks, 32, 2f, true,
+            )
+        }
+    }
+
+    @SubscribeEvent
+    fun render(event: TickEvent.RenderTickEvent) {
+        if (finished || nextShot || event.phase != TickEvent.Phase.END) return
+        val mc = Minecraft.getMinecraft()
+        val visible = when (shot) {
+            Shot.DEBUG_UNLOCKED -> worldSettingsScreen?.let {
+                mc.currentScreen === it && it.capturedPage == Page.SETTINGS && it.debugAvailable
+            } == true
+            Shot.DEBUG_MODE, Shot.FREECAM_RETURN -> drawer != null && mc.currentScreen === drawer
+            Shot.COCKPIT_SOLID, Shot.COCKPIT_GLASS -> mc.currentScreen === cockpitScreen
+            Shot.WALL_CONCAVE, Shot.WALL_CONVEX -> freecam != null && mc.currentScreen === freecam && turned > 0
+            else -> mc.currentScreen === screen && screen?.capturedPage == shot.page
+        }
+        if (!visible) return
+        if (shot == Shot.COCKPIT_SOLID || shot == Shot.COCKPIT_GLASS) {
+            val glass = shot == Shot.COCKPIT_GLASS
+            val lines = sample.lyrics.lines
+            val frame = SideLyrics.Frame(sample.track.key, sample.track.name, "FM Studio", lines,
+                sample.lyrics.indexAt(sample.position), sample.position, 0x77E3FF,
+                listOf(0x77E3FF, 0xB093FA, 0xFF98C3), 0.35f, true)
+            DangoClient.gfx.guarded {
+                cockpit.draw(frame, SideLyrics.Settings(true, glass, false, true,
+                    if (glass) COCKPIT_GRADIENT else COCKPIT_AURORA, 0x8EC5FF, if (glass) 0.65f else 0.3f))
+            }
+        }
+        val now = System.nanoTime()
+        if (firstFrameAt == 0L) firstFrameAt = now
+        if (now - firstFrameAt < 900_000_000L) return
+        val name = "%02d-%s.png".format(Locale.ROOT, index + 1, shot.name.lowercase(Locale.ROOT))
+        try {
+            if (shot == Shot.COCKPIT_SOLID || shot == Shot.COCKPIT_GLASS) {
+                check((DangoClient.gfx.glassText as GlassText).lastComposite) { "Cockpit text shader did not composite" }
+            }
+            ScreenShotHelper.saveScreenshot(destination.toFile(), name, mc.displayWidth, mc.displayHeight, mc.framebuffer)
+            val path = destination.resolve("screenshots").resolve(name)
+            val image = ImageIO.read(path.toFile()) ?: error("Screenshot is not a PNG")
+            val center = image.getRGB(image.width / 2, image.height / 2)
+            val hasDetail = (1..7).any { x -> (1..7).any { y -> image.getRGB(image.width * x / 8, image.height * y / 8) != center } }
+            check(hasDetail) { "Screenshot is a single color" }
+            results += "${shot.name}\tPASS\t${image.width}\t${image.height}\tscreenshots/$name"
+            DangoLogger.info("[FMUSIC-CAPTURE] Saved {} (folded glyphs: {})", path, turned)
+            nextShot = true
+        } catch (error: Exception) {
+            fail(mc, "Could not capture ${shot.name}: ${error.message}")
+        }
+    }
+
+    private fun fail(mc: Minecraft, reason: String) {
+        results += "${shot.name}\tFAIL\t\t\t${reason.replace('\t', ' ').replace('\n', ' ')}"
+        DangoLogger.error("[FMUSIC-CAPTURE] {}", reason)
+        finish(mc)
+    }
+
+    private fun finish(mc: Minecraft) {
+        finished = true
+        try {
+            Files.write(destination.resolve("capture.tsv"), results, StandardCharsets.UTF_8)
+            DangoLogger.info("[FMUSIC-CAPTURE] Report: {}", destination.resolve("capture.tsv"))
+        } catch (error: Exception) {
+            DangoLogger.error("[FMUSIC-CAPTURE] Could not write report: {}", error)
+        } finally {
+            mc.shutdown()
+        }
+    }
+
+    companion object {
+        fun registerIfEnabled() {
+            val output = System.getProperty("fmusic.debugCapture") ?: System.getenv("FMUSIC_DEBUG_CAPTURE") ?: return
+            if (output.isBlank()) return
+            try {
+                val root = Paths.get(output).toAbsolutePath().normalize()
+                Files.createDirectories(root)
+                val destination = Files.createTempDirectory(root, "fmusic-")
+                val capture = DangoDebugCapture(destination)
+                FMLCommonHandler.instance().bus().register(capture)
+                MinecraftForge.EVENT_BUS.register(capture)
+                DangoLogger.info("[FMUSIC-CAPTURE] Output: {}", destination)
+            } catch (error: Exception) {
+                DangoLogger.error("[FMUSIC-CAPTURE] Could not start: {}", error)
+            }
+        }
+    }
+}

@@ -29,6 +29,11 @@ object I18n {
     fun text(source: String): String =
         if (language == CHINESE) chinese[source] ?: source else english[source] ?: source
 
+    internal fun searchTexts(source: String): List<String> {
+        val original = english[source] ?: source
+        return listOfNotNull(original, chinese[original]).distinct()
+    }
+
     fun format(source: String, vararg args: Any): String = String.format(Locale.ROOT, text(source), *args)
 
     /** 后台状态可能在语言切换前产生，因此绘制时再翻译，保留错误详情。 */

@@ -49,15 +49,24 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     /** 用 ◀ ▶ 切换的选项：设置名 → 每个值的显示名（从最小值开始） */
     private val choiceLabels = mapOf(
         "lyricColors" to listOf("Custom color", "Cover color", "Cover gradient", "Rainbow"),
+        "cockpitStyle" to listOf("Lyric panel", "Perspective side display"),
+        "cockpitSide" to listOf("Left", "Right"),
+        "cockpitColors" to listOf("Cover color", "Custom color", "Cover gradient", "Rainbow", "Aurora"),
         "audioOutput" to listOf("Auto", "Java Sound", "Game audio (OpenAL)"),
         "audioQuality" to com.Lilith.FMusic.dango.music.AudioQuality.values().map { it.label },
         "neteaseQuality" to com.Lilith.FMusic.dango.music.NeteaseQuality.values().map { it.label },
     )
 
     /** 显示成百分比的选项 */
-    private val percentKeys = setOf("volume", "glowRadius", "posX", "posY")
+    private val percentKeys = setOf("volume", "envStrength", "glowRadius", "posX", "posY", "cockpitTint", "cockpitX", "cockpitY")
 
     private val tabs: List<List<Group>> by lazy { buildSettings() }
+    private val tabLabels = listOf("Lyrics", "Music & HUD")
+    private var searchText = ""
+    private var searchFocused = false
+    private var searchSelected = false
+    private var searchRect = LayoutBounds()
+    private var searchResults: List<Group> = emptyList()
 
     /** 本帧画了设置列表的区域（滚轮用），没画就是空的 */
     var area = LayoutBounds()
@@ -83,7 +92,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     private val keyButtons = mutableListOf<LayoutBounds>()
     private val keyResetButtons = mutableListOf<Hit>()
 
-    val editing: Boolean get() = editRow != null || hexEditing
+    val editing: Boolean get() = editRow != null || hexEditing || searchFocused
+    val capturingKey: Boolean get() = bindingKey != null
 
     // ---------------------------------------------------------------- 取色器（颜色选项点开后的小面板）
 
@@ -196,6 +206,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     /** 点到别处时：收起快捷键录制和数值输入 */
     fun onClickElsewhere(hit: Hit?) {
+        if (hit?.first !== searchRect) blurSearch()
         if (picker != null && (hit == null || pickerHits.none { it === hit.first })) closePicker()
         if (bindingKey != null && (hit == null || hit.first !in keyButtons)) bindingKey = null
         if (editRow != null && (hit == null || hit.first != editRect.intersect(area))) commitEdit()
@@ -257,26 +268,35 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             mm.get(LyricsModule::class.java),
             deps = mapOf(
                 "distance" to "worldMode", "facePlayer" to "worldMode", "keepAway" to "worldMode", "stayOnScreen" to "worldMode", "aboveGround" to "worldMode", "spread" to "worldMode",
-                "glowNightOnly" to "glow", "glowStrength" to "glow", "glowRadius" to "glow",
+                "glowNightOnly" to "glow", "glowStrength" to "glow", "glowRadius" to "glow", "customGlow" to "glow", "glowColor" to "customGlow",
+                "cockpitStyle" to "cockpit", "cockpitSide" to "cockpit", "cockpitColors" to "cockpit",
+                "cockpitTint" to "cockpit", "cockpitGlass" to "cockpit", "cockpitInertia" to "cockpit",
                 "wiggleFps" to "wiggle", "wiggleAmount" to "wiggle",
                 "flashSize" to "textFlash",
                 "danceAuto" to "dance", "danceTap" to "dance", "danceSpin" to "dance", "danceAmount" to "dance", "danceOffset" to "dance",
+                "danceSpinSpeed" to "danceSpin",
                 "translationColor" to "translation", "translationAnimation" to "translation", "translationWiggle" to "translation",
             ),
             fmts = mapOf(
                 "spread" to { v: Any -> "${(v as FloatValue).value.roundToInt()}°" },
                 "glowRadius" to ::percent,
+                "cockpitTint" to ::percent, "cockpitX" to ::percent, "cockpitY" to ::percent,
+                "danceSpinSpeed" to { v: Any -> "%.2f×".format((v as FloatValue).value) },
                 "danceOffset" to { v: Any -> "${(v as IntValue).value} ms" },
             ),
         )
         ly.left.remove("smoothFont")   // 合进了"歌词字体"那一行
         val lyrics = mutableListOf(
-            Group("Appearance", "Font and colors", ly.m, false, ly.take(listOf("worldMode", "scale", "lyricFont", "lyricColors", "textColor", "rainbowSpeed", "splitLines"))),
+            Group("Appearance", "Font and colors", ly.m, false, ly.take(listOf("worldMode", "worldLines", "scale", "lyricFont", "lyricColors", "textColor", "rainbowSpeed", "splitLines", "lyricsWithF1"))),
+            Group("Wall lyrics", "Block surface projection", ly.m, false, ly.take(listOf("wallMode", "wallRange", "wallHistory", "wallScale", "wallGlow"))),
+            Group("Cockpit lyrics", "Synced lyric HUD", ly.m, false, ly.take(listOf("cockpit", "cockpitStyle",
+                "cockpitSide", "cockpitGlass", "cockpitInertia", "cockpitColors", "cockpitTint", "cockpitColor",
+                "cockpitMouse", "cockpitLines", "cockpitX", "cockpitY"))),
             Group("Position", "Where the lyrics float", ly.m, false, ly.take(listOf("distance", "facePlayer", "keepAway", "stayOnScreen", "aboveGround", "spread"))),
             Group("Translation", "Under each line", ly.m, false, ly.take(listOf("translation", "translationColor", "translationAnimation", "translationWiggle"))),
-            Group("Glow", "Deep Glow", ly.m, false, ly.take(listOf("glow", "glowNightOnly", "glowStrength", "glowRadius"))),
+            Group("Glow", "Deep Glow", ly.m, false, ly.take(listOf("glow", "glowNightOnly", "customGlow", "glowColor", "glowStrength", "glowRadius"))),
             Group("Motion", "Animation", ly.m, false, ly.take(listOf("wiggle", "wiggleFps", "wiggleAmount", "textFlash", "wordPop", "flashSize"))),
-            Group("Dance", "Mobs on the beat", ly.m, false, ly.take(listOf("dance", "danceAuto", "danceTap", "danceSpin", "danceAmount", "danceOffset"))),
+            Group("Dance", "Mobs on the beat", ly.m, false, ly.take(listOf("dance", "danceAuto", "danceTap", "danceSpin", "danceSpinSpeed", "danceAmount", "danceOffset", "danceRange"))),
         )
         // 左上角的原版风格"正在播放"和 Song card 是同一类东西，放到 Music & HUD 里
         val nowPlaying = Group("Song info", "Top left, classic style", ly.m, false, ly.take(listOf("nowPlaying", "showCover")))
@@ -299,6 +319,9 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val island = Src(mm.get(DynamicIslandModule::class.java), fmts = mapOf("notifyTime" to { v: Any -> "%.1f s".format((v as FloatValue).value) }))
         // 先取走，免得落进下面的 Hotkeys 组
         val updates = player.take(listOf("checkUpdates"))
+        val multiplayer = player.take(listOf("shareNearby", "hearNearby", "shareRoom", "hearRoom", "roomTakeover", "nearbyNotice", "nearbyWithF1"))
+        val requests = player.take(listOf("bilibiliHud", "requestsWithF1"))
+        player.take(listOf("bilibiliRoom"))
         val cacheSettings = player.take(listOf("cacheDirectory"))
         val environment = player.take(listOf("envAudio", "envRain", "envStrength", "envRays"))
         // 别的播放器只在 Windows 10+ 读得到，其它系统不显示
@@ -308,7 +331,10 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             Group("Player", "Playback", player.m, false, player.take(listOf("volume", "normalize", "audioQuality", "neteaseQuality", "audioOutput", "language"))),
             Group("Playback continuity", "Resume, prefetch and buffering", player.m, false, player.take(listOf("resumeSession", "prefetchNext", "audioBuffer"))),
             Group("Audio cache", "Disk storage", player.m, false, cacheSettings),
+            Group("Credential storage", "Login data", player.m, false, player.take(listOf("credentialsInConfig"))),
             Group("Environment audio", "Sound around you", player.m, false, environment),
+            Group("Listening rooms", "Multiplayer sharing", player.m, false, multiplayer),
+            Group("Bilibili requests", "Overlay", player.m, false, requests),
         ) + listOfNotNull(
             otherPlayers?.let { Group("Other players", "Windows media", player.m, false, it) },
         ) + listOf(
@@ -331,6 +357,28 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         }
 
         var top = page.y + 54f
+        val export = LayoutBounds(page.right - 108f, top, 96f, 30f)
+        val openDebug = screen.settingsDebugAction
+        val separateDebugRow = openDebug != null && page.width < 400f
+        val debug = LayoutBounds(if (separateDebugRow) export.x else export.x - 104f,
+            if (separateDebugRow) top + 36f else top, 96f, 30f)
+        val searchRight = if (openDebug != null && !separateDebugRow) debug.x else export.x
+        drawSearch(LayoutBounds(page.x, top, searchRight - page.x - 10f, 30f))
+        ui.card(export, if (ui.hover(export)) Theme.CARD_HOVER else Theme.CARD, 8f)
+        val label = I18n.text("Export settings")
+        ui.text(label, export.x + (export.width - ui.width(label, 11f)) / 2f, export.y + 9f, 11f, Theme.TEXT_PRIMARY)
+        ui.hits += export to {
+            val path = runCatching { DangoMusic.instance.configManager.exportSettings() }.getOrNull()
+            if (path != null) DangoClient.platform.clipboard = path.toAbsolutePath().toString()
+            Library.showTemporaryStatus(I18n.text(if (path != null) "Export saved and path copied" else "Could not export settings"), 4000)
+        }
+        openDebug?.let { open ->
+            ui.card(debug, if (ui.hover(debug)) Theme.CARD_HOVER else Theme.CARD, 8f)
+            val title = I18n.text("Debug mode")
+            ui.text(title, debug.x + (debug.width - ui.width(title, 11f)) / 2f, debug.y + 9f, 11f, Theme.TEXT_PRIMARY)
+            ui.hits += debug to { commitEdit(); stopDrag(); open() }
+        }
+        top += if (separateDebugRow) 76f else 40f
         // 有新版本时在最上面常驻一条（设置里关掉"检查更新"就不显示）
         val update = UpdateChecker.available?.takeIf { module.checkUpdates.get() }
         if (update != null) {
@@ -340,7 +388,9 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val view = LayoutBounds(page.x, top, page.width, page.bottom - top)
         area = view
         val tab = ScreenState.settingsTab.coerceIn(0, tabs.size - 1)
-        val contentH = layoutHeight(tabs[tab], view)
+        val searching = searchText.isNotBlank()
+        val groups = if (searching) searchResults else tabs[tab]
+        val contentH = layoutHeight(groups, view)
         maxScroll = max(0f, contentH + ui.bottomInset - view.height)
         target = target.coerceIn(0f, maxScroll)
         pos = pos.coerceIn(0f, maxScroll)
@@ -349,7 +399,14 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val t = tabFade.tick(1f)
         val from = tabFrom
         ui.beginClip(view)
-        if (from >= 0 && from != tab && t < 0.999f) {
+        if (searching) {
+            tabFrom = -1
+            if (groups.isEmpty()) {
+                ui.text(I18n.text("No matching settings"), view.x + 12f, view.y + 14f, 12f, Theme.TEXT_SECONDARY)
+            } else {
+                drawTab(groups, view, pos, animate = false)
+            }
+        } else if (from >= 0 && from != tab && t < 0.999f) {
             val dir = if (tab > from) 1f else -1f
             val out = (1f - t * 1.6f).coerceIn(0f, 1f)
             if (out > 0.01f) {
@@ -372,6 +429,73 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             ui.ctx.drawShape(LayoutBounds(view.right - 4f, ty, 4f, th), ShapeStyle(Color(1f, 1f, 1f, 0.30f), 2f))
         }
         drawPicker(view)
+    }
+
+    private fun drawSearch(bounds: LayoutBounds) {
+        searchRect = bounds
+        ui.card(bounds, if (searchFocused) Theme.CARD_HOVER else Theme.CARD, 12f)
+        if (searchFocused) {
+            ui.ctx.drawShape(bounds, ShapeStyle(Color(0f, 0f, 0f, 0f), 12f, 1f, RED))
+        }
+        val textX = bounds.x + 12f
+        val placeholder = searchText.isEmpty()
+        val caret = if (searchFocused && !searchSelected && caretVisible()) "|" else ""
+        val available = bounds.width - (if (placeholder) 24f else 48f)
+        var visible = if (placeholder) I18n.text("Search all settings (Ctrl+F)") + caret else searchText + caret
+        while (visible.length > 1 && ui.width(visible, 11f) > available) visible = visible.drop(1)
+        if (searchSelected && !placeholder) {
+            ui.card(LayoutBounds(textX - 2f, bounds.y + 6f, ui.width(visible, 11f) + 4f, 18f), RED.copy(a = 0.45f), 4f)
+        }
+        ui.text(visible, textX, bounds.y + 9f, 11f, if (placeholder) Theme.TEXT_SECONDARY else Theme.TEXT_PRIMARY)
+        if (!placeholder) {
+            val clear = LayoutBounds(bounds.right - 30f, bounds.y + 4f, 22f, 22f)
+            if (ui.hover(clear)) ui.card(clear, Theme.CARD_HOVER, 8f)
+            ui.icon("×", clear.x + 11f, clear.y + 11f, 12f, Theme.TEXT_SECONDARY)
+            ui.hits += clear to { updateSearch(""); focusSearch() }
+        }
+        ui.hits += bounds to { focusSearch() }
+    }
+
+    private fun focusSearch() {
+        screen.blurTextFields()
+        searchFocused = true
+    }
+
+    fun blurSearch() {
+        searchFocused = false
+        searchSelected = false
+    }
+
+    fun clearSearch() {
+        blurSearch()
+        updateSearch("")
+    }
+
+    internal fun captureCredentialStorage() {
+        updateSearch(I18n.text("Store cookies in game config"))
+    }
+
+    private fun updateSearch(value: String) {
+        if (value == searchText) return
+        searchText = value
+        searchSelected = false
+        resetScroll()
+        if (value.isBlank()) {
+            searchResults = emptyList()
+            return
+        }
+        val ranker = SettingsSearchRank(value)
+        searchResults = tabs.flatMapIndexed { tab, groups ->
+            groups.mapNotNull { group ->
+                val groupNames = (I18n.searchTexts(group.title) + I18n.searchTexts(tabLabels[tab])).distinct()
+                val matches = group.rows.mapNotNull { row ->
+                    val score = ranker.score(I18n.searchTexts(row.label), groupNames, I18n.searchTexts(row.desc) + I18n.searchTexts(group.sub))
+                    if (score >= 0) row to score else null
+                }.sortedByDescending { it.second }
+                if (matches.isEmpty()) null
+                else Group(group.title, group.sub, group.owner, group.toggle, matches.map { it.first }) to matches.first().second
+            }
+        }.sortedByDescending { it.second }.map { it.first }
     }
 
     // ---------------------------------------------------------------- 取色器
@@ -555,7 +679,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val cols = if (view.width >= 560f) 2 else 1
         val colY = FloatArray(cols)
         return groups.map { g ->
-            val h = headH + g.rows.sumOf { if (it.ctl == Ctl.CACHE) cacheRowH.toDouble() else rowH.toDouble() }.toFloat() + 6f
+            val h = headH + g.rows.sumOf { rowHeight(it).toDouble() }.toFloat() + 6f
             var c = 0
             for (i in 1 until cols) if (colY[i] < colY[c] - 0.5f) c = i
             val p = Triple(c, colY[c], h)
@@ -566,6 +690,12 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     private fun layoutHeight(groups: List<Group>, view: LayoutBounds): Float =
         max(0f, (layout(groups, view).maxOfOrNull { it.second + it.third + gap } ?: 0f) - gap)
+
+    private fun rowHeight(row: Row): Float = when {
+        row.ctl == Ctl.CACHE -> cacheRowH
+        row.key == "credentialsInConfig" -> 72f
+        else -> rowH
+    }
 
     /** 画一个标签的全部分组；[animate] 时每组按进页面的时间依次升起 */
     private fun drawTab(groups: List<Group>, view: LayoutBounds, scroll: Float, animate: Boolean) {
@@ -598,7 +728,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     /** 标签：Lyrics / Music & HUD。红色选中块用弹簧滑过去，滑动时被拉长一点；文字颜色跟着渐变 */
     private fun drawTabs(page: LayoutBounds) {
-        val names = listOf(I18n.text("Lyrics"), I18n.text("Music & HUD"))
+        val names = tabLabels.map(I18n::text)
         val tabW = 104f
         val bar = LayoutBounds(page.right - tabW * names.size - 8f, page.y + 2f, tabW * names.size + 8f, 32f)
         ui.card(bar, Theme.CARD, 11f)
@@ -617,6 +747,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             ui.text(n, b.x + (b.width - w) / 2f, b.y + 12f - 12f * 0.39f - 0.5f, 12f,
                 mixColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, on), Theme.FONT_SEMIBOLD)
             ui.hits += b to {
+                clearSearch()
                 if (ScreenState.settingsTab != i) {
                     commitEdit()
                     tabFrom = ScreenState.settingsTab
@@ -655,7 +786,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             val alpha = rowFade.getOrPut(r) { Spring(170f, 26f, target) }.tick(target).coerceIn(0.4f, 1f)
             val faded = alpha < 0.999f
             if (faded) ctx.pushOpacity(alpha)
-            val height = if (r.ctl == Ctl.CACHE) cacheRowH else rowH
+            val height = rowHeight(r)
             drawRow(LayoutBounds(x, y, iw, height), r, clip)
             if (faded) ctx.popOpacity()
             y += height
@@ -742,13 +873,31 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val textW = b.width - ctlW - 14f
         ui.text(ui.trim(I18n.text(r.label), textW, 12f, Theme.FONT_MEDIUM), b.x, b.y + 8f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
         if (r.desc.isNotEmpty()) ui.text(ui.trim(I18n.text(r.desc), textW, 9.5f), b.x, b.y + 24f, 9.5f, Theme.TEXT_TERTIARY)
-        val cy = b.y + b.height / 2f
+        val credentialRow = r.key == "credentialsInConfig"
+        if (credentialRow) {
+            val storage = DangoMusic.instance.credentials
+            ui.text(I18n.text("Potential cookie leakage risk"), b.x, b.y + 40f, 10f, RED, Theme.FONT_SEMIBOLD)
+            val message = if (storage.migrationFailed) "Credential migration incomplete"
+                else if (storage.inConfig) "Active: game config" else "Active: user directory"
+            val copyLabel = I18n.text("Copy login directory")
+            val copyWidth = ui.width(copyLabel, 9.5f) + 10f
+            val copy = LayoutBounds(b.right - copyWidth, b.y + 51f, copyWidth, 18f)
+            ui.text(ui.trim(I18n.text(message), copy.x - b.x - 6f, 9.5f), b.x, b.y + 55f,
+                9.5f, if (storage.migrationFailed) RED else Theme.TEXT_SECONDARY)
+            ui.card(copy, if (ui.hover(copy)) Theme.CARD_HOVER else Theme.CARD, 5f)
+            ui.text(copyLabel, copy.x + 5f, copy.y + 5f, 9.5f, Theme.TEXT_PRIMARY)
+            ui.hits += copy.intersect(clip) to { DangoClient.platform.clipboard = storage.directory.toString() }
+        }
+        val cy = b.y + if (credentialRow) 20f else b.height / 2f
         val cx = b.right - ctlW
         when (r.ctl) {
             Ctl.TOGGLE -> {
                 val v = r.value as BooleanValue
                 val toggle = LayoutBounds(cx, cy - 10f, 34f, 20f)
-                ui.toggleSwitch(toggle, v.get(), clip, key = v) { v.toggle() }
+                ui.toggleSwitch(toggle, v.get(), clip, key = v) {
+                    v.toggle()
+                    if (credentialRow) DangoMusic.instance.configManager.saveIfChanged()
+                }
                 ui.tip(toggle.expand(4f, 4f), if (r.desc.isNotEmpty()) I18n.text(r.desc) else I18n.text(r.label))
             }
             Ctl.CACHE -> Unit
@@ -945,6 +1094,15 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     /** 正在输入数值或录快捷键时的按键；返回 true 表示按键被吃掉了 */
     fun keyTyped(typedChar: Char, keyCode: Int): Boolean {
+        val platform = DangoClient.platform
+        val ctrl = platform.ctrlDown
+        if (ScreenState.page == Page.SETTINGS && bindingKey == null && ctrl && keyCode == Keys.F) {
+            commitEdit()
+            closePicker()
+            focusSearch()
+            searchSelected = searchText.isNotEmpty()
+            return true
+        }
         // 取色器里输入十六进制：Enter 确定，Esc 取消
         if (hexEditing) {
             when {
@@ -994,13 +1152,31 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             return true
         }
         // 正在录按键：Esc 取消；Backspace / Delete 清空。
-        val v = bindingKey ?: return false
-        when {
-            keyCode == Keys.ESCAPE -> {}
-            (keyCode == Keys.BACK || keyCode == Keys.DELETE) && v.minRange <= 0 -> v.setValue(0)
-            keyCode != 0 -> v.setValue(keyCode)
+        val v = bindingKey
+        if (v != null) {
+            when {
+                keyCode == Keys.ESCAPE -> {}
+                (keyCode == Keys.BACK || keyCode == Keys.DELETE) && v.minRange <= 0 -> v.setValue(0)
+                keyCode != 0 -> v.setValue(keyCode)
+            }
+            bindingKey = null
+            return true
         }
-        bindingKey = null
+        if (ScreenState.page != Page.SETTINGS || !searchFocused) return false
+        when {
+            keyCode == Keys.ESCAPE -> clearSearch()
+            keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> blurSearch()
+            ctrl && keyCode == Keys.A -> searchSelected = searchText.isNotEmpty()
+            ctrl && keyCode == Keys.C && searchSelected -> platform.clipboard = searchText
+            ctrl && keyCode == Keys.V -> {
+                val paste = platform.clipboard.filter(Keys::isAllowedChar)
+                if (paste.isNotEmpty()) updateSearch(((if (searchSelected) "" else searchText) + paste).take(128))
+            }
+            keyCode == Keys.BACK || keyCode == Keys.DELETE -> {
+                if (searchSelected) updateSearch("") else if (keyCode == Keys.BACK) updateSearch(searchText.dropLast(1))
+            }
+            !ctrl && Keys.isAllowedChar(typedChar) -> updateSearch(((if (searchSelected) "" else searchText) + typedChar).take(128))
+        }
         return true
     }
 

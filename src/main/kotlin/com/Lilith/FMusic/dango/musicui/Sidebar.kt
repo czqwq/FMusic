@@ -7,6 +7,7 @@ import com.Lilith.FMusic.dango.music.CoverCache
 import com.Lilith.FMusic.dango.music.MusicScreen
 import com.Lilith.FMusic.dango.music.NeteaseApi
 import com.Lilith.FMusic.dango.music.CloudDrives
+import com.Lilith.FMusic.dango.music.AppleWebPlayer
 import com.Lilith.FMusic.dango.music.MusicSource
 import com.Lilith.FMusic.dango.music.MusicSources
 import com.Lilith.FMusic.dango.music.NativeAccounts
@@ -179,6 +180,8 @@ internal class Sidebar(private val screen: MusicScreen) {
         section(I18n.text("DISCOVER"))
         nav("▤", I18n.text("Charts"), page == Page.CHARTS, false) { screen.go(Page.CHARTS) }
         nav("♫", I18n.text("Now Playing"), page == Page.QUEUE, false) { screen.go(Page.QUEUE) }
+        nav("♬", I18n.text("Listening rooms"), page == Page.LISTENING, false) { screen.go(Page.LISTENING) }
+        nav("♪", I18n.text("Bilibili requests"), page == Page.REQUESTS, false) { screen.go(Page.REQUESTS) }
         val netease = MusicSources.selected == MusicSource.NETEASE
         val playlists = Library.playlists
         // 云盘是固定入口，不跟着歌单滚动；列表未加载完时也允许直接打开。
@@ -229,7 +232,7 @@ internal class Sidebar(private val screen: MusicScreen) {
         }
         ui.endClip()
         if (list.isEmpty() && (menuNow == null || listArea.y + 18f < menuNow.y)) {
-            val loggedIn = if (MusicSources.selected == MusicSource.NETEASE) NeteaseApi.loggedIn else NativeAccounts.get(MusicSources.selected) != null
+            val loggedIn = if (MusicSources.selected == MusicSource.APPLE) AppleWebPlayer.authorized else loggedIn(MusicSources.selected)
             val msg = if (Library.playlistsLoading) I18n.text("Loading...") else if (loggedIn) I18n.text("No playlists") else I18n.text("Log in to see your playlists")
             ui.text(msg, x + 2f, listArea.y + 6f, 11f, Theme.TEXT_TERTIARY)
             if (Library.playlistsLoading) ui.progressBar(LayoutBounds(x + 2f, listArea.y + 24f, iw - 4f, 3f), null)
@@ -274,16 +277,19 @@ internal class Sidebar(private val screen: MusicScreen) {
     private fun mix(a: Color, b: Color, t: Float) =
         Color(lerp(a.r, b.r, t), lerp(a.g, b.g, t), lerp(a.b, b.b, t), lerp(a.a, b.a, t))
 
-    private fun loggedIn(source: MusicSource): Boolean =
-        if (source == MusicSource.NETEASE) NeteaseApi.loggedIn else NativeAccounts.get(source) != null
+    private fun loggedIn(source: MusicSource): Boolean = when (source) {
+        MusicSource.NETEASE -> NeteaseApi.loggedIn
+        MusicSource.APPLE -> false // Account sign-out is handled by the official Apple page.
+        else -> NativeAccounts.get(source) != null
+    }
 
     /** 账号栏：头像 + 昵称（没登录时是"登录 xx"），右边是当前音源，点开菜单切换音源 / 退出登录 */
     private fun drawAccount(side: LayoutBounds) {
         val ub = LayoutBounds(side.x + 6f, side.bottom - 46f, side.width - 12f, 40f)
         val av = LayoutBounds(ub.x + 6f, ub.y + 6f, 28f, 28f)
-        val source = MusicSources.selected
+        val source = if (screen.captureSample?.apple == true) MusicSource.APPLE else MusicSources.selected
         val native = source != MusicSource.NETEASE
-        val account = if (native) NativeAccounts.get(source) else null
+        val account = if (native && source != MusicSource.APPLE) NativeAccounts.get(source) else null
 
         // 右边的音源按钮：当前音源名 + ⇄；登记在整行前面，点它只开关菜单
         val chipLabel = I18n.text(source.label)
@@ -297,6 +303,14 @@ internal class Sidebar(private val screen: MusicScreen) {
         ui.hits += chip to { menuOpen = !menuOpen }
 
         val textW = chip.x - 8f - (av.right + 10f)
+        if (source == MusicSource.APPLE) {
+            val button = LayoutBounds(ub.x + 4f, ub.y + 5f, chip.x - ub.x - 9f, 30f)
+            ui.card(button, if (ui.hover(button)) Theme.CARD_HOVER else Theme.CARD, 7f)
+            val label = I18n.text(if (AppleWebPlayer.authorized) "Account" else "Log in")
+            ui.text(ui.trim(label, button.width - 12f, 11f), button.x + 6f, button.y + 9f, 11f, Theme.TEXT_PRIMARY)
+            ui.hits += button to { menuOpen = false; AppleWebPlayer.startNative() }
+            return
+        }
         if (if (native) account != null else NeteaseApi.loggedIn) {
             val aurl = if (native) account!!.avatarUrl else NeteaseApi.avatarUrl
             val avatarKey = if (native) "u:${source.key}:${account!!.userId}:$aurl" else "u:${NeteaseApi.userId}"

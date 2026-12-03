@@ -1,7 +1,9 @@
 package com.Lilith.FMusic.api;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 import com.Lilith.FMusic.codec.HudPosObj;
 import com.Lilith.FMusic.server.FMusicServer;
@@ -143,13 +145,17 @@ public final class FMusicApi {
      * @param url    音频直链
      */
     public static void playUrl(String player, String url) {
+        playUrl(player, url, Collections.emptyMap());
+    }
+
+    public static void playUrl(String player, String url, Map<String, String> headers) {
         if (!isEnabled() || player == null
             || url == null
             || url.trim()
                 .isEmpty()) {
             return;
         }
-        FMusic.side.sendMusic(player, url.trim());
+        FMusic.side.sendMusic(player, url.trim(), headers);
     }
 
     /**
@@ -158,12 +164,16 @@ public final class FMusicApi {
      * @param url 音频直链
      */
     public static void playUrlAll(String url) {
+        playUrlAll(url, Collections.emptyMap());
+    }
+
+    public static void playUrlAll(String url, Map<String, String> headers) {
         if (!isEnabled() || url == null
             || url.trim()
                 .isEmpty()) {
             return;
         }
-        FMusic.side.sendMusic(url.trim());
+        FMusic.side.sendMusic(url.trim(), headers);
     }
 
     /**

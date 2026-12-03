@@ -96,5 +96,6 @@ object PointSongBridge {
         MusicSource.NETEASE -> "netapi"
         MusicSource.QQ -> "qqmusic"
         MusicSource.KUGOU -> "kugou"
+        MusicSource.APPLE -> null
     }
 }

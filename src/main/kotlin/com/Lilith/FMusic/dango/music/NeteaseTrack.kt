@@ -25,6 +25,7 @@ class NeteaseTrack @JvmOverloads constructor(
     var sourceSongId: Long = 0
     /** 歌手 ID（音源自己的，QQ 是 mid），和 [artists] 一一对应；拿不到的是 ""，点进歌手页时再按名字找 */
     var artistIds: List<String> = emptyList()
+    var albumName: String = ""
     val key: String get() = "${source.key}:$nativeId" + if (source == MusicSource.KUGOU && cloud) ":cloud" else ""
     companion object {
         /** 解析网易云接口返回的歌曲 JSON（新旧两种字段名都认：artists/ar、duration/dt、album/al） */
@@ -52,6 +53,7 @@ class NeteaseTrack @JvmOverloads constructor(
                 cloud = type == "1" || type == "2" || str(raw, "sourceType") == "cloud" || raw.has("simpleSong")
                 if (cloud) cloudId = str(raw, "songId").toLongOrNull()?.takeIf { it > 0 } ?: id
                 artistIds = artistPairs.map { it.second }
+                albumName = album?.takeIf { it.isJsonObject }?.asJsonObject?.let { str(it, "name") }.orEmpty()
             }
         }
 

@@ -26,7 +26,7 @@ internal object KugouDevice {
         cached ?: (load() ?: create()).also { cached = it }
     }
 
-    private fun file() = DangoMusic.instance.clientDir.resolve("kugou_device.json")
+    private fun file() = DangoMusic.instance.credentials.path("kugou_device.json")
 
     private fun load(): Identity? = try {
         val path = file()

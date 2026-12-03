@@ -1,5 +1,6 @@
 package com.Lilith.FMusic;
 
+import com.Lilith.FMusic.dango.rooms.ListeningServer;
 import com.Lilith.FMusic.server.FMusicServer;
 
 import cpw.mods.fml.common.event.FMLInitializationEvent;
@@ -27,6 +28,7 @@ public class CommonProxy {
         // FMusic 服务端初始化: 日志/侧实现/配置文件/网络信道/事件注册
         // (客户端集成服务器同样会执行,与原始 FMusicServer 模组行为一致)
         fMusicServer.commonSetup(event);
+        ListeningServer.init(event.getModConfigurationDirectory());
     }
 
     // load "Do your mod setup. Build whatever data structures you care about. Register recipes." (Remove if not needed)
@@ -39,6 +41,7 @@ public class CommonProxy {
     public void serverStarting(FMLServerStartingEvent event) {
         // FMusic 服务端: 记录服务器实例并注册 /music 指令
         fMusicServer.onServerStarting(event);
+        ListeningServer.start(event);
     }
 
     // fired when the server has started
@@ -49,6 +52,7 @@ public class CommonProxy {
     // fired when the server is stopping
     public void serverStopping(FMLServerStoppingEvent event) {
         fMusicServer.onServerStopping(event);
+        ListeningServer.stop();
     }
 
     // fired after all mods have finished loading

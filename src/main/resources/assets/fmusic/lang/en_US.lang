@@ -608,3 +608,16 @@ fmusic.message.push.err3=This song already has a push vote
 fmusic.usage.hud.reset=
 fmusic.desc.hud.reset=Reset all HUD positions
 fmusic.log.core.config_repair=<gold>[FMusic]<yellow>config.json was missing some sections, they were added and your settings were kept
+
+fmusic.listening.room_name=The room name is empty or taken, or the server has reached its room limit.
+fmusic.listening.room_missing=That listening room or invitation could not be found.
+fmusic.listening.room_full=This listening room is full.
+fmusic.listening.player_missing=Could not find a player with listening rooms enabled.
+fmusic.listening.already_member=That player is already in the room.
+fmusic.listening.invites_full=That player has too many pending invitations.
+fmusic.listening.invite_chat=%s invited you to the listening room %s. Press M and open Listening rooms to respond.
+fmusic.listening.invite_sent=Listening room invitation sent.
+fmusic.listening.usage=Usage: /dangomusic <list|create|join|leave|invite|accept|decline>
+fmusic.listening.unavailable=Listening rooms are disabled or your client has not connected yet.
+fmusic.listening.empty=There are no listening rooms.
+fmusic.cmd.test_play_headers=<gold>[FMusic]<white>Additional playback headers %s

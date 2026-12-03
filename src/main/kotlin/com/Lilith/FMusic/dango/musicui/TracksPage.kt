@@ -20,6 +20,7 @@ import com.Lilith.FMusic.dango.utils.Color
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * 歌曲列表页（歌单详情、搜索结果、播放队列）：
@@ -61,9 +62,36 @@ internal class TracksPage(private val screen: MusicScreen) {
     // 本帧画出来的歌曲行（右键菜单用来找"这一下点的是哪首歌"）；切页动画期间旧页面的行会清掉
     private val rowRects = ArrayList<Pair<LayoutBounds, NeteaseTrack>>()
 
+    private class QueueList(
+        val queue: List<NeteaseTrack>, val rows: List<Pair<Int, NeteaseTrack>>,
+        val bounds: LayoutBounds, val top: Float, val rowHeight: Float,
+    ) {
+        fun rowAt(y: Int): Int = kotlin.math.floor((y - top) / rowHeight).toInt()
+    }
+
+    private class QueueDrag(val list: QueueList, val row: Int, val startY: Int) {
+        var moved = false
+        var lastScroll = System.nanoTime()
+
+        fun move(y: Int): Boolean {
+            if (abs(y - startY) > 5) moved = true
+            return moved
+        }
+    }
+
+    private var queueList: QueueList? = null
+    private var queueDrag: QueueDrag? = null
+
     // 封面墙：目标下标和平滑后的当前位置
     private var cfTarget = 0
     private var cfPos = 0f
+    private class CoverStrip(val bounds: LayoutBounds, val all: List<NeteaseTrack>, val rows: List<Pair<Int, NeteaseTrack>>, val step: Float)
+    private class CoverDrag(val strip: CoverStrip, val startX: Int, val from: Int, val click: () -> Unit) {
+        var moved = false
+    }
+    private var coverStrip: CoverStrip? = null
+    private var coverDrag: CoverDrag? = null
+    private var coverPlay: Pair<CoverStrip, Int>? = null
 
     private val tracksPage: Boolean
         get() = ScreenState.page.let { it == Page.PLAYLIST || it == Page.SEARCH || it == Page.QUEUE }
@@ -73,11 +101,19 @@ internal class TracksPage(private val screen: MusicScreen) {
     fun tick() {
         cfPos = ui.approach(cfPos, cfTarget.toFloat(), 90f)
         if (abs(cfTarget - cfPos) < 0.001f) cfPos = cfTarget.toFloat()
+        val pending = coverPlay ?: return
+        if (abs(cfPos - pending.second) > 0.015f) return
+        coverPlay = null
+        if (ScreenState.coverView && currentTracks().second === pending.first.all && shown(pending.first.all) === pending.first.rows) {
+            playFrom(pending.first.all, pending.first.rows[pending.second].first)
+        }
     }
 
     fun beginFrame() {
         if (!sbDragging) sbTotal = 0   // 没画歌单列表的页面上不响应滚动条
         rowRects.clear()
+        queueList = null
+        coverStrip = null
     }
 
     /** 这个位置上是哪首歌（右键菜单用）：只认这一帧在列表里画出来的行 */
@@ -85,6 +121,8 @@ internal class TracksPage(private val screen: MusicScreen) {
 
     /** 换了页面：列表直接从当前滚动位置开始画，不从别处滑过来 */
     fun onPageChanged() {
+        cancelQueueDrag()
+        cancelCoverDrag()
         listPos = scroll.toFloat()
         selSnap = true
     }
@@ -101,12 +139,43 @@ internal class TracksPage(private val screen: MusicScreen) {
     }
 
     fun resetCoverflow() {
+        cancelCoverDrag()
         cfTarget = 0
         cfPos = 0f
     }
 
     fun scroll(wheel: Int, rows: Int) {
+        coverPlay = null
         if (ScreenState.coverView) cfTarget += if (wheel > 0) -1 else 1 else scroll += rows
+    }
+
+    fun coverMouseDown(x: Int, y: Int, click: () -> Unit): Boolean {
+        val strip = coverStrip?.takeIf { ScreenState.coverView && it.bounds.contains(x, y) } ?: return false
+        coverPlay = null
+        coverDrag = CoverDrag(strip, x, cfTarget, click)
+        return true
+    }
+
+    fun coverMouseMove(x: Int): Boolean {
+        val drag = coverDrag ?: return false
+        if (abs(x - drag.startX) >= 6) drag.moved = true
+        if (drag.moved) cfTarget = (drag.from + ((drag.startX - x) / drag.strip.step).roundToInt()).coerceIn(drag.strip.rows.indices)
+        return true
+    }
+
+    fun coverMouseUp(x: Int, y: Int) {
+        val drag = coverDrag ?: return
+        coverMouseMove(x)
+        coverDrag = null
+        if (!ScreenState.coverView || !drag.strip.bounds.contains(x, y) || currentTracks().second !== drag.strip.all ||
+            shown(drag.strip.all) !== drag.strip.rows) return
+        if (!drag.moved) drag.click()
+        else if (cfTarget != drag.from) coverPlay = drag.strip to cfTarget
+    }
+
+    fun cancelCoverDrag() {
+        coverDrag = null
+        coverPlay = null
     }
 
     // ---------------------------------------------------------------- 数据
@@ -147,7 +216,8 @@ internal class TracksPage(private val screen: MusicScreen) {
 
     /** 播放：队列始终是完整歌单（筛选只影响显示），从点的那首开始 */
     private fun playFrom(all: List<NeteaseTrack>, index: Int) {
-        if (ScreenState.page == Page.QUEUE) MusicPlayer.playIndex(index) else MusicPlayer.playQueue(all, index, radio())
+        if (ScreenState.page == Page.QUEUE) MusicPlayer.playQueueSlot(all, index)
+        else MusicPlayer.playQueue(all, index, radio())
     }
 
     /** 私人 FM 的页面：放完接着要新的歌 */
@@ -159,13 +229,16 @@ internal class TracksPage(private val screen: MusicScreen) {
     private fun locateCurrent() {
         val all = currentTracks().second ?: return
         val cur = MusicPlayer.current ?: return
+        val slot = MusicPlayer.index
+        fun matches(row: Pair<Int, NeteaseTrack>) =
+            if (ScreenState.page == Page.QUEUE) row.first == slot else row.second.key == cur.key
         var list = shown(all)
-        var idx = list.indexOfFirst { it.second.key == cur.key }
+        var idx = list.indexOfFirst(::matches)
         if (idx < 0 && filterText.isNotEmpty()) {
             // 被筛选掉了：清掉筛选再找
             clearFilter()
             list = shown(all)
-            idx = list.indexOfFirst { it.second.key == cur.key }
+            idx = list.indexOfFirst(::matches)
         }
         if (idx < 0) return
         scroll = (idx - listRows / 2).coerceAtLeast(0)
@@ -243,7 +316,8 @@ internal class TracksPage(private val screen: MusicScreen) {
         val from = viewFrom
         if (from == null || t >= 0.999f) {
             viewFrom = null
-            if (cover) ui.itemAnim(0) { drawCoverflow(area, tracks, list) } else drawTrackList(area, tracks, list)
+            if (cover) ui.itemAnim(0) { drawCoverflow(area, tracks, list) }
+            else drawTrackList(area, tracks, list, reorder = ScreenState.page == Page.QUEUE && list.size > 1)
             return
         }
         // 封面墙在右边：切到封面墙时内容往左走，切回列表时往右走
@@ -297,7 +371,7 @@ internal class TracksPage(private val screen: MusicScreen) {
         val p = state.opened
         if (state.page == Page.PLAYLIST && p != null) {
             val cv = LayoutBounds(x, y, 96f, 96f)
-            ui.drawCover(cv, CoverCache.playlistRounded(p, 0.1f), 12f)
+            ui.drawCover(cv, CoverCache.playlistRoundedLarge(p, 0.1f), 12f)
             x = cv.right + 18f
             headerH = 112f
         }
@@ -483,8 +557,62 @@ internal class TracksPage(private val screen: MusicScreen) {
         sbDragging = false
     }
 
+    fun queueMouseDown(x: Int, y: Int): Boolean {
+        val list = queueList ?: return false
+        if (ScreenState.page != Page.QUEUE || ScreenState.coverView || MusicPlayer.queue !== list.queue) return false
+        if (!list.bounds.contains(x, y) || x >= list.bounds.x + 15f) return false
+        val row = list.rowAt(y)
+        if (row !in list.rows.indices || y - (list.top + row * list.rowHeight) >= list.rowHeight - 4f) return false
+        queueDrag = QueueDrag(list, row, y)
+        return true
+    }
+
+    fun queueMouseUp(x: Int, y: Int) {
+        val drag = queueDrag ?: return
+        cancelQueueDrag()
+        val list = queueList ?: return
+        if (!drag.move(y) || ScreenState.page != Page.QUEUE || ScreenState.coverView ||
+            drag.list.rows !== list.rows || !list.bounds.contains(x, y)
+        ) return
+        val target = list.rowAt(y).coerceIn(list.rows.indices)
+        MusicPlayer.moveQueueTrack(list.queue, list.rows[drag.row].first, list.rows[target].first)
+    }
+
+    fun cancelQueueDrag(): Boolean {
+        val wasDragging = queueDrag != null
+        queueDrag = null
+        return wasDragging
+    }
+
+    private fun drawQueueDrag(list: QueueList) {
+        val drag = queueDrag ?: return
+        if (drag.list.rows !== list.rows || list.queue !== MusicPlayer.queue) {
+            cancelQueueDrag()
+            return
+        }
+        val bounds = list.bounds
+        if (!bounds.contains(ui.mx, ui.my) || !drag.move(ui.my)) return
+        val target = list.rowAt(ui.my).coerceIn(list.rows.indices)
+        if (target != drag.row) {
+            val boundary = list.top + (target + if (target > drag.row) 1 else 0) * list.rowHeight
+            val y = boundary.coerceIn(bounds.top, bounds.bottom) - 2f
+            ui.ctx.drawShape(LayoutBounds(bounds.x, y, bounds.width, 2f), ShapeStyle(RED, 1f))
+        }
+        val step = when {
+            ui.my < bounds.top + 22f -> -1
+            ui.my >= bounds.bottom - 22f -> 1
+            else -> 0
+        }
+        val now = System.nanoTime()
+        if (step == 0) drag.lastScroll = now
+        else if (now - drag.lastScroll >= 130_000_000L) {
+            scroll = (scroll + step).coerceIn(0, max(0, list.rows.size - listRows))
+            drag.lastScroll = now
+        }
+    }
+
     /** 列表：序号 / 小封面 / 歌名 / 歌手 / 时长 */
-    private fun drawTrackList(list: LayoutBounds, all: List<NeteaseTrack>, tracks: List<Pair<Int, NeteaseTrack>>) {
+    private fun drawTrackList(list: LayoutBounds, all: List<NeteaseTrack>, tracks: List<Pair<Int, NeteaseTrack>>, reorder: Boolean = false) {
         val ctx = ui.ctx
         // 表头
         ui.text("#", list.x + 12f, list.y, 10f, Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
@@ -507,8 +635,18 @@ internal class TracksPage(private val screen: MusicScreen) {
         val first = kotlin.math.floor(listPos).toInt()
         val frac = listPos - first
         val clipArea = LayoutBounds(body.x - 4f, body.y - 2f, body.width + 8f, body.height + 2f)
+        val reorderList = if (reorder) {
+            val bounds = LayoutBounds(body.x, body.y, body.width, (body.height - ui.bottomInset).coerceAtLeast(0f))
+            QueueList(all, tracks, bounds, body.y - listPos * rowH, rowH).also { queueList = it }
+        } else null
         ui.beginClip(clipArea)
-        val curRow = if (playing == null) -1 else tracks.indexOfFirst { it.second.key == playing.key }
+        val queuePage = ScreenState.page == Page.QUEUE
+        val playingSlot = MusicPlayer.index
+        val curRow = when {
+            playing == null -> -1
+            queuePage -> tracks.indexOfFirst { it.first == playingSlot }
+            else -> tracks.indexOfFirst { it.second.key == playing.key }
+        }
         if (curRow >= 0) {
             if (selSnap) { selPos.x = curRow.toFloat(); selPos.v = 0f; selSnap = false }
             // 跨很多行（比如从第 3 首跳到第 400 首）时不从原位置一路飞过去，那样一闪而过很乱：
@@ -532,15 +670,23 @@ internal class TracksPage(private val screen: MusicScreen) {
             val (i, t) = tracks[vi]
             ui.itemAnim(r) {
                 val row = LayoutBounds(body.x, body.y + (r - frac) * rowH, body.width, rowH - 4f)
-                val isCur = playing != null && playing.key == t.key
+                val isCur = playing != null && (if (queuePage) i == playingSlot else playing.key == t.key)
                 if (!isCur && ui.hover(row)) ui.card(row, Theme.CARD_HOVER, 10f)
+                if (reorderList != null) {
+                    val grip = LayoutBounds(row.x + 2f, row.y, 13f, row.height)
+                    val color = if (queueDrag?.row == vi || ui.hover(grip)) RED else Theme.TEXT_TERTIARY
+                    for (col in 0..1) for (dot in 0..2) {
+                        ctx.drawShape(LayoutBounds(grip.x + 3f + col * 4f, row.y + 14f + dot * 5f, 2f, 2f), ShapeStyle(color, 1f))
+                    }
+                    if (queueDrag == null) ui.tip(grip.intersect(reorderList.bounds), I18n.text("Drag to reorder"))
+                }
                 if (flash > 0f && t.key == flashId) {
                     ctx.drawShape(row, ShapeStyle(Color(0f, 0f, 0f, 0f), 10f, 1.5f, RED.copy(a = flash)))
                 }
                 if (isCur && MusicPlayer.state == MusicPlayer.State.PLAYING) {
                     ui.icon("♫", row.x + 18f, row.y + 20f, 12f, RED)
                 } else {
-                    ui.text("${i + 1}", row.x + 12f, row.y + 15f, 11f, Theme.TEXT_TERTIARY)
+                    ui.text("${i + 1}", row.x + (if (reorder) 17f else 12f), row.y + 15f, 11f, Theme.TEXT_TERTIARY)
                 }
                 val thumb = LayoutBounds(row.x + 46f, row.y + 4f, row.height - 8f, row.height - 8f)
                 ui.drawCover(thumb, CoverCache.trackRounded(t, 0.15f), 6f)
@@ -559,6 +705,7 @@ internal class TracksPage(private val screen: MusicScreen) {
                 rowRects += row.intersect(clipArea) to t
             }
         }
+        reorderList?.let(::drawQueueDrag)
         ui.endClip()
     }
 
@@ -580,6 +727,7 @@ internal class TracksPage(private val screen: MusicScreen) {
         // 封面 + 下面三行字作为一个整体，在区域里竖直居中（稍微偏上一点点）
         val blockH = size + 66f
         val cy = area.y + max(8f, (area.height - blockH) * 0.45f) + size / 2f
+        if (size > 8f) coverStrip = CoverStrip(LayoutBounds(area.x, cy - size / 2f, area.width, size), all, shownList, size * 0.45f)
         val first = max(0, cfTarget - 6)
         val last = min(tracks.size - 1, cfTarget + 6)
 
@@ -608,7 +756,10 @@ internal class TracksPage(private val screen: MusicScreen) {
             val a = (1f - min(ad, 4f) * 0.2f).coerceAtLeast(0.15f) * edgeFade(item.b)
             if (a < 0.01f) continue
             ui.ctx.pushOpacity(a)
-            ui.drawCover(item.b, CoverCache.trackRounded(tracks[item.i], 0.08f), 12f)
+            // 中间几张很大，用高清版；两边远处的缩得很小，小图就够
+            val cover = if (ad < 2.5f) CoverCache.trackRoundedLarge(tracks[item.i], 0.08f)
+                else CoverCache.trackRounded(tracks[item.i], 0.08f)
+            ui.drawCover(item.b, cover, 12f)
             if (ad > 0.5f) ui.card(item.b, Color(0f, 0f, 0f, min(0.45f, ad * 0.18f)), 2f)
             ui.ctx.popOpacity()
         }
@@ -675,6 +826,7 @@ internal class TracksPage(private val screen: MusicScreen) {
     /** 封面墙：←→ 切换，回车播放（在空格 / 退格之后、←→ 快进快退之前处理） */
     fun coverflowKey(keyCode: Int): Boolean {
         if (!tracksPage || !ScreenState.coverView) return false
+        if (keyCode == Keys.LEFT || keyCode == Keys.RIGHT || keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER) coverPlay = null
         when (keyCode) {
             Keys.RIGHT -> cfTarget++
             Keys.LEFT -> cfTarget--

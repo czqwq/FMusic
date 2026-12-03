@@ -418,11 +418,17 @@ public class FMusic {
 
             FMusic.side.runTask(() -> {
                 SongInfoObj music = PlayMusic.nowPlayMusic;
-                if (music != null && PlayMusic.url != null) {
+                com.Lilith.FMusic.codec.MusicPack.PlayMusicPack playback = PlayMusic.playback;
+                if (music != null && playback != null) {
                     FMusic.side.sendHudPos(player1);
-                    FMusic.side.sendMusic(player1, PlayMusic.url);
+                    FMusic.side.sendMusic(player1, playback.data, playback.headers);
                     FMusic.side.sendPic(player1, music.getPicUrl());
-                    FMusic.side.runTask(() -> FMusic.side.sendPos(player1, (int) PlayMusic.musicNowTime), 20);
+                    FMusic.side.runTask(
+                        () -> {
+                            if (PlayMusic.playback == playback)
+                                FMusic.side.sendPos(player1, (int) PlayMusic.musicNowTime);
+                        },
+                        20);
                 }
             });
         });

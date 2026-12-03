@@ -98,13 +98,14 @@ class ConfigManager(
 
     // ---------------------------------------------------------------- 保存
 
-    private fun serialize(): String {
+    private fun serialize(export: Boolean = false): String {
         val root = JsonObject()
         for (module in modules()) {
             val obj = JsonObject()
             obj.addProperty("enabled", module.enabled)
             val values = JsonObject()
             for (field in valueFields(module)) {
+                if (export && field.name in setOf("bilibiliRoom", "credentialsInConfig")) continue
                 when (val v = field.get(module)) {
                     is BooleanValue -> values.addProperty(field.name, v.get())
                     is IntValue -> values.addProperty(field.name, v.value)
@@ -117,6 +118,14 @@ class ConfigManager(
             root.add(module.name, obj)
         }
         return gson.toJson(root)
+    }
+
+    @Synchronized
+    fun exportSettings(): java.nio.file.Path {
+        Files.createDirectories(file.parent)
+        val path = Files.createTempFile(file.parent, "settings-", ".json")
+        Files.write(path, serialize(export = true).toByteArray(StandardCharsets.UTF_8))
+        return path
     }
 
     @Synchronized

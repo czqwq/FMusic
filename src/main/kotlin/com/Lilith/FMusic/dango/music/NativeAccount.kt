@@ -37,7 +37,7 @@ object NativeAccounts {
     private val profileWorker = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "DangoMusic-account-profile").apply { isDaemon = true }
     }
-    private fun path(source: MusicSource) = DangoMusic.instance.clientDir.resolve("${source.key}_session.json")
+    private fun path(source: MusicSource) = DangoMusic.instance.credentials.path("${source.key}_session.json")
 
     fun get(source: MusicSource): NativeAccount? = load(source)?.also(::renewIfDue)
 
@@ -107,9 +107,13 @@ object NativeAccounts {
         }
         val target = path(account.source)
         Files.createDirectories(target.parent)
-        val temporary = target.resolveSibling(target.fileName.toString() + ".tmp")
-        Files.write(temporary, root.toString().toByteArray(Charsets.UTF_8))
-        Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+        val temporary = Files.createTempFile(target.parent, target.fileName.toString(), ".tmp")
+        try {
+            Files.write(temporary, root.toString().toByteArray(Charsets.UTF_8))
+            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            Files.deleteIfExists(temporary)
+        }
         accounts[account.source] = account
         loaded.add(account.source)
     }

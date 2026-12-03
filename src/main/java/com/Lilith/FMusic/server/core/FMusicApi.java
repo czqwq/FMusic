@@ -1,5 +1,7 @@
 package com.Lilith.FMusic.server.core;
 
+import java.util.Map;
+
 import com.Lilith.FMusic.codec.HudPosObj;
 import com.Lilith.FMusic.codec.MusicPack;
 import com.Lilith.FMusic.server.core.saves.HudSave;
@@ -44,6 +46,10 @@ public class FMusicApi {
      */
     public static void playMusic(String name, String url) {
         FMusic.side.sendMusic(name, url);
+    }
+
+    public static void playMusic(String name, String url, Map<String, String> headers) {
+        FMusic.side.sendMusic(name, url, headers);
     }
 
     /**

@@ -15,6 +15,7 @@ object Keys {
     const val L = 38
     const val C = 46
     const val V = 47
+    const val B = 48
     const val M = 50
     const val SPACE = 57
     const val NUMPADENTER = 156

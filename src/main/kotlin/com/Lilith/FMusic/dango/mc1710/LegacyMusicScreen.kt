@@ -1,6 +1,9 @@
 package com.Lilith.FMusic.dango.mc1710
 
 import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.debug.DangoCaptureSample
+import com.Lilith.FMusic.dango.musicui.Page
+import com.Lilith.FMusic.dango.musicui.ScreenState
 import com.Lilith.FMusic.dango.platform.Keys
 
 import net.minecraft.client.gui.GuiScreen
@@ -16,6 +19,22 @@ class LegacyMusicScreen(
 ) : GuiScreen() {
 
     private val screen = DangoClient.newMusicScreen { mc.displayGuiScreen(parent) }
+    internal var capturedPage: Page? = null
+        private set
+
+    internal fun capture(sample: DangoCaptureSample) {
+        screen.captureSample = sample
+    }
+
+    internal fun capturePage(page: Page) {
+        capturedPage = null
+        screen.go(page)
+    }
+
+    internal fun captureCredentialStorage() = screen.captureCredentialStorage()
+    internal val debugAvailable: Boolean get() = screen.settingsDebugAction != null
+    internal fun captureDebugKey(key: Int, repeat: Boolean = false) = screen.keyTyped('\u0000', key, repeat)
+    internal fun captureOpenDebug() = checkNotNull(screen.settingsDebugAction).invoke()
 
     // 复用已初始化的主菜单，仅调用它的全景绘制，不画按钮、标题或 Realms。
     private val panoramaMethod by lazy {
@@ -35,6 +54,7 @@ class LegacyMusicScreen(
     }
 
     override fun initGui() {
+        screen.openDebug = if (FreecamScreen.canEnter(mc)) ({ openDebug() }) else null
         Keyboard.enableRepeatEvents(true)
         // 切界面时 lwjgl3ify 会把 SDL 文本输入的计数清零（GuiOpenEvent → resetTextInput），我们跟着复位
         LegacyTextInput.reset()
@@ -48,6 +68,10 @@ class LegacyMusicScreen(
             it.height = height
         }
         screen.opened()
+    }
+
+    private fun openDebug() {
+        if (FreecamScreen.canEnter(mc)) mc.displayGuiScreen(DangoDebugScreen(this))
     }
 
     override fun onGuiClosed() {
@@ -84,6 +108,7 @@ class LegacyMusicScreen(
             menuBackdrop = CustomMainMenuCompat.renderBackdrop(menu, mouseX, mouseY, partialTicks)
         }
         screen.render(menuBackdrop)
+        if (screen.captureSample != null) capturedPage = ScreenState.page
     }
 
     override fun mouseClicked(mouseX: Int, mouseY: Int, mouseButton: Int) {
@@ -97,7 +122,7 @@ class LegacyMusicScreen(
     // 1.7.10 没有 mouseReleased(mouseX, mouseY, state)：移动和抬起都走 mouseMovedOrUp，state == -1 表示只是移动。
     override fun mouseMovedOrUp(mouseX: Int, mouseY: Int, state: Int) {
         super.mouseMovedOrUp(mouseX, mouseY, state)
-        if (state != -1) screen.mouseReleased()
+        if (state != -1) screen.mouseReleased(state)
     }
 
     override fun handleMouseInput() {
@@ -111,7 +136,7 @@ class LegacyMusicScreen(
         // 只认 TextEvent（ModularUI2 的输入框也是这么处理的），否则英文会输入两遍。
         // 回车 / Esc / 退格 / Ctrl 组合这类控制键不受影响，照旧按 keyCode 走。
         if (LegacyTextInput.textEventsActive && Keys.isAllowedChar(typedChar)) return
-        screen.keyTyped(typedChar, keyCode)
+        screen.keyTyped(typedChar, keyCode, Keyboard.isRepeatEvent())
     }
 
     override fun handleKeyboardInput() {

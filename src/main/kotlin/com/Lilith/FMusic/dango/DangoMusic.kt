@@ -1,10 +1,12 @@
 package com.Lilith.FMusic.dango
 
 import com.Lilith.FMusic.dango.config.ConfigManager
+import com.Lilith.FMusic.dango.config.CredentialStorage
 import com.Lilith.FMusic.dango.event.Event
 import com.Lilith.FMusic.dango.event.EventManager
 import com.Lilith.FMusic.dango.module.Module
 import com.Lilith.FMusic.dango.module.ModuleManager
+import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 import com.Lilith.FMusic.dango.platform.Platform
 
 import java.nio.file.Path
@@ -35,8 +37,10 @@ class DangoMusic private constructor(val platform: Platform) {
         }
     }
 
-    /** 配置、登录凭证、缓存都放在 .minecraft/config/fmusic/dango/ */
+    /** 普通设置与缓存仍按 Minecraft 实例存放。 */
     val clientDir: Path = platform.configDir
+    internal lateinit var credentials: CredentialStorage
+        private set
 
     val eventManager = EventManager()
     val moduleManager = ModuleManager(eventManager)
@@ -49,6 +53,9 @@ class DangoMusic private constructor(val platform: Platform) {
         moduleManager.load()
 
         configManager.load()
+        val useConfig = modules.filterIsInstance<NeteaseMusicModule>().firstOrNull()?.credentialsInConfig?.get() == true
+        credentials = CredentialStorage.forInstance(clientDir, useConfig)
+        credentials.prepare()
         eventManager.addListener(configManager)
         configManager.installShutdownHook()
     }

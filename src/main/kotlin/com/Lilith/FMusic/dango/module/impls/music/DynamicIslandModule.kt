@@ -51,6 +51,12 @@ class DynamicIslandModule : Module() {
     @ModuleValue("Show now playing", "Show what the built-in player is playing")
     private val showMusic = BooleanValue(true)
 
+    @ModuleValue("Lyric capsule", "Show the current lyric in the compact island between song notifications")
+    private val lyricCapsule = BooleanValue(false)
+
+    @ModuleValue("Island with F1", "Keep the island visible when the vanilla HUD is hidden")
+    internal val islandWithF1 = BooleanValue(false)
+
     @ModuleValue("Song notify", "Expand to show the song on track change or pause")
     private val songNotify = BooleanValue(true)
 
@@ -148,6 +154,14 @@ class DynamicIslandModule : Module() {
 
     private fun musicIdle() = showMusic.get() && MusicPlayer.shownTrack != null && MusicPlayer.shownActive
 
+    private fun capsuleText(): String {
+        val track = MusicPlayer.shownTrack ?: return ""
+        if (!lyricCapsule.get() || MusicPlayer.shownState != MusicPlayer.State.PLAYING) return track.name
+        val module = com.Lilith.FMusic.dango.DangoMusic.instance.moduleManager.get(LyricsModule::class.java)
+        val lyrics = module.displayLyrics(track) ?: return track.name
+        return lyrics.lines.getOrNull(lyrics.activeIndexAt(MusicPlayer.shownPositionMs))?.text ?: track.name
+    }
+
     // ---------------------------------------------------------------- 尺寸（逻辑像素）
 
     private fun sizeOf(kind: Kind): Pair<Float, Float> = when (kind) {
@@ -164,8 +178,7 @@ class DynamicIslandModule : Module() {
             (16f + 8f + 10f + tw.coerceAtMost(320f) + 18f) to 52f
         }
         Kind.IDLE -> if (musicIdle()) {
-            val t = MusicPlayer.shownTrack!!
-            (9f + 22f + 9f + width(t.name, 12f, Theme.FONT_SEMIBOLD).coerceAtMost(170f) + 12f + 14f + 12f) to 32f
+            (9f + 22f + 9f + width(capsuleText(), 12f, Theme.FONT_SEMIBOLD).coerceAtMost(220f) + 12f + 14f + 12f) to 32f
         } else {
             (14f + 6f + 8f + idleWidth() + 16f) to 32f
         }
@@ -298,7 +311,7 @@ class DynamicIslandModule : Module() {
         drawCover(ctx, cover, t.let { CoverCache.trackRounded(it, 0.36f) ?: CoverCache.track(it) })
         val playing = MusicPlayer.shownState == MusicPlayer.State.PLAYING
         val tx = cover.right + 9f
-        val title = trim(t.name, 170f, 12f, Theme.FONT_SEMIBOLD)
+        val title = trim(capsuleText(), 220f, 12f, Theme.FONT_SEMIBOLD)
         text(ctx, title, tx, b.y + 16f - 12f * 0.39f, 12f, if (playing) Theme.TEXT_PRIMARY else Theme.TEXT_SECONDARY, Theme.FONT_SEMIBOLD)
         bars(ctx, b.right - 12f - 14f, b.y + 22f, playing, 11f)
     }

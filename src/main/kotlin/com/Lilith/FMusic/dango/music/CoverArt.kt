@@ -50,7 +50,10 @@ class CoverArt {
         requestedKey = key
         worker.execute {
             val img = try {
-                download(if ("?" in url) url else "$url?param=300y300")?.let { squareResize(it) }
+                // 缩图参数只有网易云的图床认，QQ / 酷狗的地址原样下载
+                val host = try { java.net.URI(url).host.orEmpty() } catch (_: Exception) { "" }
+                val netease = host.endsWith(".126.net") || host.endsWith(".163.com")
+                download(if ("?" in url || !netease) url else "$url?param=300y300")?.let { squareResize(it) }
             } catch (_: Exception) {
                 null
             }
@@ -154,7 +157,7 @@ class CoverArt {
 
     // ---------------------------------------------------------------- 工具
 
-    /** 居中裁成正方形（YouTube 缩略图是 16:9 的），再平滑缩到 128×128 */
+    /** 居中裁成正方形（封面不一定是正方形），再平滑缩到 128×128 */
     private fun squareResize(src: BufferedImage): BufferedImage {
         val side = min(src.width, src.height)
         val x = (src.width - side) / 2

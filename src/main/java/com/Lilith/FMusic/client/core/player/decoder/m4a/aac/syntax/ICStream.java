@@ -17,7 +17,7 @@ public class ICStream implements Constants, HCB, ScaleFactorTable, IQTable {
 
     private static final int SF_DELTA = 60;
     private static final int SF_OFFSET = 200;
-    private static int randomState = 0x1F2E3D4C;
+    private int randomState = 0x1F2E3D4C;
     private final int frameLength;
     // always needed
     private final ICSInfo info;
@@ -219,7 +219,7 @@ public class ICStream implements Constants, HCB, ScaleFactorTable, IQTable {
                 } else if (hcb == NOISE_HCB) {
                     // apply PNS: 用 LCG 生成伪随机谱线, 再把频带能量缩放到解码出的噪声能量
                     for (w = 0; w < groupLen; w++, off += 128) {
-                        float energy = 0;
+                        double energy = 0;
 
                         for (k = 0; k < width; k++) {
                             // LCG: state = state * 1664525 + 1013904223 (int 溢出即 mod 2^32)
@@ -229,7 +229,7 @@ public class ICStream implements Constants, HCB, ScaleFactorTable, IQTable {
                             // 表现为播放"断断续续/卡顿音"
                             randomState = randomState * 1664525 + 1013904223;
                             data[off + k] = randomState;
-                            energy += data[off + k] * data[off + k];
+                            energy += (double) data[off + k] * data[off + k];
                         }
 
                         if (energy > 0) {
