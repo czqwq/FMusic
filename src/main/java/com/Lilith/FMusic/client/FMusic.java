@@ -137,6 +137,7 @@ public class FMusic implements FMusicBridge {
             .register(this);
         // 点歌通道（fmusic:req）用独立 handler：旧通道那个 onClientPacket 会把点歌包当老协议解析
         PointSongChannel.init(new ClientPointSongHandler());
+        com.Lilith.FMusic.network.LocalMediaChannel.init(new com.Lilith.FMusic.client.network.LocalMediaClient());
     }
 
     @SubscribeEvent
@@ -163,6 +164,7 @@ public class FMusic implements FMusicBridge {
     @SubscribeEvent
     public void onServerQuit(final FMLNetworkEvent.ClientDisconnectionFromServerEvent e) {
         FMusicCore.onServerQuit();
+        com.Lilith.FMusic.client.network.LocalMediaClient.disconnect();
         // 断线后清掉「服务端支持右键点歌」的能力位：否则先连新服再连老服时，会以为老服也支持，
         // 请求发出去没人处理、也不会有结果包回来
         PointSongBridge.onFeature(false);
@@ -270,6 +272,7 @@ public class FMusic implements FMusicBridge {
     public void onTick(final TickEvent.ClientTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             FMusicCore.tick();
+            com.Lilith.FMusic.client.network.LocalMediaClient.tick();
         }
     }
 

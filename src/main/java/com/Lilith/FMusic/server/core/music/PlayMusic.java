@@ -244,6 +244,15 @@ public class PlayMusic {
         tasks.add(obj);
     }
 
+    public static void addDirect(SongInfoObj song) {
+        synchronized (playList) {
+            playList.add(song);
+        }
+        if (FMusic.getConfig().playListSwitch && nowPlayMusic != null && nowPlayMusic.isList()) {
+            musicLessTime = 10;
+        }
+    }
+
     private static void task() {
         FMusic.log.data(StatCollector.translateToLocal("fmusic.log.core.task_thread_start"));
         while (FMusic.isRun) {

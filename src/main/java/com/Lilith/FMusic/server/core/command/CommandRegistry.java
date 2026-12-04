@@ -27,6 +27,7 @@ public final class CommandRegistry {
     public static Map<String, ICommand> roots(boolean includeAdmin) {
         Map<String, ICommand> map = new TreeMap<>();
         map.putAll(CommandEX.commandList);
+        map.remove("searchapi");
         if (includeAdmin) {
             map.putAll(CommandEX.commandAdminList);
         }
@@ -36,6 +37,9 @@ public final class CommandRegistry {
     /** 按名字取根指令 */
     public static ICommand root(String name, boolean includeAdmin) {
         if (name == null) {
+            return null;
+        }
+        if ("searchapi".equalsIgnoreCase(name)) {
             return null;
         }
         ICommand command = CommandEX.commandList.get(name);
@@ -94,7 +98,7 @@ public final class CommandRegistry {
     }
 
     /**
-     * 生成 "<a|b|c>" 形式的参数占位; 无子指令返回空串。
+     * 生成 "<a, b, c>" 形式的参数占位; 无子指令返回空串。
      */
     public static String childPlaceholder(ICommand command) {
         List<String> names = childNames(command);
@@ -104,7 +108,7 @@ public final class CommandRegistry {
         StringBuilder sb = new StringBuilder("<");
         for (int i = 0; i < names.size(); i++) {
             if (i > 0) {
-                sb.append('|');
+                sb.append(", ");
             }
             sb.append(names.get(i));
         }

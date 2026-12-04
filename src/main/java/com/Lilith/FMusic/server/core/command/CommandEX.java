@@ -16,6 +16,7 @@ import com.Lilith.FMusic.server.core.command.sub.CommandClearBanList;
 import com.Lilith.FMusic.server.core.command.sub.CommandClearBanPlayerList;
 import com.Lilith.FMusic.server.core.command.sub.CommandClearList;
 import com.Lilith.FMusic.server.core.command.sub.CommandDelete;
+import com.Lilith.FMusic.server.core.command.sub.CommandFile;
 import com.Lilith.FMusic.server.core.command.sub.CommandHelp;
 import com.Lilith.FMusic.server.core.command.sub.CommandHud;
 import com.Lilith.FMusic.server.core.command.sub.CommandJoin;
@@ -33,6 +34,7 @@ import com.Lilith.FMusic.server.core.command.sub.CommandStop;
 import com.Lilith.FMusic.server.core.command.sub.CommandTest;
 import com.Lilith.FMusic.server.core.command.sub.CommandUnban;
 import com.Lilith.FMusic.server.core.command.sub.CommandUnbanPlayer;
+import com.Lilith.FMusic.server.core.command.sub.CommandUrl;
 import com.Lilith.FMusic.server.core.command.sub.CommandVote;
 import com.Lilith.FMusic.server.core.music.MusicSearch;
 import com.Lilith.FMusic.server.core.music.PlayMusic;
@@ -73,6 +75,8 @@ public class CommandEX {
         commandList.put("join", new CommandJoin());
         commandList.put("cancel", new CommandCancel());
         commandList.put("agree", new CommandAgree());
+        commandList.put("url", new CommandUrl());
+        commandList.put("file", new CommandFile());
 
         commandAdminList.put("reload", new CommandReload());
         commandAdminList.put("next", new CommandNext());
@@ -88,6 +92,7 @@ public class CommandEX {
         commandAdminList.put("test", new CommandTest());
 
         normal.addAll(commandList.keySet());
+        normal.remove("searchapi"); // compatibility alias for /music search <api> <query>
         admin.addAll(commandAdminList.keySet());
 
         search.add("select");

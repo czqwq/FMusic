@@ -2,6 +2,7 @@ package com.Lilith.FMusic.server.core.utils;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 public class Function {
@@ -47,15 +48,14 @@ public class Function {
         if (list == null) {
             return result;
         }
-        if (prefix == null || prefix.isEmpty()) {
-            result.addAll(list);
-            return result;
-        }
+        TreeSet<String> unique = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        if (prefix == null) prefix = "";
         for (String item : list) {
             if (item != null && item.regionMatches(true, 0, prefix, 0, prefix.length())) {
-                result.add(item);
+                unique.add(item);
             }
         }
+        result.addAll(unique);
         return result;
     }
 }

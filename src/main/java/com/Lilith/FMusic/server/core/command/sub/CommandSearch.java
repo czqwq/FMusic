@@ -9,6 +9,10 @@ public class CommandSearch extends ACommand {
 
     @Override
     public void execute(Object sender, String name, String[] args) {
+        if (args.length >= 2 && FMusic.MUSIC_APIS.containsKey(args[1])) {
+            new CommandSearchApi().execute(sender, name, args);
+            return;
+        }
         if (FMusic.getConfig().needPermission
             && !FMusic.side.checkPermission(sender, PermissionList.PERMISSION_SEARCH)) {
             FMusic.side.sendMessage(sender, FMusic.getMessage().search.noPer);

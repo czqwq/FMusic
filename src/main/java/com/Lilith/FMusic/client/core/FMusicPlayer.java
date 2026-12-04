@@ -35,10 +35,12 @@ import com.Lilith.FMusic.Config;
 import com.Lilith.FMusic.client.core.objs.PlayTaskObj;
 import com.Lilith.FMusic.client.core.player.decoder.BuffPack;
 import com.Lilith.FMusic.client.core.player.decoder.IDecoder;
+import com.Lilith.FMusic.client.core.player.decoder.flac.FlacDecoder;
 import com.Lilith.FMusic.client.core.player.decoder.m4a.FragmentedM4ADecoder;
 import com.Lilith.FMusic.client.core.player.decoder.m4a.M4ADecoder;
 import com.Lilith.FMusic.client.core.player.decoder.mp3.Mp3Decoder;
 import com.Lilith.FMusic.client.core.player.decoder.ogg.OggDecoder;
+import com.Lilith.FMusic.client.network.LocalMediaClient;
 import com.Lilith.FMusic.codec.PlayHeaders;
 import com.Lilith.FMusic.server.core.FMusic;
 
@@ -239,6 +241,12 @@ public class FMusicPlayer extends InputStream {
         streamClose();
         if (taskUrl == null) {
             throw new IOException("No active play task url");
+        }
+        if (LocalMediaClient.isMedia(taskUrl)) {
+            content = new BufferedInputStream(LocalMediaClient.open(taskUrl, local));
+            contentLength = -1;
+            totalLength = -1;
+            return;
         }
         HttpGet request = audioRequest(taskUrl, local, taskHeaders);
         HttpClientContext context = HttpClientContext.create();
@@ -490,6 +498,8 @@ public class FMusicPlayer extends InputStream {
                         decoder = new M4ADecoder(this);
                     }
                     FMusicLog.debug(LOGGER, StatCollector.translateToLocal("fmusic.log.player.fmt_m4a"));
+                } else if (headRead >= 4 && head[0] == 'f' && head[1] == 'L' && head[2] == 'a' && head[3] == 'C') {
+                    decoder = new FlacDecoder(this);
                 } else if (head[0] == 'I' && head[1] == 'D' && head[2] == '3') {
                     decoder = new Mp3Decoder(this);
                     FMusicLog.debug(LOGGER, StatCollector.translateToLocal("fmusic.log.player.fmt_mp3_id3"));
