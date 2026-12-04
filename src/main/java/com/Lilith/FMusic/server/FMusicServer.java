@@ -13,10 +13,12 @@ import net.minecraftforge.common.MinecraftForge;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import com.Lilith.FMusic.network.LocalMediaChannel;
 import com.Lilith.FMusic.network.PointSongChannel;
 import com.Lilith.FMusic.server.bili.command.BiliCommand;
 import com.Lilith.FMusic.server.core.FMusic;
 import com.Lilith.FMusic.server.core.music.PlayMusic;
+import com.Lilith.FMusic.server.network.LocalMediaServer;
 import com.Lilith.FMusic.server.network.PointSongServerHandler;
 
 import cpw.mods.fml.common.FMLCommonHandler;
@@ -60,6 +62,7 @@ public class FMusicServer {
         // 「右键 → 发送到点歌系统」用的独立信道 (fmusic:req), 客户端在 client/FMusic.preload 里
         // 往同一个通道对象上补注册自己的 handler (init 幂等, 通道只会创建一次)
         PointSongChannel.init(new PointSongServerHandler());
+        LocalMediaChannel.init(new LocalMediaServer());
 
         FMusic.log = new LogForge();
         FMusic.side = new SideForge();
@@ -81,6 +84,7 @@ public class FMusicServer {
 
     public void onServerStopping(FMLServerStoppingEvent event) {
         FMusic.stop();
+        LocalMediaServer.stop();
     }
 
     @SubscribeEvent
@@ -92,6 +96,7 @@ public class FMusicServer {
     public void onServerTickEvent(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
             Tasks.tick();
+            LocalMediaServer.tick();
         }
     }
 
@@ -102,7 +107,10 @@ public class FMusicServer {
         // 延迟 1 秒 (20 tick) 等客户端把通道注册好; 任何异常都不能影响进服流程
         try {
             final EntityPlayerMP player = (EntityPlayerMP) event.player;
-            FMusic.side.runTask(() -> PointSongChannel.sendFeature(player, true), 20);
+            FMusic.side.runTask(() -> {
+                PointSongChannel.sendFeature(player, true);
+                LocalMediaChannel.send(player, LocalMediaChannel.FEATURE, LocalMediaChannel.NONE, 0, 0, null);
+            }, 20);
         } catch (Throwable t) {
             LOGGER.warn("[FMusic] failed to send the point-song feature packet", t);
         }

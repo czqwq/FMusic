@@ -3,6 +3,7 @@ package com.Lilith.FMusic.server.core.command;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 
 /**
  * "输入即提示"的纯逻辑部分: 依据聊天栏里已输入的文本, 生成一行用法提示。
@@ -80,8 +81,7 @@ public final class CommandHint {
                     }
                     return tr.translate("fmusic.hint.none", token);
                 }
-                return tr
-                    .translate("fmusic.hint.candidates", CommandRegistry.ROOT_PREFIX + String.join("|", candidates));
+                return tr.translate("fmusic.hint.candidates", CommandRegistry.ROOT_PREFIX + join(candidates));
             }
 
             node = pool.get(match);
@@ -169,7 +169,11 @@ public final class CommandHint {
     }
 
     private static String join(List<String> names) {
-        return String.join("|", trim(names));
+        TreeSet<String> unique = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        unique.addAll(names);
+        List<String> values = new ArrayList<>(unique);
+        String text = String.join(", ", trim(values));
+        return values.size() > MAX_CANDIDATES ? text + ", … (/music help)" : text;
     }
 
     private static List<String> trim(List<String> names) {

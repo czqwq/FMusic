@@ -162,7 +162,7 @@ public class CommandHelp extends ACommand {
     }
 
     /**
-     * 参数部分: 有子指令时用 "&lt;a|b|c&gt;" 占位, 叶子用 fmusic.usage.&lt;路径&gt;。
+     * 参数部分: 有子指令时用逗号分隔的子指令占位, 叶子用 fmusic.usage.&lt;路径&gt;。
      */
     private Component usage(List<String> path, ICommand command) {
         if (command.subs()

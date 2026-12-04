@@ -1,5 +1,7 @@
 package com.Lilith.FMusic.mixins.early;
 
+import java.util.List;
+
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
@@ -72,18 +74,18 @@ public class MixinGuiChat {
                 return;
             }
 
-            // 输入框位于 height - 12, 提示画在其正上方一行
-            int y = screen.height - 24;
-            int maxWidth = screen.width - 8;
-            String text = hint;
-            while (text.length() > 4 && font.getStringWidth(text) > maxWidth) {
-                text = text.substring(0, text.length() - 2);
+            int maxWidth = Math.max(20, screen.width - 16);
+            List<String> lines = font.listFormattedStringToWidth(hint, maxWidth);
+            int count = Math.min(lines.size(), Math.max(1, Math.min(4, (screen.height - 30) / font.FONT_HEIGHT)));
+            int y = screen.height - 26 - (count - 1) * font.FONT_HEIGHT;
+            Gui.drawRect(2, y - 2, screen.width - 2, y + count * font.FONT_HEIGHT + 2, 0x90000000);
+            for (int i = 0; i < count; i++) {
+                String line = lines.get(i);
+                if (i == count - 1 && lines.size() > count) {
+                    line = font.trimStringToWidth(line, Math.max(1, maxWidth - font.getStringWidth(" …"))) + " …";
+                }
+                font.drawStringWithShadow(line, 6, y + i * font.FONT_HEIGHT, 0xFFFFFF);
             }
-
-            int textWidth = font.getStringWidth(text);
-            int x = Math.max(2, (screen.width - textWidth) / 2);
-            Gui.drawRect(x - 3, y - 2, x + textWidth + 3, y + 9, 0x90000000);
-            font.drawStringWithShadow(text, x, y, 0xFFFFFF);
         } catch (Throwable ignored) {
             // 任何失败都不影响聊天界面
         }

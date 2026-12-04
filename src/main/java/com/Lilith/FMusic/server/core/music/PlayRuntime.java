@@ -301,7 +301,9 @@ public class PlayRuntime {
                         continue;
                     }
 
-                    if (PlayMusic.nowPlayMusic.getPlayerUrl() == null)
+                    if (PlayMusic.nowPlayMusic instanceof DirectMusic.Song)
+                        PlayMusic.lyric = ((DirectMusic.Song) PlayMusic.nowPlayMusic).lyrics;
+                    else if (PlayMusic.nowPlayMusic.getPlayerUrl() == null)
                         PlayMusic.lyric = api.getLyric(PlayMusic.nowPlayMusic.getId());
                     else PlayMusic.lyric = new LyricSave();
 

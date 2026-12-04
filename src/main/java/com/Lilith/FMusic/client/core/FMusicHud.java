@@ -353,12 +353,20 @@ public class FMusicHud {
                 return;
             }
 
-            HttpGet request = new HttpGet(picUrl);
-            BufferedImage image = FMusicCore.client.execute(request, (response -> {
-                InputStream inputStream = response.getEntity()
-                    .getContent();
-                return resizeImage(ImageIO.read(inputStream), size, size);
-            }));
+            BufferedImage image;
+            HttpGet request = null;
+            if (com.Lilith.FMusic.client.network.LocalMediaClient.isMedia(picUrl)) {
+                try (InputStream inputStream = com.Lilith.FMusic.client.network.LocalMediaClient.open(picUrl, 0)) {
+                    image = resizeImage(ImageIO.read(inputStream), size, size);
+                }
+            } else {
+                request = new HttpGet(picUrl);
+                image = FMusicCore.client.execute(request, (response -> {
+                    InputStream inputStream = response.getEntity()
+                        .getContent();
+                    return resizeImage(ImageIO.read(inputStream), size, size);
+                }));
+            }
 
             ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
             ImageIO.write(image, "png", outputStream);
@@ -383,7 +391,7 @@ public class FMusicHud {
             ImageIO.write(formatAvatarImage, "png", outputStream);
             rotateImage = outputStream.toByteArray();
 
-            request.clear();
+            if (request != null) request.clear();
             imageNeedUpload = true;
         } catch (Exception e) {
             e.printStackTrace();
