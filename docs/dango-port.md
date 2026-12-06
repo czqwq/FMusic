@@ -171,7 +171,7 @@ FMusic 原有 HUD（歌词 / KTV / 封面 / 进度条）与新移植的 Song car
   `AL10/AL11/ALC10/AL` 做 50ms/块、最多 5 块的流式输出（对齐上游 modern 的 `GameAudioOutput`），
   每个线程首次调 AL 前 `alcMakeContextCurrent(gameContext)`，绑的是游戏自己的同一个环境。
   设置里的「音频输出」可选自动 / Java Sound / 游戏声音 OpenAL / DirectSound / WASAPI / ASIO。Windows x64 下，后三者优先使用 JNI 原生输出；Java 解码线程将 PCM 提交到固定原生环形缓冲，设备线程不调用 JVM、不等待 Java、不分配或加锁。WASAPI 使用 Windows 事件驱动共享输出，由系统转换到设备混音格式；DirectSound/ASIO 使用 RtAudio。ASIO 需要已安装驱动，使用该驱动前两个输出通道（单声道使用第一个），驱动须支持歌曲采样率。音频缓冲仍为 200–2000 ms，起播/欠载恢复预存最多 100 ms；短于已缓存音频的 Java 停顿可被吸收，不能保证无限暂停时不欠载。DLL 不可用时，Windows + lwjgl3ify 的 DirectSound/WASAPI 保留独立 OpenAL 进程回退，旧 LWJGL2 的 DirectSound 保留 Java Sound 回退。下拉菜单在页面的延迟中文绘制结束后独立绘制，避免底层文字盖住菜单。原生源码、依赖许可和复现构建说明见 `tools/native-audio/README.md`，运行 JAR 只包含预分发的原生库。
-  手动工作流 `.github/workflows/native-build.yml` 覆盖 Windows/Linux/macOS 的 x64 和 ARM64；Windows 使用 DirectSound/WASAPI/ASIO，Linux 使用 ALSA，macOS 使用 CoreAudio。加载器按 JVM 的系统和架构选择预分发文件，Linux/macOS 设置页增加对应原生模式（值 6），禁用 Windows 专用模式。普通 mod 构建不编译原生层；Actions 产物需下载并按 README 改名放入资源目录，目前本地仅有 Windows x64 预分发 DLL，其余平台等待远端构建和实机播放验证。
+  手动工作流 `.github/workflows/native-build.yml` 覆盖 Windows/Linux/macOS 的 x64 和 ARM64；Windows 使用 DirectSound/WASAPI/ASIO，Linux 使用 ALSA，macOS 使用 CoreAudio。加载器按 JVM 的系统和架构选择预分发文件，Linux/macOS 设置页增加对应原生模式（值 6），禁用 Windows 专用模式。普通 mod 构建不编译原生层；Actions 产物需下载并按 README 改名放入资源目录，六平台预分发库已从 Actions 47588652773 下载，并核对 SHA-256 和文件架构；对应平台构建与 JNI 检查均通过，Windows 以外的实机播放仍待验证。
   DirectSound 子进程单独使用 1024 帧 × 8 周期的混音缓冲（48 kHz 下约 171 ms），防止默认 512 × 3 周期在调度延迟时出现断续；不改写系统 OpenAL 配置。两个原生后端均将解码小块合并为完整的 20 ms 块，按设定时长保留队列，起播/耗尽恢复前预存最多 200 ms；`drain` 单独提交不足一块的尾音。状态回复包含起播次数与源队列耗尽次数，耗尽时输出明确日志。
   任一步失败（`alGetError()` 非 0、建不出源、`!AL.isCreated()`、精简 LWJGL 无 `isCreated/getContext`）
   都返回 null，`openOutput` 必定回落 Java Sound，选错也不会静音。
@@ -247,6 +247,7 @@ FMusic 原有 HUD（歌词 / KTV / 封面 / 进度条）与新移植的 Song car
   -ExecutionPolicy Bypass`），不落临时文件、不受执行策略影响；stderr 直接丢 `NUL`（Java 8 没有
   `Redirect.DISCARD`）。系统没有 SMTC 时脚本 `exit 2`，连续失败 3 次就不再重启，不会天天刷日志。
   开关关掉、模块关掉、游戏退出（shutdown hook）都会 `destroy()` 掉这个进程。
+  执行前由 `SystemMediaScript` 校验编译代码中固定的 SHA-256；仅统一 CRLF/LF 换行，脚本内容不匹配或缺失时记录错误并拒绝启动 PowerShell。校验后直接执行同一份内存文本，不再次读取资源。修改脚本时需人工审查并同步更新固定哈希；构建过程不会自动信任新内容。此校验可拦截单独替换脚本资源，不能替代对整个 JAR 的签名验证。
 
 ### 3.10 上游 `o.o` 提交（1.7.5 之后）：移植时的取舍
 

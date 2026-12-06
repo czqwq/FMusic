@@ -1,0 +1,55 @@
+{
+  "workflow_run": "https://github.com/czqwq/FMusic/actions/runs/47588652773",
+  "source_commit": "e3fcfb1dd44d071665b86cd12381f30fa8a2c190",
+  "abi": 1,
+  "artifacts": [
+    {
+      "platform": "windows-aarch64",
+      "path": "src/main/resources/assets/fmusicdango/native/windows-aarch64/dango_audio.dll",
+      "artifact_id": 15961752812,
+      "artifact_name": "dango_audio-windows-aarch64.dll",
+      "size": 747520,
+      "sha256": "5147f287182428e61dad9823370164119f6c8bea9d8691e27f06b1faf258720b"
+    },
+    {
+      "platform": "windows-x86_64",
+      "path": "src/main/resources/assets/fmusicdango/native/windows-x86_64/dango_audio.dll",
+      "artifact_id": 15962380205,
+      "artifact_name": "dango_audio-windows-x86_64.dll",
+      "size": 633344,
+      "sha256": "3904fbe38d9b68ddcfa9ade832583ebb04a3f104ade6264930a0f0221fedd1d1"
+    },
+    {
+      "platform": "linux-aarch64",
+      "path": "src/main/resources/assets/fmusicdango/native/linux-aarch64/libdango_audio.so",
+      "artifact_id": 15961668592,
+      "artifact_name": "libdango_audio-linux-aarch64.so",
+      "size": 2168456,
+      "sha256": "2f9f4bf49112b467ff80deed94a8851d45af404cbfc6930f339d328c586692f7"
+    },
+    {
+      "platform": "linux-x86_64",
+      "path": "src/main/resources/assets/fmusicdango/native/linux-x86_64/libdango_audio.so",
+      "artifact_id": 15961992312,
+      "artifact_name": "libdango_audio-linux-x86_64.so",
+      "size": 2113632,
+      "sha256": "941b78bb91e157a5e726d45cfc79f6015928335f98ed17cf59d065d25a512c24"
+    },
+    {
+      "platform": "macos-aarch64",
+      "path": "src/main/resources/assets/fmusicdango/native/macos-aarch64/libdango_audio.dylib",
+      "artifact_id": 15961992320,
+      "artifact_name": "libdango_audio-macos-aarch64.dylib",
+      "size": 175960,
+      "sha256": "e50cbcb9c6c3767d67cacea8f9fc7a37143b04843933d769d36ee477286f9ca5"
+    },
+    {
+      "platform": "macos-x86_64",
+      "path": "src/main/resources/assets/fmusicdango/native/macos-x86_64/libdango_audio.dylib",
+      "artifact_id": 15961233702,
+      "artifact_name": "libdango_audio-macos-x86_64.dylib",
+      "size": 149016,
+      "sha256": "1b5b31b0c3841aba608f9de4c000f751c9bfa07d67a4f4cb39917c0be27f4ea4"
+    }
+  ]
+}

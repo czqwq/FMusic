@@ -77,8 +77,14 @@ object SystemMedia {
 
     private val script: String? by lazy {
         try {
-            SystemMedia::class.java.getResourceAsStream("/assets/fmusicdango/system-media.ps1")?.use { it.readBytes().toString(Charsets.UTF_8) }
-        } catch (_: Exception) { null }
+            val bytes = checkNotNull(SystemMedia::class.java.getResourceAsStream("/assets/fmusicdango/system-media.ps1")) {
+                "Bundled system-media.ps1 is missing"
+            }.use { it.readBytes() }
+            SystemMediaScript.decodeVerified(bytes)
+        } catch (failure: Exception) {
+            DangoLogger.error("System media: refusing to execute bundled script: {}", failure.toString())
+            null
+        }
     }
 
     init {

@@ -1,10 +1,11 @@
 # Dango native callback audio
 
-Windows, Linux and macOS (x86-64 / ARM64), Java 8-compatible JNI ABI. The current Windows x64 DLL is distributed at
-`src/main/resources/assets/fmusicdango/native/windows-x86_64/dango_audio.dll`, following
-MC-MMD-rust-1.7.10's pre-distributed native-resource approach. Normal mod builds include this
-existing resource on every build host; they do not invoke CMake/MSVC, rebuild the DLL, or copy
-it from `build/native-audio`. End users and ordinary mod builders need no native compiler or SDK.
+Windows, Linux and macOS (x86-64 / ARM64), Java 8-compatible JNI ABI. Pre-distributed libraries for all six targets are stored under
+`src/main/resources/assets/fmusicdango/native/<platform>/`, following
+MC-MMD-rust-1.7.10's pre-distributed native-resource approach. Normal mod builds include these
+existing resources on every build host; they do not invoke CMake or native toolchains, rebuild
+the libraries, or copy them from `build/native-audio`. End users and ordinary mod builders need
+no native compiler or SDK.
 Native license notices are also pre-distributed in `src/main/resources/META-INF/licenses`.
 Libraries from other platforms use the same layout, with a platform directory and the
 system's `.dll` / `.so` / `.dylib` filename as listed below.
@@ -24,7 +25,8 @@ Windows requires MSVC (x64 or ARM64); Linux requires a C++17 compiler and ALSA d
 headers; macOS requires Xcode command-line tools. All need a JDK with JNI headers. CMake is
 resolved from PATH by default, or supplied with `-PnativeCmake=<cmake.exe>`; no machine-specific
 toolchain path is embedded in the build. The checked-in DLL has SHA-256
-`71c2bf0284d788c8fdc3eec308ed9374923a5adbcd63ade8b21b6648178c93a2` (ABI 1).
+`3904fbe38d9b68ddcfa9ade832583ebb04a3f104ade6264930a0f0221fedd1d1` (ABI 1, Windows x64).
+See `prebuilt-manifest.json` for the source run, commit and all six file hashes.
 The Java/OpenAL compatibility path remains available if loading the DLL fails; ASIO requires
 the native library. Keep source changes and the distributed binary in sync when releasing.
 `check_callback.py` exercises the pre-distributed resource DLL directly, so native callback
@@ -51,8 +53,11 @@ Each platform uploads one raw library (`upload-artifact@v7`, `archive: false`) f
 not a JAR or combined archive. Its Actions summary includes SHA-256 and the destination.
 Download, rename to the resource filename, and place it in
 `src/main/resources/assets/fmusicdango/native/<platform>/`. The workflow does not commit,
-replace repository binaries, or publish a release. Only the existing Windows x64 binary is
-currently present locally; other platforms' files must be obtained from a successful run.
+replace repository binaries, or publish a release. The six checked-in libraries come from
+[run 47588652773](https://github.com/czqwq/FMusic/actions/runs/47588652773), source commit
+`e3fcfb1dd44d071665b86cd12381f30fa8a2c190`. All six platform build/JNI jobs succeeded;
+downloaded file hashes and binary architectures were verified before installing them.
+The file-level provenance is recorded in `prebuilt-manifest.json`.
 
 CI loads the newly built library, verifies ABI 1, attempts device enumeration (an empty list
 or an unavailable audio service is reported in the log), and checks JNI exception propagation
