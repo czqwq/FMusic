@@ -1,0 +1,117 @@
+# Native libraries are pre-distributed resources. Only an explicit manual run rebuilds them.
+name: Native audio build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x86_64
+            runner: windows-2022
+            architecture: x86_64
+            java_architecture: x64
+            library: dango_audio.dll
+            artifact_file: dango_audio-windows-x86_64.dll
+          - platform: windows-aarch64
+            runner: windows-11-arm
+            architecture: aarch64
+            java_architecture: aarch64
+            library: dango_audio.dll
+            artifact_file: dango_audio-windows-aarch64.dll
+          - platform: linux-x86_64
+            runner: ubuntu-22.04
+            architecture: x86_64
+            java_architecture: x64
+            library: libdango_audio.so
+            artifact_file: libdango_audio-linux-x86_64.so
+          - platform: linux-aarch64
+            runner: ubuntu-22.04-arm
+            architecture: aarch64
+            java_architecture: aarch64
+            library: libdango_audio.so
+            artifact_file: libdango_audio-linux-aarch64.so
+          - platform: macos-x86_64
+            runner: macos-26-intel
+            architecture: x86_64
+            java_architecture: x64
+            library: libdango_audio.dylib
+            artifact_file: libdango_audio-macos-x86_64.dylib
+          - platform: macos-aarch64
+            runner: macos-26
+            architecture: aarch64
+            java_architecture: aarch64
+            library: libdango_audio.dylib
+            artifact_file: libdango_audio-macos-aarch64.dylib
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up native Java 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: '25'
+          architecture: ${{ matrix.java_architecture }}
+          cache: gradle
+
+      - name: Install ALSA development headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y libasound2-dev
+
+      - name: Build and check JNI on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./gradlew.bat --no-daemon verifyNativeAudio "-PnativeArchitecture=${{ matrix.architecture }}" --console=plain
+
+      - name: Build and check JNI on Linux or macOS
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew --no-daemon verifyNativeAudio "-PnativeArchitecture=${{ matrix.architecture }}" --console=plain
+
+      - name: Stage the raw native library
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          LIBRARY: ${{ matrix.library }}
+          ARTIFACT_FILE: ${{ matrix.artifact_file }}
+        run: |
+          set -euo pipefail
+          library="build/native-audio/Release/$LIBRARY"
+          test -s "$library"
+          mkdir -p dist
+          cp "$library" "dist/$ARTIFACT_FILE"
+          file "dist/$ARTIFACT_FILE"
+          checksum=$(openssl dgst -sha256 "dist/$ARTIFACT_FILE" | awk '{print $NF}')
+          {
+            echo "### $PLATFORM"
+            echo ""
+            echo "Artifact: \`$ARTIFACT_FILE\`"
+            echo ""
+            echo "SHA-256: \`$checksum\`"
+            echo ""
+            echo "Copy to: \`src/main/resources/assets/fmusicdango/native/$PLATFORM/$LIBRARY\`"
+            echo ""
+            echo "JNI load/ABI/exception checks passed. See logs for optional device enumeration. Audio playback requires a real device."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Like YSMU-Native: one raw file per platform; platform names distinguish identical DLL names.
+      - name: Upload ${{ matrix.platform }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/${{ matrix.artifact_file }}
+          if-no-files-found: error
+          archive: false
+          retention-days: 90

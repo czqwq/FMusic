@@ -17,6 +17,10 @@ import com.Lilith.FMusic.dango.music.LyricFonts
 import com.Lilith.FMusic.dango.module.values.ModuleValue
 import com.Lilith.FMusic.dango.music.MusicScreen
 import com.Lilith.FMusic.dango.music.MusicCache
+import com.Lilith.FMusic.dango.music.AudioOutputDevices
+import com.Lilith.FMusic.dango.music.NativeAudioDevices
+import com.Lilith.FMusic.dango.music.MusicPlayer
+import com.Lilith.FMusic.dango.music.JniAudioLibrary
 import com.Lilith.FMusic.dango.platform.Keys
 import com.Lilith.FMusic.dango.platform.allowedPlayerKey
 import com.Lilith.FMusic.dango.ui.LayoutBounds
@@ -35,7 +39,7 @@ import kotlin.math.roundToInt
 internal class SettingsPage(private val screen: MusicScreen, private val module: NeteaseMusicModule) {
     private val ui = screen.ui
 
-    private enum class Ctl { TOGGLE, SLIDER, KEY, LANGUAGE, COLOR, FONT, CHOICE, CACHE }
+    private enum class Ctl { TOGGLE, SLIDER, KEY, LANGUAGE, COLOR, FONT, CHOICE, AUDIO_MODE, AUDIO_DEVICE, CACHE }
 
     /** scale：显示值 = 实际值 × scale（百分比的选项是 100），手动输入时按显示值换算回去 */
     private class Row(
@@ -52,15 +56,28 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         "cockpitStyle" to listOf("Lyric panel", "Perspective side display"),
         "cockpitSide" to listOf("Left", "Right"),
         "cockpitColors" to listOf("Cover color", "Custom color", "Cover gradient", "Rainbow", "Aurora"),
-        "audioOutput" to listOf("Auto", "Java Sound", "Game audio (OpenAL)"),
         "audioQuality" to com.Lilith.FMusic.dango.music.AudioQuality.values().map { it.label },
         "neteaseQuality" to com.Lilith.FMusic.dango.music.NeteaseQuality.values().map { it.label },
     )
+
+    private data class AudioDropdownOption(val label: String, val value: String, val enabled: Boolean = true)
+    private var openAudioDropdown: String? = null
+    private var audioDropdownAnchor = LayoutBounds()
+    private var audioDropdownOptions: List<AudioDropdownOption> = emptyList()
+    private var audioDropdownValue = ""
+    private var audioDropdownViewport = LayoutBounds()
+    private var audioDropdownScroll = 0f
+    private val audioDropdownHits = mutableListOf<LayoutBounds>()
 
     /** 显示成百分比的选项 */
     private val percentKeys = setOf("volume", "envStrength", "glowRadius", "posX", "posY", "cockpitTint", "cockpitX", "cockpitY")
 
     private val tabs: List<List<Group>> by lazy { buildSettings() }
+    private val audioModeSetting: IntValue by lazy { fieldsOf(module).getValue("audioOutput").second as IntValue }
+    private val audioDeviceSetting: TextValue by lazy { fieldsOf(module).getValue("audioDevice").second as TextValue }
+    private var captureAudioMode: Int? = null
+    private var captureLanguage: Int? = null
+    private val shownAudioMode: Int get() = captureAudioMode ?: audioModeSetting.value
     private val tabLabels = listOf("Lyrics", "Music & HUD")
     private var searchText = ""
     private var searchFocused = false
@@ -144,6 +161,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         pickerHits.clear()
         keyButtons.clear()
         keyResetButtons.clear()
+        audioDropdownHits.clear()
+        audioDropdownAnchor = LayoutBounds()
     }
 
     fun resetScroll() {
@@ -152,6 +171,12 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     }
 
     fun scroll(wheel: Int) {
+        if (openAudioDropdown != null && audioDropdownViewport.contains(ui.mx, ui.my)) {
+            val total = audioDropdownOptions.size * 26f
+            val maxDropdownScroll = max(0f, total - audioDropdownViewport.height)
+            audioDropdownScroll = (audioDropdownScroll + (if (wheel > 0) -52f else 52f)).coerceIn(0f, maxDropdownScroll)
+            return
+        }
         target = (target + (if (wheel > 0) -60f else 60f) * (if (DangoClient.platform.ctrlDown) 4f else 1f)).coerceIn(0f, maxScroll)
     }
 
@@ -207,6 +232,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     /** 点到别处时：收起快捷键录制和数值输入 */
     fun onClickElsewhere(hit: Hit?) {
         if (hit?.first !== searchRect) blurSearch()
+        if (openAudioDropdown != null && (hit == null || audioDropdownHits.none { it == hit.first })) closeAudioDropdown()
         if (picker != null && (hit == null || pickerHits.none { it === hit.first })) closePicker()
         if (bindingKey != null && (hit == null || hit.first !in keyButtons)) bindingKey = null
         if (editRow != null && (hit == null || hit.first != editRect.intersect(area))) commitEdit()
@@ -250,6 +276,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
                     k == "cacheDirectory" -> Ctl.CACHE
                     k == "language" -> Ctl.LANGUAGE
                     k == "lyricFont" -> Ctl.FONT
+                    k == "audioOutput" -> Ctl.AUDIO_MODE
+                    k == "audioDevice" -> Ctl.AUDIO_DEVICE
                     k in choiceLabels -> Ctl.CHOICE
                     v is BooleanValue -> Ctl.TOGGLE
                     k == "openKey" || (k.startsWith("key") && v is IntValue) -> Ctl.KEY
@@ -313,8 +341,6 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         player.left.remove("shuffle")   // 随机播放用播放栏上的按钮就够了，设置页不再显示（状态照样保存）
         player.left.remove("repeatOne") // 单曲循环同样通过播放栏控制
         player.left.remove("musicSource") // 音源通过侧栏切换。
-        // 平台层没有游戏 OpenAL 输出时不显示"音频输出"（上游 1.8.9 只有 Java Sound）
-        if (!DangoMusic.instance.platform.hasGameAudio) player.left.remove("audioOutput")
         val card = Src(mm.get(SongCardModule::class.java), fmts = mapOf("posX" to ::percent, "posY" to ::percent))
         val island = Src(mm.get(DynamicIslandModule::class.java), fmts = mapOf("notifyTime" to { v: Any -> "%.1f s".format((v as FloatValue).value) }))
         // 先取走，免得落进下面的 Hotkeys 组
@@ -328,7 +354,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val otherPlayers = player.take(listOf("systemMedia", "systemMediaOffset"))
             .takeIf { com.Lilith.FMusic.dango.music.SystemMedia.supported }
         val music = listOf(
-            Group("Player", "Playback", player.m, false, player.take(listOf("volume", "normalize", "audioQuality", "neteaseQuality", "audioOutput", "language"))),
+            Group("Player", "Playback", player.m, false, player.take(listOf("volume", "normalize", "audioQuality", "neteaseQuality", "audioOutput", "audioDevice", "language"))),
             Group("Playback continuity", "Resume, prefetch and buffering", player.m, false, player.take(listOf("resumeSession", "prefetchNext", "audioBuffer"))),
             Group("Audio cache", "Disk storage", player.m, false, cacheSettings),
             Group("Credential storage", "Login data", player.m, false, player.take(listOf("credentialsInConfig"))),
@@ -431,6 +457,11 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         drawPicker(view)
     }
 
+    /** Called after MusicScreen has flushed the page's deferred CJK text. */
+    fun drawOverlay() {
+        if (ScreenState.page == Page.SETTINGS) drawAudioDropdown(area) else closeAudioDropdown()
+    }
+
     private fun drawSearch(bounds: LayoutBounds) {
         searchRect = bounds
         ui.card(bounds, if (searchFocused) Theme.CARD_HOVER else Theme.CARD, 12f)
@@ -473,6 +504,28 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     internal fun captureCredentialStorage() {
         updateSearch(I18n.text("Store cookies in game config"))
+    }
+
+    internal fun captureAudioDropdown(mode: Int, english: Boolean, device: Boolean) {
+        val language = fieldsOf(module).getValue("language").second as IntValue
+        if (captureLanguage == null) captureLanguage = language.value
+        language.setValue(if (english) I18n.ENGLISH else I18n.CHINESE)
+        module.applyLanguage()
+        captureAudioMode = mode
+        clearSearch()
+        ScreenState.settingsTab = 1
+        target = 100f
+        pos = target
+        openAudioDropdown = if (device) "audioDevice" else "audioOutput"
+        audioDropdownScroll = 0f
+    }
+
+    internal fun restoreAudioCapture() {
+        captureLanguage?.let { (fieldsOf(module).getValue("language").second as IntValue).setValue(it) }
+        captureLanguage = null
+        captureAudioMode = null
+        closeAudioDropdown()
+        module.applyLanguage()
     }
 
     private fun updateSearch(value: String) {
@@ -693,6 +746,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     private fun rowHeight(row: Row): Float = when {
         row.ctl == Ctl.CACHE -> cacheRowH
+        row.ctl == Ctl.AUDIO_MODE || row.ctl == Ctl.AUDIO_DEVICE -> 64f
         row.key == "credentialsInConfig" -> 72f
         else -> rowH
     }
@@ -860,6 +914,10 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     private fun drawRow(b: LayoutBounds, r: Row, clip: LayoutBounds) {
         if (r.ctl == Ctl.CACHE) { drawCache(b, r, clip); return }
+        if (r.ctl == Ctl.AUDIO_MODE || r.ctl == Ctl.AUDIO_DEVICE) {
+            drawAudioSelector(b, r, clip)
+            return
+        }
         val ctlW = when (r.ctl) {
             Ctl.TOGGLE -> 34f
             Ctl.SLIDER -> 166f
@@ -868,6 +926,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             Ctl.COLOR -> 92f
             Ctl.FONT -> 166f
             Ctl.CHOICE -> 144f
+            Ctl.AUDIO_MODE, Ctl.AUDIO_DEVICE -> 0f
             Ctl.CACHE -> 0f
         }
         val textW = b.width - ctlW - 14f
@@ -918,6 +977,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
                 ui.tip(box, I18n.text("Click to pick a color"))
             }
             Ctl.FONT -> drawFontPicker(r.value as FontChoice, clip, cx, cy)
+            Ctl.AUDIO_MODE, Ctl.AUDIO_DEVICE -> Unit
             Ctl.CHOICE -> {
                 val v = r.value as IntValue
                 val labels = choiceLabels.getValue(r.key)
@@ -945,6 +1005,166 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
                 }
             }
         }
+    }
+
+    private fun audioSelectorOptions(r: Row): List<AudioDropdownOption> {
+        return when (r.ctl) {
+        Ctl.AUDIO_MODE -> listOf(
+            AudioDropdownOption(I18n.text("Auto"), "0"),
+            AudioDropdownOption(I18n.text("Java Sound"), "1"),
+            AudioDropdownOption(I18n.text("Game audio (OpenAL)"), "2", DangoMusic.instance.platform.hasGameAudio),
+            AudioDropdownOption(I18n.text("DirectSound"), "3", JniAudioLibrary.windows),
+            AudioDropdownOption(I18n.text("WASAPI"), "4", JniAudioLibrary.windows),
+            AudioDropdownOption(I18n.text("ASIO"), "5", JniAudioLibrary.windows),
+        ) + if (JniAudioLibrary.systemSupported) listOf(
+            AudioDropdownOption(JniAudioLibrary.systemBackend, MusicPlayer.OUTPUT_NATIVE.toString()),
+        ) else emptyList()
+        Ctl.AUDIO_DEVICE -> {
+            if (shownAudioMode == MusicPlayer.OUTPUT_NATIVE || shownAudioMode == MusicPlayer.OUTPUT_ASIO || shownAudioMode == AudioOutputDevices.MODE_WASAPI ||
+                (shownAudioMode == AudioOutputDevices.MODE_DIRECTSOUND && NativeAudioDevices.available)) {
+                val snapshot = NativeAudioDevices.snapshot(shownAudioMode)
+                return buildList {
+                    add(AudioDropdownOption(I18n.text("System default"), ""))
+                    snapshot.devices.forEach { add(AudioDropdownOption(it.label, it.key)) }
+                    if (snapshot.loading) add(AudioDropdownOption(I18n.text("Finding output devices..."), "", false))
+                    else if (snapshot.error.isNotEmpty()) add(AudioDropdownOption(I18n.text(snapshot.error), "", false))
+                    else if (snapshot.devices.isEmpty()) add(AudioDropdownOption(I18n.text(
+                        if (shownAudioMode == MusicPlayer.OUTPUT_ASIO) "No ASIO drivers installed" else "No output devices found"), "", false))
+                }
+            }
+            val devices = AudioOutputDevices.forMode(shownAudioMode)
+            buildList {
+                add(AudioDropdownOption(I18n.text("System default"), ""))
+                devices.forEach { add(AudioDropdownOption(it.label, it.key)) }
+                if (devices.isEmpty() && shownAudioMode == AudioOutputDevices.MODE_DIRECTSOUND) {
+                    add(AudioDropdownOption(I18n.text("No DirectSound devices found"), "", false))
+                } else if (devices.isEmpty() && shownAudioMode == AudioOutputDevices.MODE_WASAPI) {
+                    add(AudioDropdownOption(I18n.text("No WASAPI devices found"), "", false))
+                } else if (devices.isEmpty()) {
+                    add(AudioDropdownOption(I18n.text("No output devices found"), "", false))
+                }
+            }
+        }
+        else -> emptyList()
+        }
+    }
+
+    private fun audioSelectorValue(r: Row): String = when (r.ctl) {
+        Ctl.AUDIO_MODE -> shownAudioMode.toString()
+        Ctl.AUDIO_DEVICE -> (r.value as TextValue).value
+        else -> ""
+    }
+
+    private fun drawAudioSelector(b: LayoutBounds, r: Row, clip: LayoutBounds) {
+        val label = I18n.text(r.label)
+        ui.text(ui.trim(label, b.width, 12f, Theme.FONT_MEDIUM), b.x, b.y + 6f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+        val box = LayoutBounds(b.x, b.y + 24f, b.width, 27f)
+        if (r.ctl == Ctl.AUDIO_DEVICE && shownAudioMode == 2 && DangoMusic.instance.platform.hasGameAudio) {
+            ui.card(box, Theme.CARD, 8f)
+            val message = I18n.text("Uses Minecraft's selected sound device")
+            ui.text(ui.trim(message, box.width - 18f, 10.5f), box.x + 9f, box.y + 8f, 10.5f, Theme.TEXT_SECONDARY)
+            ui.tip(box, I18n.text(r.desc))
+            return
+        }
+        val isOpen = openAudioDropdown == r.key
+        ui.card(box, if (isOpen || ui.hover(box)) Theme.CARD_HOVER else Theme.CARD, 8f)
+        val options = audioSelectorOptions(r)
+        val selectedValue = audioSelectorValue(r)
+        val selectedLabel = options.firstOrNull { it.value == selectedValue }?.label
+            ?: if (r.ctl == Ctl.AUDIO_DEVICE && selectedValue.isNotEmpty()) I18n.text("Saved device unavailable")
+            else I18n.text("Unavailable")
+        ui.text(ui.trim(selectedLabel, box.width - 38f, 11f, Theme.FONT_MEDIUM), box.x + 10f, box.y + 8f,
+            11f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+        ui.text(if (isOpen) "⌃" else "⌄", box.right - 15f, box.y + 7f, 13f, Theme.TEXT_SECONDARY)
+        ui.tip(box, I18n.text(r.desc))
+        val hit = box.intersect(clip)
+        ui.hits += hit to {
+            if (openAudioDropdown == r.key) closeAudioDropdown() else {
+                closePicker()
+                openAudioDropdown = r.key
+                audioDropdownScroll = 0f
+                audioDropdownAnchor = box
+                audioDropdownOptions = options
+                audioDropdownValue = selectedValue
+            }
+        }
+        if (isOpen) {
+            audioDropdownHits += box
+            audioDropdownAnchor = box
+            audioDropdownOptions = options
+            audioDropdownValue = selectedValue
+        }
+    }
+
+    /** The popup is drawn after the settings list clip so its options can extend beyond the row. */
+    private fun drawAudioDropdown(view: LayoutBounds) {
+        if (openAudioDropdown == null) return
+        val anchor = audioDropdownAnchor
+        if (anchor.height <= 0f || anchor.bottom < view.y || anchor.y > view.bottom) {
+            closeAudioDropdown()
+            return
+        }
+        val options = audioDropdownOptions
+        val itemHeight = 26f
+        val listHeight = minOf(156f, max(26f, view.height - 16f), max(26f, options.size * itemHeight))
+        val panelHeight = listHeight + 8f
+        var py = anchor.bottom + 3f
+        if (py + panelHeight > view.bottom) py = anchor.y - panelHeight - 3f
+        py = py.coerceIn(view.y, max(view.y, view.bottom - panelHeight))
+        val panel = LayoutBounds(anchor.x, py, anchor.width, panelHeight)
+        val list = LayoutBounds(panel.x + 4f, panel.y + 4f, panel.width - 8f, listHeight)
+        audioDropdownViewport = list
+        val totalHeight = options.size * itemHeight
+        val maxDropdownScroll = max(0f, totalHeight - list.height)
+        audioDropdownScroll = audioDropdownScroll.coerceIn(0f, maxDropdownScroll)
+
+        ui.ctx.drawShape(panel, ShapeStyle(Color(0.11f, 0.12f, 0.14f, 1f), 10f, 1f, Color(1f, 1f, 1f, 0.12f)))
+        val hits = ArrayList<Hit>()
+        ui.beginClip(list)
+        options.forEachIndexed { index, option ->
+            val item = LayoutBounds(list.x, list.y + index * itemHeight - audioDropdownScroll, list.width, itemHeight)
+            if (item.bottom < list.y || item.y > list.bottom) return@forEachIndexed
+            val selected = option.value == audioDropdownValue && option.enabled
+            if (selected || ui.hover(item)) {
+                ui.card(item, if (selected) Color(1f, 1f, 1f, 0.10f) else Theme.CARD_HOVER, 6f)
+            }
+            val textColor = if (option.enabled) Theme.TEXT_PRIMARY else Theme.TEXT_TERTIARY
+            val shown = ui.trim(option.label, item.width - 26f, 10.5f, Theme.FONT_MEDIUM)
+            ui.text(shown, item.x + 9f, item.y + 8f, 10.5f, textColor, Theme.FONT_MEDIUM)
+            hits += item.intersect(list) to {
+                if (option.enabled) {
+                    val key = openAudioDropdown
+                    when (key) {
+                        "audioOutput" -> (audioDropdownValueTarget() as? IntValue)?.setValue(option.value.toIntOrNull() ?: 0)
+                        "audioDevice" -> (audioDropdownValueTarget() as? TextValue)?.value = option.value
+                    }
+                    closeAudioDropdown()
+                }
+            }
+        }
+        ui.endClip()
+        if (maxDropdownScroll > 0f) {
+            val thumbHeight = max(18f, list.height * list.height / totalHeight)
+            val thumbY = list.y + (list.height - thumbHeight) * (audioDropdownScroll / maxDropdownScroll)
+            ui.ctx.drawShape(LayoutBounds(list.right - 3f, thumbY, 2f, thumbHeight), ShapeStyle(Color(1f, 1f, 1f, 0.3f), 1f))
+        }
+        // Row hits come before the panel hit so the background only absorbs clicks on empty space.
+        hits += panel to {}
+        audioDropdownHits += panel
+        audioDropdownHits += hits.map { it.first }
+        ui.hits.addAll(0, hits)
+    }
+
+    private fun audioDropdownValueTarget(): Any? = when (openAudioDropdown) {
+        "audioOutput" -> audioModeSetting
+        "audioDevice" -> audioDeviceSetting
+        else -> null
+    }
+
+    private fun closeAudioDropdown() {
+        openAudioDropdown = null
+        audioDropdownViewport = LayoutBounds()
+        audioDropdownScroll = 0f
     }
 
     /** 选项按钮：◀ 当前选项 ▶，点箭头往前 / 往后切 */

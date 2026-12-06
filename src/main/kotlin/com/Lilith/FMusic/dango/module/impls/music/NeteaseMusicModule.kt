@@ -72,9 +72,12 @@ class NeteaseMusicModule : Module() {
     @ModuleValue("Cache directory", "Leave empty to use the default directory")
     private val cacheDirectory = com.Lilith.FMusic.dango.module.values.TextValue()
 
-    @ModuleValue("Audio output", "Where the music plays through")
-    // 0 自动（安卓用游戏的 OpenAL，电脑用 Java Sound），1 Java Sound，2 游戏的 OpenAL
-    private val audioOutput = IntValue(0, 2, 0)
+    @ModuleValue("Audio output", "Choose the output mode")
+    // 0 自动，1 Java Sound，2 游戏 OpenAL，3 DirectSound，4 WASAPI，5 ASIO，6 ALSA/CoreAudio
+    private val audioOutput = IntValue(0, 6, 0)
+
+    @ModuleValue("Output device", "Choose a system audio device")
+    private val audioDevice = com.Lilith.FMusic.dango.module.values.TextValue()
 
     // 播放器窗口的位置和大小：占屏幕的比例（换分辨率 / GUI 缩放也不会跑到屏幕外）；宽为 0 = 默认大小。
     // 拖窗口边缘时改，设置页里不显示
@@ -472,7 +475,7 @@ class NeteaseMusicModule : Module() {
         // 歌词模块一直开着（显示与否由 3D lyrics 控制）；等配置读回之后再检查
         if (++tickCount > 5) lyrics()?.let { if (!it.enabled) it.enabled = true }
         MusicPlayer.volume = volume.value
-        MusicPlayer.outputMode = audioOutput.value
+        MusicPlayer.configureOutput(audioOutput.value, audioDevice.value)
         // 设置页改了音质也要立即生效（和播放栏的音质徽章走同一条路：按新档位重载当前歌曲）
         val selectedQuality = AudioQuality.fromSetting(audioQuality.value)
         if (MusicPlayer.quality != selectedQuality) MusicPlayer.switchQuality(selectedQuality)

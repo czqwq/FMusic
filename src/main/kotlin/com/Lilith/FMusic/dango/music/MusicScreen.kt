@@ -54,6 +54,8 @@ class MusicScreen(
     internal val ui = Ui()
     internal var captureSample: com.Lilith.FMusic.dango.debug.DangoCaptureSample? = null
     internal fun captureCredentialStorage() = settings.captureCredentialStorage()
+    internal fun captureAudioDropdown(mode: Int, english: Boolean, device: Boolean) = settings.captureAudioDropdown(mode, english, device)
+    internal fun restoreAudioCapture() = settings.restoreAudioCapture()
     internal var openDebug: (() -> Unit)? = null
     private var debugKeyProgress = 0
     internal val settingsDebugAction: (() -> Unit)?
@@ -361,6 +363,15 @@ class MusicScreen(
             drawWindow(alpha)
             // 播放栏浮在内容上面：先把内容的文字画出来，再把画好的内容截成玻璃背景，
             // 这样列表滚到播放栏下面时会模糊地透出来，而不是被整个盖住
+            ctx.popOpacity()
+            ctx.popTransform()
+            ctx.noScissor()
+            ui.mt.flush(scale)
+
+            // Menus must cover both immediate Latin text and the page's deferred CJK text.
+            ctx.pushScale(scale, scale, 1f)
+            ctx.pushOpacity(alpha)
+            settings.drawOverlay()
             ctx.popOpacity()
             ctx.popTransform()
             ctx.noScissor()

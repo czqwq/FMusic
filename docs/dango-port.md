@@ -27,7 +27,7 @@
 | 歌手名可点 + 多层返回 | `ArtistPage.drawArtistLinks()`、`Library.PageSnapshot` + `ScreenState.trail` | 歌曲行/播放栏/专辑里的歌手名可点进歌手页；进歌手页、从歌手页进专辑可逐层返回（最多 20 层） |
 | 播放器窗口拖动 / 缩放 | `MusicScreen.kt` 的 `Grab` / `winRect` / `grabAt` / `dragWindow` / `fitWin` 等 | 拖边拖角改大小（最小 880×480，不出屏）、拖顶部空白移动、双击顶部空白还原；位置大小按屏幕比例存进 `Window X/Y/width/height`，换分辨率自动换算 |
 | 进度条拖动 seek | `PlayerBar.kt` 的 `seeking` / `seekFraction` / `fractionAt` / `mouseUp` | 拖动中只移动显示与时间标签，**松手才真正 seek**，避免反复重解码 |
-| 音频输出选择 | `AudioOutput.kt`、`MusicPlayer.outputMode`、`platform.openAudioOutput` | 自动 / Java Sound / 游戏声音（OpenAL）三档；运行中切换会从当前位置在新输出上重开 |
+| 音频输出选择 | `AudioOutput.kt`、`JniCallbackOutput.kt`、`tools/native-audio`、`NativeAudioOutput.kt`、`MusicPlayer.outputMode` | 自动 / Java Sound / 游戏声音（OpenAL）/ DirectSound / WASAPI / ASIO 模式，另可在下拉框选系统设备；Windows x64 优先使用随 JAR 分发的 JNI DLL，原生回调读取固定环形缓冲，不进入 JVM；WASAPI 直接使用 Windows 事件驱动共享输出，DirectSound/ASIO 使用 RtAudio；DLL 不可用时保留旧 DirectSound/WASAPI 回退；运行中切换会从当前位置在新输出上重开 |
 | 音频输出掉线自愈 | `AudioOutput.lost`、`JavaSoundOutput.writeAll/checkStall/drain`、`MusicPlayer.reopenOutput` | 换默认设备（插蓝牙耳机）、设备被独占、`F3+T` 重载声音资源后自动在新设备上续播，不再永久卡死解码线程 |
 | 原版 BGM 让路 | `Platform.holdVanillaMusic` + `VanillaMusicHold` + `ForgeBridge.onPlaySound` | 放歌时压制原版背景音乐，只拦 `SoundCategory.MUSIC`（不误杀唱片机/音乐盒） |
 | 分层玻璃播放栏 | `Gfx.recaptureBackdrop` + `Ui.occluder` / `Ui.bottomInset` + `MusicScreen.drawBar` | 播放栏浮在内容之上、玻璃实时采到栏后内容；列表/封面墙可滚到栏后，悬停不再穿透 |
@@ -170,9 +170,17 @@ FMusic 原有 HUD（歌词 / KTV / 封面 / 进度条）与新移植的 Song car
   （游戏 OpenAL）在 1.7.10 平台层**已实现**：`LegacyPlatform.LegacyOpenAlOutput` 用 LWJGL2 的
   `AL10/AL11/ALC10/AL` 做 50ms/块、最多 5 块的流式输出（对齐上游 modern 的 `GameAudioOutput`），
   每个线程首次调 AL 前 `alcMakeContextCurrent(gameContext)`，绑的是游戏自己的同一个环境。
-  设置里的「音频输出」三档（自动 / Java Sound / 游戏声音 OpenAL）因此可用（`hasGameAudio = true`）。
+  设置里的「音频输出」可选自动 / Java Sound / 游戏声音 OpenAL / DirectSound / WASAPI / ASIO。Windows x64 下，后三者优先使用 JNI 原生输出；Java 解码线程将 PCM 提交到固定原生环形缓冲，设备线程不调用 JVM、不等待 Java、不分配或加锁。WASAPI 使用 Windows 事件驱动共享输出，由系统转换到设备混音格式；DirectSound/ASIO 使用 RtAudio。ASIO 需要已安装驱动，使用该驱动前两个输出通道（单声道使用第一个），驱动须支持歌曲采样率。音频缓冲仍为 200–2000 ms，起播/欠载恢复预存最多 100 ms；短于已缓存音频的 Java 停顿可被吸收，不能保证无限暂停时不欠载。DLL 不可用时，Windows + lwjgl3ify 的 DirectSound/WASAPI 保留独立 OpenAL 进程回退，旧 LWJGL2 的 DirectSound 保留 Java Sound 回退。下拉菜单在页面的延迟中文绘制结束后独立绘制，避免底层文字盖住菜单。原生源码、依赖许可和复现构建说明见 `tools/native-audio/README.md`，运行 JAR 只包含预分发的原生库。
+  手动工作流 `.github/workflows/native-build.yml` 覆盖 Windows/Linux/macOS 的 x64 和 ARM64；Windows 使用 DirectSound/WASAPI/ASIO，Linux 使用 ALSA，macOS 使用 CoreAudio。加载器按 JVM 的系统和架构选择预分发文件，Linux/macOS 设置页增加对应原生模式（值 6），禁用 Windows 专用模式。普通 mod 构建不编译原生层；Actions 产物需下载并按 README 改名放入资源目录，目前本地仅有 Windows x64 预分发 DLL，其余平台等待远端构建和实机播放验证。
+  DirectSound 子进程单独使用 1024 帧 × 8 周期的混音缓冲（48 kHz 下约 171 ms），防止默认 512 × 3 周期在调度延迟时出现断续；不改写系统 OpenAL 配置。两个原生后端均将解码小块合并为完整的 20 ms 块，按设定时长保留队列，起播/耗尽恢复前预存最多 200 ms；`drain` 单独提交不足一块的尾音。状态回复包含起播次数与源队列耗尽次数，耗尽时输出明确日志。
   任一步失败（`alGetError()` 非 0、建不出源、`!AL.isCreated()`、精简 LWJGL 无 `isCreated/getContext`）
   都返回 null，`openOutput` 必定回落 Java Sound，选错也不会静音。
+
+  音频下拉框的客户端验证可设置 `FMUSIC_DEBUG_SCENARIO=audio-output` 和
+  `FMUSIC_DEBUG_CAPTURE=<输出目录>`，再经本地 `gradlew runClient25` 启动。该场景检查中英文模式菜单、
+  WASAPI/DirectSound 真实设备列表，以及指定设备的静音 PCM 写入、暂停/继续、位置统计、清空和关闭；另验证 1 ms 小块累计、每半秒人为停写 120 ms 的四秒连续播放、默认物理输出的实时时长/源队列耗尽次数，以及 1 ms 尾音完整播放，
+  写出四张截图与 `capture.tsv`，完成后自动退出。模式/设备使用界面测试值，结束时还原界面语言。
+  2026-12-06 客户端回归：`tmp/fmusic-captures/directsound-continuity-r2/fmusic-17177643062306629411/capture.tsv` 六项通过；四秒 PCM 的 DirectSound 默认设备耗时 4023 ms、指定设备 4057 ms，WASAPI 分别 4042/4068 ms，源队列耗尽均为 0。该检查为静音输出与时间/状态验证，不代表音乐主观听感验收。
 
 ### 3.8 聊天「点击复制」：用 mixin 做到了和上游一致
 
@@ -620,7 +628,7 @@ DangoMusic 以 **GPL-3.0** 发布，本项目以 **AGPL-3.0** 发布，两者兼
 
 - [ResumeStore.kt](../src/main/kotlin/com/Lilith/FMusic/dango/music/ResumeStore.kt)：`resume-queue.json`（队列；超长歌单只存当前曲目前后 5000 首）+ `resume-state.json`（下标 / 曲目 key / 进度 / 时间）。换歌、暂停、拖动、播放中每 10 秒、退出游戏（同步写）各写一次；**主动停止会清掉**，超过 30 天不恢复。
 - `MusicPlayer.restoreSession()`：启动后恢复为**暂停在原处**（队列、当前曲目、进度都对），按播放才真正下载解码；设置项「记住上次播放」默认开，侧栏/歌单也会跟着切到恢复出来的音源。
-- 音频缓冲：`MusicPlayer.audioBufferMs`（设置项 200–2000 ms，默认 1000），打开 / 重开 Java Sound 输出时生效；游戏 OpenAL 输出保持自己的流式缓冲。
+- 音频缓冲：`MusicPlayer.audioBufferMs`（设置项 200–2000 ms，默认 1000），打开 / 重开 Java Sound 或 JNI 原生输出时生效；游戏 OpenAL 输出保持自己的流式缓冲。JNI 回调独立于 JVM，具体设备支持与验证结果见 `tools/native-audio/README.md`。
 - 下一首预取：开始播放 5 秒后在低优先级线程预取**下一首**（下载 + 缓存写入 + 响度分析），只在内存里留一份；切歌命中即用。电台 / 随机 / 单曲循环不预取；设置项「下一首预取」默认开。
 - 播放链路做了重构：`MusicPlayer.fetch()` 统一「解析播放地址 → 读缓存 / 下载 → 判定实际音质 → 写缓存 → 量时长和响度」，正常播放和预取共用，所以预取好的音频和现下的完全一致。
 

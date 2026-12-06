@@ -13,6 +13,8 @@ kotlin {
     }
 }
 
+apply(from = "gradle/native-audio.gradle")
+
 val applePublishDir = layout.buildDirectory.dir("apple-player/publish")
 val buildApplePlayer = providers.gradleProperty("bundleApplePlayer").map(String::toBoolean).orElse(true)
 val publishApplePlayer = tasks.register<Exec>("publishApplePlayer") {

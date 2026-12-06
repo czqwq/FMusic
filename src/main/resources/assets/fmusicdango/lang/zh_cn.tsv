@@ -405,7 +405,22 @@ Private Kugou cloud tracks cannot be shared in Listen Together. Leave the room t
 Switch away from the private Kugou cloud track before creating a room.	请先切换到非酷狗私人云盘歌曲，再创建房间。
 No cloud songs to display	没有可显示的云盘歌曲
 Audio output	音频输出
-Where the music plays through	音乐从哪里放出来
+Choose the output mode	选择声音输出模式
+Output device	输出设备
+Choose a system audio device	选择系统声音设备
+Uses Minecraft's selected sound device	使用 Minecraft 当前选择的声音设备
+DirectSound	DirectSound
+WASAPI	WASAPI
+System default	系统默认
+Saved device unavailable	已保存的设备不可用
+No DirectSound devices found	未发现 DirectSound 输出设备
+No WASAPI devices found	未发现 WASAPI 输出设备
+Finding output devices...	正在查找输出设备…
+Native audio output unavailable	原生音频输出不可用，请检查日志
+Native audio output unavailable (requires lwjgl3ify)	原生音频输出需要安装 lwjgl3ify
+No output devices found	未发现可用输出设备
+No ASIO drivers installed	未安装 ASIO 输出驱动
+ASIO requires the native audio library	ASIO 需要原生音频库（Windows 64 位）
 Auto	自动
 Java Sound	Java Sound
 Game audio (OpenAL)	游戏声音（OpenAL）

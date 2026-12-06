@@ -1,0 +1,87 @@
+import org.gradle.api.tasks.bundling.Jar
+import org.gradle.api.tasks.compile.JavaCompile
+
+// Normal mod builds package the checked-in native libraries in src/main/resources.
+// Native toolchains are used only when a developer explicitly calls these tasks.
+def nativeAudioBuild = layout.buildDirectory.dir('native-audio')
+def nativeOs = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+def nativeSystem = nativeOs.startsWith('windows') ? 'windows' : nativeOs.contains('mac') ? 'macos' : 'linux'
+def detectedArch = System.getProperty('os.arch').toLowerCase(Locale.ROOT)
+def nativeArchitecture = providers.gradleProperty('nativeArchitecture').orElse(
+    detectedArch in ['aarch64', 'arm64'] ? 'aarch64' : 'x86_64')
+def nativeLibrary = nativeSystem == 'windows' ? 'dango_audio.dll' :
+    nativeSystem == 'macos' ? 'libdango_audio.dylib' : 'libdango_audio.so'
+def nativeAudioOutput = nativeAudioBuild.map { it.file("Release/${nativeLibrary}") }
+def nativeAudioResource = layout.projectDirectory.dir(
+    "src/main/resources/assets/fmusicdango/native/${nativeSystem}-${nativeArchitecture.get()}")
+def nativeCmake = providers.gradleProperty('nativeCmake').orElse('cmake')
+def nativeGenerator = providers.gradleProperty('nativeGenerator')
+def nativeSources = fileTree('tools/native-audio') {
+    include '**/*.cpp', '**/*.h', 'CMakeLists.txt'
+}
+
+def configureNativeAudio = tasks.register('configureNativeAudio', Exec) {
+    group = 'native audio'
+    description = 'Configure the optional native audio source build for the current platform.'
+    inputs.file('tools/native-audio/CMakeLists.txt')
+    inputs.property('nativeCmake', nativeCmake)
+    inputs.property('javaHome', System.getProperty('java.home'))
+    inputs.property('nativeArchitecture', nativeArchitecture)
+    inputs.property('nativeGenerator', nativeGenerator.orElse('default'))
+    outputs.file(nativeAudioBuild.map { it.file('CMakeCache.txt') })
+    def args = [nativeCmake.get(), '-S', 'tools/native-audio', '-B', nativeAudioBuild.get().asFile.absolutePath,
+        '-DCMAKE_BUILD_TYPE=Release', "-DJAVA_HOME=${System.getProperty('java.home').replace('\\', '/')}"]
+    if (nativeGenerator.isPresent()) args.addAll(['-G', nativeGenerator.get()])
+    if (nativeSystem == 'windows') args.addAll(['-A', nativeArchitecture.get() == 'aarch64' ? 'ARM64' : 'x64'])
+    if (nativeSystem == 'macos') args.addAll([
+        "-DCMAKE_OSX_ARCHITECTURES=${nativeArchitecture.get() == 'aarch64' ? 'arm64' : 'x86_64'}",
+        '-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0'])
+    commandLine args
+}
+
+def buildNativeAudio = tasks.register('buildNativeAudio', Exec) {
+    group = 'native audio'
+    description = 'Compile native audio explicitly; not part of the normal mod build.'
+    dependsOn configureNativeAudio
+    inputs.files(nativeSources)
+    outputs.file(nativeAudioOutput)
+    commandLine nativeCmake.get(), '--build', nativeAudioBuild.get().asFile.absolutePath,
+        '--config', 'Release', '--parallel', '2'
+}
+
+def nativeProbeClasses = layout.buildDirectory.dir('native-audio-probe')
+def compileNativeAudioProbe = tasks.register('compileNativeAudioProbe', JavaCompile) {
+    source 'src/main/java/com/Lilith/FMusic/dango/audio/JniAudio.java', 'tools/native-audio/NativeAudioProbe.java'
+    classpath = files()
+    destinationDirectory = nativeProbeClasses
+    javaCompiler = javaToolchains.compilerFor {
+        languageVersion = JavaLanguageVersion.of(JavaVersion.current().majorVersion)
+    }
+    options.release = 8
+}
+
+tasks.register('verifyNativeAudio', JavaExec) {
+    group = 'native audio'
+    description = 'Load the newly built JNI library and verify its ABI without opening an audio stream.'
+    dependsOn buildNativeAudio, compileNativeAudioProbe
+    classpath = files(nativeProbeClasses)
+    // Use the matching runner JVM, rather than the mod's Java 8 runtime convention.
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(JavaVersion.current().majorVersion)
+    }
+    mainClass = 'NativeAudioProbe'
+    args nativeAudioOutput.get().asFile.absolutePath, nativeSystem == 'windows' ? '4' : '6'
+}
+
+tasks.register('updateNativeAudio', Copy) {
+    group = 'native audio'
+    description = 'Explicitly rebuild and replace the current platform native audio library in resources.'
+    dependsOn buildNativeAudio
+    from nativeAudioOutput
+    into nativeAudioResource
+}
+
+tasks.named('sourcesJar', Jar) {
+    from('tools/native-audio') { into 'tools/native-audio' }
+    from('gradle/native-audio.gradle') { into 'gradle' }
+}

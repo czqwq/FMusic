@@ -1,6 +1,8 @@
 package com.Lilith.FMusic.dango.music
 
 import java.io.File
+import javax.sound.sampled.AudioSystem
+import javax.sound.sampled.Mixer
 import javax.sound.sampled.FloatControl
 import javax.sound.sampled.SourceDataLine
 import kotlin.math.log10
@@ -45,6 +47,83 @@ interface AudioOutput {
                 .any { File(home, it).isFile }
         }
     }
+}
+
+/** A system Java Sound mixer that can provide an audio output line. */
+internal data class AudioOutputDevice(
+    val key: String,
+    val label: String,
+    val backend: AudioBackend,
+    val info: Mixer.Info,
+)
+
+internal enum class AudioBackend { DIRECTSOUND, WASAPI, OTHER }
+
+/**
+ * Java Sound mixers are used for Java Sound and the legacy DirectSound fallback. WASAPI uses
+ * NativeAudioDevices instead: a normal JRE does not expose OpenAL's WASAPI devices as Java mixers.
+ * Keep enumeration cached because it can cross into native audio code.
+ */
+internal object AudioOutputDevices {
+    private const val CACHE_MS = 5000L
+    @Volatile private var cachedAt = 0L
+    @Volatile private var cached: List<AudioOutputDevice>? = null
+
+    fun all(): List<AudioOutputDevice> {
+        val now = System.currentTimeMillis()
+        cached?.let { if (now - cachedAt < CACHE_MS) return it }
+        synchronized(this) {
+            val refreshedAt = System.currentTimeMillis()
+            cached?.let { if (refreshedAt - cachedAt < CACHE_MS) return it }
+            val found = runCatching {
+                AudioSystem.getMixerInfo().mapNotNull { info ->
+                    val mixer = runCatching { AudioSystem.getMixer(info) }.getOrNull() ?: return@mapNotNull null
+                    val outputLines = runCatching { mixer.sourceLineInfo.toList() }.getOrDefault(emptyList())
+                    if (outputLines.none {
+                            SourceDataLine::class.java.isAssignableFrom(it.lineClass) ||
+                                it.lineClass.isAssignableFrom(SourceDataLine::class.java)
+                        }) return@mapNotNull null
+                    val name = info.name ?: return@mapNotNull null
+                    val signature = "${info.name} ${info.vendor} ${info.description}"
+                    val backend = when {
+                        signature.contains("wasapi", ignoreCase = true) -> AudioBackend.WASAPI
+                        signature.contains("directsound", ignoreCase = true) -> AudioBackend.DIRECTSOUND
+                        else -> AudioBackend.OTHER
+                    }
+                    val label = when (backend) {
+                        AudioBackend.DIRECTSOUND -> if (name.contains("directsound", true)) name else "DirectSound:$name"
+                        AudioBackend.WASAPI -> if (name.contains("wasapi", true)) name else "WASAPI:$name"
+                        AudioBackend.OTHER -> name
+                    }
+                    AudioOutputDevice(key(info), label, backend, info)
+                }.distinctBy { it.key }
+            }.getOrDefault(emptyList())
+            cachedAt = refreshedAt
+            cached = found
+            return found
+        }
+    }
+
+    fun forMode(mode: Int): List<AudioOutputDevice> = when (mode) {
+        MODE_DIRECTSOUND -> all().filter { it.backend == AudioBackend.DIRECTSOUND }
+        MODE_WASAPI -> all().filter { it.backend == AudioBackend.WASAPI }
+        else -> all()
+    }
+
+    fun selected(key: String): AudioOutputDevice? = if (key.isEmpty()) null else all().firstOrNull { it.key == key }
+
+    fun supportsMode(device: AudioOutputDevice, mode: Int): Boolean = when (mode) {
+        MODE_DIRECTSOUND -> device.backend == AudioBackend.DIRECTSOUND
+        MODE_WASAPI -> device.backend == AudioBackend.WASAPI
+        else -> true
+    }
+
+    private fun key(info: Mixer.Info): String {
+        return listOf(info.name, info.vendor, info.description, info.version).joinToString("") { "${it.length}:$it" }
+    }
+
+    const val MODE_DIRECTSOUND = 3
+    const val MODE_WASAPI = 4
 }
 
 /**

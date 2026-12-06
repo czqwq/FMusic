@@ -5,6 +5,9 @@ import com.Lilith.FMusic.dango.DangoClient
 import com.Lilith.FMusic.dango.debug.DangoCaptureSample
 import com.Lilith.FMusic.dango.music.AppleLyrics
 import com.Lilith.FMusic.dango.music.BundledApplePlayer
+import com.Lilith.FMusic.dango.music.MusicPlayer
+import com.Lilith.FMusic.dango.music.NativeAudioDevices
+import com.Lilith.FMusic.dango.music.JniCallbackOutput
 import com.Lilith.FMusic.dango.lyrics.GlassText
 import com.Lilith.FMusic.dango.module.impls.music.COCKPIT_AURORA
 import com.Lilith.FMusic.dango.module.impls.music.COCKPIT_GRADIENT
@@ -27,6 +30,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import kotlin.math.floor
 
@@ -36,6 +42,8 @@ internal class DangoDebugCapture private constructor(private val destination: Pa
         LISTENING(Page.LISTENING), LYRICS(Page.LYRICS), REQUESTS(Page.REQUESTS), SETTINGS(Page.SETTINGS),
         APPLE_MUSIC(Page.HOME), APPLE_LYRICS(Page.LYRICS),
         CREDENTIAL_STORAGE(Page.SETTINGS),
+        AUDIO_MODE_ZH(Page.SETTINGS), AUDIO_MODE_EN(Page.SETTINGS),
+        AUDIO_WASAPI_DEVICES(Page.SETTINGS), AUDIO_DIRECTSOUND_DEVICES(Page.SETTINGS), AUDIO_ASIO_DEVICES(Page.SETTINGS),
         DEBUG_UNLOCKED, DEBUG_MODE, WALL_CONCAVE, WALL_CONVEX, FREECAM_RETURN, COCKPIT_SOLID, COCKPIT_GLASS,
     }
 
@@ -46,7 +54,9 @@ internal class DangoDebugCapture private constructor(private val destination: Pa
     private val cockpitScreen = object : GuiScreen() {
         override fun doesGuiPauseGame() = false
     }
-    private val shots = Shot.values()
+    private val audioShots = setOf(Shot.AUDIO_MODE_ZH, Shot.AUDIO_MODE_EN, Shot.AUDIO_WASAPI_DEVICES, Shot.AUDIO_DIRECTSOUND_DEVICES, Shot.AUDIO_ASIO_DEVICES)
+    private val audioOnly = (System.getProperty("fmusic.debugScenario") ?: System.getenv("FMUSIC_DEBUG_SCENARIO")) == "audio-output"
+    private val shots = Shot.values().filter { if (audioOnly) it in audioShots else it !in audioShots }
     private val results = mutableListOf("page\tstatus\twidth\theight\tfile")
     private var startedAt = 0L
     private var firstFrameAt = 0L
@@ -67,6 +77,9 @@ internal class DangoDebugCapture private constructor(private val destination: Pa
     private var readyAt = 0L
     private var nextShot = false
     private var finished = false
+    private var nativeCheck: CompletableFuture<String>? = null
+    private var nativeCheckMode = -1
+    private val nativeChecked = HashSet<Int>()
 
     @SubscribeEvent
     fun tick(event: TickEvent.ClientTickEvent) {
@@ -81,8 +94,9 @@ internal class DangoDebugCapture private constructor(private val destination: Pa
                 screen = LegacyMusicScreen(mc.currentScreen).also {
                     it.capture(sample)
                     mc.displayGuiScreen(it)
-                    it.capturePage(Page.LISTENING)
+                    it.capturePage(shot.page ?: Page.LISTENING)
                 }
+                prepareAudioShot()
             }
             if (nextShot) {
                 if (index == shots.lastIndex) return finish(mc)
@@ -98,6 +112,7 @@ internal class DangoDebugCapture private constructor(private val destination: Pa
                     if (shot == Shot.APPLE_MUSIC) checkAppleComponent()
                     screen?.capturePage(page)
                     if (shot == Shot.CREDENTIAL_STORAGE) screen?.captureCredentialStorage()
+                    prepareAudioShot()
                 }
             }
             when (shot) {
@@ -137,6 +152,13 @@ internal class DangoDebugCapture private constructor(private val destination: Pa
         } catch (error: Exception) {
             fail(mc, error.message ?: error.javaClass.simpleName)
         }
+    }
+
+    private fun prepareAudioShot() {
+        if (shot !in audioShots) return
+        val mode = when (shot) { Shot.AUDIO_ASIO_DEVICES -> MusicPlayer.OUTPUT_ASIO; Shot.AUDIO_DIRECTSOUND_DEVICES -> MusicPlayer.OUTPUT_DIRECTSOUND; else -> MusicPlayer.OUTPUT_WASAPI }
+        screen?.captureAudioDropdown(mode, shot == Shot.AUDIO_MODE_EN,
+            shot == Shot.AUDIO_WASAPI_DEVICES || shot == Shot.AUDIO_DIRECTSOUND_DEVICES || shot == Shot.AUDIO_ASIO_DEVICES)
     }
 
     private fun checkAppleComponent() {
@@ -246,6 +268,138 @@ internal class DangoDebugCapture private constructor(private val destination: Pa
             else -> mc.currentScreen === screen && screen?.capturedPage == shot.page
         }
         if (!visible) return
+        if (shot == Shot.AUDIO_WASAPI_DEVICES || shot == Shot.AUDIO_DIRECTSOUND_DEVICES || shot == Shot.AUDIO_ASIO_DEVICES) {
+            val mode = when (shot) { Shot.AUDIO_ASIO_DEVICES -> MusicPlayer.OUTPUT_ASIO; Shot.AUDIO_WASAPI_DEVICES -> MusicPlayer.OUTPUT_WASAPI; else -> MusicPlayer.OUTPUT_DIRECTSOUND }
+            val snapshot = NativeAudioDevices.snapshot(mode)
+            if (snapshot.loading) return
+            if (snapshot.error.isNotEmpty() || snapshot.devices.isEmpty()) {
+                fail(mc, "Native device enumeration failed: ${snapshot.error}")
+                return
+            }
+            if (mode !in nativeChecked) {
+                if (nativeCheckMode != mode) {
+                    nativeCheckMode = mode
+                    nativeCheck = CompletableFuture.supplyAsync {
+                        val output = JniCallbackOutput.open(mode, snapshot.devices.last().key, 48000, 2, 1000)
+                        try {
+                            output.setVolume(0f)
+                            // Fill while paused, then leave Java unable to produce PCM during GC.
+                            output.write(ByteArray(48000 * 4 * 3 / 4), 0, 48000 * 4 * 3 / 4)
+                            output.start()
+                            val beforeGc = output.streamStatus()
+                            System.gc()
+                            Thread.sleep(250)
+                            val afterGc = output.streamStatus()
+                            check(afterGc.callbacks > beforeGc.callbacks && afterGc.position > beforeGc.position) { "Native callback stopped with Java producer" }
+                            check(afterGc.underruns == 0L) { "Native queue exhausted during GC/stall" }
+                            output.stop()
+                            val paused = output.positionMicros
+                            Thread.sleep(80)
+                            output.setVolume(0f)
+                            check(output.positionMicros == paused) { "Paused native output position advanced" }
+                            output.start()
+                            output.drain()
+                            val played = output.positionMicros
+                            check(played == 750000L) { "Native output frame count was $played" }
+                            output.flush()
+                            check(output.positionMicros == 0L) { "Native output did not flush" }
+                            // Tiny decoder/stretcher writes must still provide the configured buffer.
+                            // Include scheduling stalls rather than validating only silence/frame totals.
+                            val startsBefore = output.streamStatus().starts
+                            var sent = 0
+                            val pcm = ByteArray(48 * 4)
+                            val started = System.nanoTime()
+                            while (sent < 48000 * 4) {
+                                for (i in 0 until 48) {
+                                    val value = (kotlin.math.sin((sent + i) * 2.0 * Math.PI * 440.0 / 48000) * 2000).toInt()
+                                    for (channel in 0..1) {
+                                        pcm[i * 4 + channel * 2] = value.toByte()
+                                        pcm[i * 4 + channel * 2 + 1] = (value shr 8).toByte()
+                                    }
+                                }
+                                output.write(pcm, 0, pcm.size)
+                                sent += 48
+                                if (sent % 24000 == 0) Thread.sleep(120)
+                            }
+                            output.drain()
+                            val elapsedMs = (System.nanoTime() - started) / 1_000_000L
+                            val status = output.streamStatus()
+                            check(output.positionMicros == 4_000_000L) { "Continuous native output lost PCM frames" }
+                            check(status.underruns == 0L && status.starts == startsBefore + 1) {
+                                "Native buffer underruns=${status.underruns}; starts=${status.starts - startsBefore}"
+                            }
+                            // A short final block must play even when below the normal prebuffer threshold.
+                            output.flush()
+                            output.write(pcm, 0, pcm.size)
+                            output.drain()
+                            check(output.positionMicros == 1000L) { "Short native output tail was lost" }
+                            // A seek while the producer is blocked by a paused full queue must cancel
+                            // that write without deadlock or refilling the flushed queue with old PCM.
+                            output.stop()
+                            output.flush()
+                            val full = ByteArray(48000 * 4)
+                            output.write(full, 0, full.size)
+                            val entered = CountDownLatch(1)
+                            val blocked = CompletableFuture.runAsync {
+                                entered.countDown()
+                                output.write(full, 0, full.size)
+                            }
+                            check(entered.await(2, TimeUnit.SECONDS)) { "Producer did not start" }
+                            Thread.sleep(50)
+                            check(!blocked.isDone) { "Paused queue did not apply backpressure" }
+                            output.flush()
+                            blocked.get(2, TimeUnit.SECONDS)
+                            check(output.streamStatus().bufferedFrames == 0L) { "Stale PCM survived concurrent flush" }
+                            // Repeat on the actual default output, which can behave differently
+                            // from a virtual device (notably DirectSound's native mixer ring).
+                            // ASIO permits one active stream; release the selected-device stream first.
+                            output.close()
+                            val defaultOutput = JniCallbackOutput.open(mode, "", 48000, 2, 1000)
+                            val defaultDetails = try {
+                                defaultOutput.setVolume(0f)
+                                defaultOutput.start()
+                                val defaultStarted = System.nanoTime()
+                                var frames = 0
+                                val block = ByteArray(1152 * 4)
+                                while (frames < 48000 * 4) {
+                                    val count = minOf(1152, 48000 * 4 - frames)
+                                    defaultOutput.write(block, 0, count * 4)
+                                    val previous = frames
+                                    frames += count
+                                    if (frames / 24000 != previous / 24000) Thread.sleep(120)
+                                }
+                                defaultOutput.drain()
+                                val defaultMs = (System.nanoTime() - defaultStarted) / 1_000_000L
+                                val defaultStatus = defaultOutput.streamStatus()
+                                check(defaultOutput.positionMicros == 4_000_000L && defaultStatus.underruns == 0L && defaultStatus.starts == 1L) {
+                                    "Default native output lost continuity: $defaultStatus"
+                                }
+                                check(defaultMs in 3800..4500) { "Default output took $defaultMs ms for 4000 ms of PCM" }
+                                "default_elapsed_ms=$defaultMs; default_underruns=${defaultStatus.underruns}; callback_frames=${defaultStatus.callbackFrames}; device_latency_frames=${defaultStatus.latencyFrames}; device_xruns=${defaultStatus.deviceXruns}"
+                            } finally { defaultOutput.close() }
+                            "played_us=$played; GC/producer_stall_callbacks=${afterGc.callbacks - beforeGc.callbacks}; pause/resume/flush/close; concurrent_flush=PASS; continuous_us=4000000; elapsed_ms=$elapsedMs; underruns=${status.underruns}; starts=${status.starts - startsBefore}; short_tail_us=1000; $defaultDetails"
+                        } finally { output.close() }
+                    }
+                }
+                val check = checkNotNull(nativeCheck)
+                if (!check.isDone) return
+                try {
+                    val details = check.get()
+                    nativeChecked += mode
+                    results += "${NativeAudioDevices.backendLabel(mode)}_PCM\tPASS\t\t\tdevices=${snapshot.devices.size}; $details"
+                } catch (failure: Exception) {
+                    val cause = failure.cause ?: failure
+                    if (mode == MusicPlayer.OUTPUT_ASIO && cause.message.orEmpty().contains("Cannot open native audio stream")) {
+                        // An installed virtual driver can enumerate while its external engine is off.
+                        nativeChecked += mode
+                        results += "ASIO_PCM\tUNAVAILABLE\t\t\t$cause"
+                    } else {
+                        fail(mc, "Native PCM check failed: $cause")
+                        return
+                    }
+                }
+            }
+        }
         if (shot == Shot.COCKPIT_SOLID || shot == Shot.COCKPIT_GLASS) {
             val glass = shot == Shot.COCKPIT_GLASS
             val lines = sample.lyrics.lines
@@ -287,6 +441,7 @@ internal class DangoDebugCapture private constructor(private val destination: Pa
 
     private fun finish(mc: Minecraft) {
         finished = true
+        if (audioOnly) screen?.restoreAudioCapture()
         try {
             Files.write(destination.resolve("capture.tsv"), results, StandardCharsets.UTF_8)
             DangoLogger.info("[FMUSIC-CAPTURE] Report: {}", destination.resolve("capture.tsv"))

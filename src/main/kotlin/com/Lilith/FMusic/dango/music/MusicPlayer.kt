@@ -40,13 +40,22 @@ object MusicPlayer {
     @Volatile internal var focusGain = 1f
     @Volatile internal var fadeMs = 0
 
-    /** 声音从哪里放：0 自动（安卓用游戏的 OpenAL，电脑用 Java Sound），1 Java Sound，2 游戏的 OpenAL。换了就从当前位置重新开始放 */
-    @Volatile var outputMode = OUTPUT_AUTO
-        set(v) {
-            if (field == v) return
-            field = v
-            if (state == State.PLAYING) seekLocal(positionMs)
-        }
+    /** 声音从哪里放：自动、Java Sound、游戏 OpenAL、DirectSound、WASAPI、ASIO 或 ALSA/CoreAudio。 */
+    @Volatile private var outputModeValue = OUTPUT_AUTO
+    @Volatile private var outputDeviceKey = ""
+    var outputMode: Int
+        get() = outputModeValue
+        set(value) = configureOutput(value, outputDeviceKey)
+
+    /** 模式和设备一并更新，只在正在播放时重开一次输出。 */
+    fun configureOutput(mode: Int, deviceKey: String) {
+        val nextMode = mode.coerceIn(OUTPUT_AUTO, OUTPUT_NATIVE)
+        val nextDevice = deviceKey
+        if (outputModeValue == nextMode && outputDeviceKey == nextDevice) return
+        outputModeValue = nextMode
+        outputDeviceKey = nextDevice
+        if (state == State.PLAYING) seekLocal(positionMs)
+    }
 
     @Volatile var quality = AudioQuality.STANDARD
     /** 网易云自己的六档音质（其它音源仍用 [quality] 三档） */
@@ -864,6 +873,7 @@ object MusicPlayer {
     private fun preferGameAudio(): Boolean = when (outputMode) {
         OUTPUT_JAVA_SOUND -> false
         OUTPUT_GAME -> true
+        OUTPUT_DIRECTSOUND, OUTPUT_WASAPI, OUTPUT_ASIO, OUTPUT_NATIVE -> false
         // 安卓上 Java Sound 是模拟出来的，放歌会掉帧；电脑上 Java Sound 不占游戏的声音通道，更稳
         else -> forceOpenAl || AndroidRuntime.detected || !AudioOutput.javaSoundNative
     }
@@ -873,6 +883,19 @@ object MusicPlayer {
      */
     private fun openOutput(format: AudioFormat, bufferBytes: Int): AudioOutput {
         if (preferGameAudio()) platformOutput(format)?.let { return it }
+        if (outputMode in OUTPUT_DIRECTSOUND..OUTPUT_NATIVE) {
+            if (JniAudioLibrary.available || outputMode == OUTPUT_ASIO || outputMode == OUTPUT_NATIVE) {
+                return JniCallbackOutput.open(outputMode, outputDeviceKey, format.sampleRate.toInt(), format.channels, audioBufferMs)
+                    .also { logOutput("Native callback / ${NativeAudioDevices.backendLabel(outputMode)}") }
+            }
+            if (NativeAudioDevices.available || outputMode == OUTPUT_WASAPI) {
+                return NativeAudioOutput.open(outputMode, outputDeviceKey, format.sampleRate.toInt(), format.channels, audioBufferMs)
+                    .also { logOutput("OpenAL Soft / ${NativeAudioDevices.backendLabel(outputMode)}") }
+            }
+            return JavaSoundOutput(openLine(format, bufferBytes)).also {
+                logOutput("Java Sound / DirectSound")
+            }
+        }
         return try {
             JavaSoundOutput(openLine(format, bufferBytes)).also { logOutput("Java Sound") }
         } catch (e: Throwable) {
@@ -886,15 +909,17 @@ object MusicPlayer {
      */
     private fun reopenOutput(gen: Int, old: AudioOutput, rate: Int, channels: Int): AudioOutput? {
         // Java Sound 线路卡住（换了默认设备，#55）：不用等游戏的声音系统，直接按平常的顺序在新的默认设备上重开
-        val javaSound = old is JavaSoundOutput
+        val javaSound = old is JavaSoundOutput || old is NativeAudioOutput || old is JniCallbackOutput
         DangoLogger.info(if (javaSound) "Dango Music: audio device changed, reopening output" else "Dango Music: game audio restarted, reopening output")
         try { old.close() } catch (_: Exception) {}
         val format = AudioFormat(rate.toFloat(), 16, channels, true, false)
         var out: AudioOutput? = null
-        val deadline = System.currentTimeMillis() + if (javaSound) 0L else 5000L
-        while (out == null && gen == generation && System.currentTimeMillis() < deadline) {
-            out = platformOutput(format)
-            if (out == null) Thread.sleep(100)
+        if (!javaSound) {
+            val deadline = System.currentTimeMillis() + 5000L
+            while (out == null && gen == generation && System.currentTimeMillis() < deadline) {
+                out = platformOutput(format)
+                if (out == null) Thread.sleep(100)
+            }
         }
         if (gen != generation) {
             try { out?.close() } catch (_: Exception) {}
@@ -926,32 +951,58 @@ object MusicPlayer {
 
     private fun openLine(format: AudioFormat, bufferBytes: Int): SourceDataLine {
         var last: Throwable? = null
-        try {
-            val l = AudioSystem.getSourceDataLine(format)
-            try {
-                l.open(format, bufferBytes)
-            } catch (e: Exception) {
-                l.open(format)
-            }
-            return l
-        } catch (e: Throwable) {
-            last = e
-            DangoLogger.warn("Default audio line failed: {}", e.toString())
+        val requestedMode = outputMode
+        val requiredBackend = when (requestedMode) {
+            OUTPUT_DIRECTSOUND -> AudioBackend.DIRECTSOUND
+            OUTPUT_WASAPI -> AudioBackend.WASAPI
+            else -> null
         }
         val info = DataLine.Info(SourceDataLine::class.java, format)
-        for (mi in AudioSystem.getMixerInfo()) {
+        val devices = AudioOutputDevices.all()
+        val selected = AudioOutputDevices.selected(outputDeviceKey)
+            ?.takeIf { AudioOutputDevices.supportsMode(it, requestedMode) }
+        val candidates = ArrayList<AudioOutputDevice>()
+        selected?.let { candidates += it }
+        if (requiredBackend != null) {
+            candidates += devices.filter { it.backend == requiredBackend && it.key != selected?.key }
+            if (candidates.isEmpty()) {
+                val name = if (requiredBackend == AudioBackend.DIRECTSOUND) "DirectSound" else "WASAPI"
+                throw IllegalStateException("No $name output device is available")
+            }
+        } else {
+            if (selected == null) {
+                try {
+                    val line = AudioSystem.getSourceDataLine(format)
+                    openLine(line, format, bufferBytes)
+                    return line
+                } catch (e: Throwable) {
+                    last = e
+                    DangoLogger.warn("Default audio line failed: {}", e.toString())
+                }
+            }
+            candidates += devices.filter { it.key != selected?.key }
+        }
+        for (device in candidates) {
             try {
-                val mixer = AudioSystem.getMixer(mi)
+                val mixer = AudioSystem.getMixer(device.info)
                 if (!mixer.isLineSupported(info)) continue
-                val l = mixer.getLine(info) as SourceDataLine
-                l.open(format)
-                DangoLogger.info("Using audio device: {}", mi.name)
-                return l
+                val line = mixer.getLine(info) as SourceDataLine
+                openLine(line, format, bufferBytes)
+                DangoLogger.info("Using audio device: {}", device.label)
+                return line
             } catch (e: Throwable) {
                 last = e
             }
         }
         throw last ?: IllegalStateException("没有可用的声音输出设备")
+    }
+
+    private fun openLine(line: SourceDataLine, format: AudioFormat, bufferBytes: Int) {
+        try {
+            line.open(format, bufferBytes)
+        } catch (_: Exception) {
+            line.open(format)
+        }
     }
 
     /** 音量均衡（设置里开关）：按音源给的响度把每首歌调到差不多响 */
@@ -1289,6 +1340,10 @@ object MusicPlayer {
     const val OUTPUT_AUTO = 0
     const val OUTPUT_JAVA_SOUND = 1
     const val OUTPUT_GAME = 2
+    const val OUTPUT_DIRECTSOUND = AudioOutputDevices.MODE_DIRECTSOUND
+    const val OUTPUT_WASAPI = AudioOutputDevices.MODE_WASAPI
+    const val OUTPUT_ASIO = 5
+    const val OUTPUT_NATIVE = 6
 
     /** 预取结果最多留多久（毫秒）：放太久就丢掉，切歌时重新下载 */
     private const val PREPARED_MAX_AGE_MS = 30L * 60 * 1000

@@ -32,6 +32,8 @@ class LegacyMusicScreen(
     }
 
     internal fun captureCredentialStorage() = screen.captureCredentialStorage()
+    internal fun captureAudioDropdown(mode: Int, english: Boolean, device: Boolean) = screen.captureAudioDropdown(mode, english, device)
+    internal fun restoreAudioCapture() = screen.restoreAudioCapture()
     internal val debugAvailable: Boolean get() = screen.settingsDebugAction != null
     internal fun captureDebugKey(key: Int, repeat: Boolean = false) = screen.keyTyped('\u0000', key, repeat)
     internal fun captureOpenDebug() = checkNotNull(screen.settingsDebugAction).invoke()

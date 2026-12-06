@@ -1,0 +1,51 @@
+cmake_minimum_required(VERSION 3.20)
+project(dango_audio LANGUAGES CXX)
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+  message(FATAL_ERROR "Native audio requires a 64-bit target")
+endif()
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+if(NOT EXISTS "${JAVA_HOME}/include/jni.h")
+  message(FATAL_ERROR "JAVA_HOME must point to an installed JDK with JNI headers")
+endif()
+add_library(dango_audio SHARED dango_audio.cpp vendor/rtaudio/RtAudio.cpp)
+set_target_properties(dango_audio PROPERTIES
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Release"
+  LIBRARY_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release"
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Release"
+  RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}/Release")
+target_include_directories(dango_audio PRIVATE "${JAVA_HOME}/include" vendor/rtaudio)
+find_package(Threads REQUIRED)
+target_link_libraries(dango_audio PRIVATE Threads::Threads)
+
+if(WIN32)
+  if(NOT MSVC)
+    message(FATAL_ERROR "Windows native audio requires MSVC (x64 or ARM64)")
+  endif()
+  target_sources(dango_audio PRIVATE vendor/asio/common/asio.cpp
+    vendor/asio/host/asiodrivers.cpp vendor/asio/host/pc/asiolist.cpp)
+  target_include_directories(dango_audio PRIVATE "${JAVA_HOME}/include/win32"
+    vendor/asio/common vendor/asio/host vendor/asio/host/pc)
+  target_compile_definitions(dango_audio PRIVATE __WINDOWS_DS__ __WINDOWS_ASIO__
+    NOMINMAX _CRT_SECURE_NO_WARNINGS)
+  # ASIO SDK helpers use narrow Win32 strings; DirectSound needs Unicode enumeration.
+  set_source_files_properties(vendor/rtaudio/RtAudio.cpp PROPERTIES COMPILE_DEFINITIONS "UNICODE;_UNICODE")
+  target_compile_options(dango_audio PRIVATE /O2 /EHsc /W3)
+  target_link_libraries(dango_audio PRIVATE dsound winmm ole32 ksuser avrt)
+elseif(APPLE)
+  target_include_directories(dango_audio PRIVATE "${JAVA_HOME}/include/darwin")
+  target_compile_definitions(dango_audio PRIVATE __MACOSX_CORE__)
+  target_link_libraries(dango_audio PRIVATE "-framework CoreAudio" "-framework CoreFoundation")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  find_package(ALSA REQUIRED)
+  target_include_directories(dango_audio PRIVATE "${JAVA_HOME}/include/linux")
+  target_compile_definitions(dango_audio PRIVATE __LINUX_ALSA__)
+  target_link_libraries(dango_audio PRIVATE ALSA::ALSA)
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_link_options(dango_audio PRIVATE -static-libgcc -static-libstdc++)
+  endif()
+else()
+  message(FATAL_ERROR "Supported systems: Windows, Linux, macOS")
+endif()
