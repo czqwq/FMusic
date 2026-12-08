@@ -177,6 +177,7 @@ public class ConfigObj {
         economy = EconomyObj.make();
         funConfig = FunConfigObj.make();
         cost = CostObj.make();
+        vote = VoteObj.make();
         ktvMode = true;
         ktvLyricDelay = 0;
         lyricDelay = 0;

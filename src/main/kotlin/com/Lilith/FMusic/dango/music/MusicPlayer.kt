@@ -221,14 +221,18 @@ object MusicPlayer {
 
     @Synchronized internal fun pauseForListening(): Int? {
         if (state != State.PLAYING) return null
-        togglePause()
+        togglePersonalPause()
         return generation
     }
 
     internal fun isPausedForListening(token: Int?): Boolean = token != null && generation == token && state == State.PAUSED
 
     @Synchronized internal fun resumeAfterListening(token: Int?) {
-        if (isPausedForListening(token)) togglePause()
+        if (isPausedForListening(token)) togglePersonalPause()
+    }
+
+    @Synchronized internal fun resumePersonalPlayback() {
+        if (state == State.PAUSED) togglePersonalPause()
     }
 
     internal fun fetchListeningAudio(track: NeteaseTrack, active: () -> Boolean): ByteArray? =
@@ -523,6 +527,10 @@ object MusicPlayer {
     @Synchronized fun togglePause() {
         if (listening) return com.Lilith.FMusic.dango.rooms.ListeningAudio.toggle()
         if (external) return SystemMedia.togglePause()
+        togglePersonalPause()
+    }
+
+    private fun togglePersonalPause() {
         val track = current
         if (track?.source == MusicSource.APPLE) {
             when (state) {
@@ -885,11 +893,11 @@ object MusicPlayer {
         if (preferGameAudio()) platformOutput(format)?.let { return it }
         if (outputMode in OUTPUT_DIRECTSOUND..OUTPUT_NATIVE) {
             if (JniAudioLibrary.available || outputMode == OUTPUT_ASIO || outputMode == OUTPUT_NATIVE) {
-                return JniCallbackOutput.open(outputMode, outputDeviceKey, format.sampleRate.toInt(), format.channels, audioBufferMs)
+                return openNativePcmOutput(outputMode, outputDeviceKey, format.sampleRate.toInt(), format.channels, audioBufferMs)
                     .also { logOutput("Native callback / ${NativeAudioDevices.backendLabel(outputMode)}") }
             }
             if (NativeAudioDevices.available || outputMode == OUTPUT_WASAPI) {
-                return NativeAudioOutput.open(outputMode, outputDeviceKey, format.sampleRate.toInt(), format.channels, audioBufferMs)
+                return openNativePcmOutput(outputMode, outputDeviceKey, format.sampleRate.toInt(), format.channels, audioBufferMs)
                     .also { logOutput("OpenAL Soft / ${NativeAudioDevices.backendLabel(outputMode)}") }
             }
             return JavaSoundOutput(openLine(format, bufferBytes)).also {
@@ -1337,13 +1345,13 @@ object MusicPlayer {
     /** 播放中每 10 秒调用一次（由模块 tick 驱动） */
     fun checkpointResume() = saveResume()
 
-    const val OUTPUT_AUTO = 0
-    const val OUTPUT_JAVA_SOUND = 1
-    const val OUTPUT_GAME = 2
-    const val OUTPUT_DIRECTSOUND = AudioOutputDevices.MODE_DIRECTSOUND
-    const val OUTPUT_WASAPI = AudioOutputDevices.MODE_WASAPI
-    const val OUTPUT_ASIO = 5
-    const val OUTPUT_NATIVE = 6
+    const val OUTPUT_AUTO = AudioOutputMode.AUTO
+    const val OUTPUT_JAVA_SOUND = AudioOutputMode.JAVA_SOUND
+    const val OUTPUT_GAME = AudioOutputMode.GAME
+    const val OUTPUT_DIRECTSOUND = AudioOutputMode.DIRECTSOUND
+    const val OUTPUT_WASAPI = AudioOutputMode.WASAPI
+    const val OUTPUT_ASIO = AudioOutputMode.ASIO
+    const val OUTPUT_NATIVE = AudioOutputMode.NATIVE
 
     /** 预取结果最多留多久（毫秒）：放太久就丢掉，切歌时重新下载 */
     private const val PREPARED_MAX_AGE_MS = 30L * 60 * 1000

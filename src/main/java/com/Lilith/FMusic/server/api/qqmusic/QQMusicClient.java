@@ -575,6 +575,18 @@ public class QQMusicClient {
     }
 
     private static String requestPlayUrl(QQSong song) {
+        return requestPlayUrl(song, "M500", ".mp3", false);
+    }
+
+    static String getQualityUrl(String id, com.Lilith.FMusic.network.PointSongQuality quality) {
+        if (quality == com.Lilith.FMusic.network.PointSongQuality.STANDARD) return getPlayUrl(id);
+        QQSong song = getSong(id);
+        if (quality == com.Lilith.FMusic.network.PointSongQuality.HIGH) return requestPlayUrl(song, "M800", ".mp3", true);
+        if (quality == com.Lilith.FMusic.network.PointSongQuality.LOSSLESS) return requestPlayUrl(song, "F000", ".flac", true);
+        return null;
+    }
+
+    private static String requestPlayUrl(QQSong song, String prefix, String extension, boolean exact) {
         try {
             if (song == null || song.realId()
                 .isEmpty()) {
@@ -585,7 +597,7 @@ public class QQMusicClient {
             String mediaMid = song.realMediaMid();
             String guid = getGuid();
             String uin = QQMusicHttpClient.getUin();
-            String filename = "M500" + mediaMid + ".mp3";
+            String filename = prefix + mediaMid + extension;
 
             JsonObject req = new JsonObject();
             JsonObject comm = baseComm();
@@ -650,6 +662,7 @@ public class QQMusicClient {
             int result = getInt(info, "result", -1);
 
             if (purl != null && !purl.isEmpty() && result == 0) {
+                if (exact && !purl.startsWith(filename)) return null;
                 QQMusicHttpClient.log(
                     StatCollector.translateToLocalFormatted("fmusic.log.qq.play_url_ok", songMid, mediaMid, filename));
                 return host + purl;

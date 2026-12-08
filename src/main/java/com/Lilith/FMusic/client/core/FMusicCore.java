@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import net.minecraft.util.StatCollector;
@@ -37,6 +38,10 @@ import com.Lilith.FMusic.codec.CommandType;
 import com.Lilith.FMusic.codec.HudPosObj;
 import com.Lilith.FMusic.codec.MusicPack;
 import com.Lilith.FMusic.codec.MusicPacketCodec;
+import com.Lilith.FMusic.network.PointSongQuality;
+import com.Lilith.FMusic.network.PointSongChannel;
+import com.Lilith.FMusic.client.pointsong.PointSongSettings;
+import com.Lilith.FMusic.client.pointsong.PointSongState;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
@@ -46,6 +51,14 @@ import io.netty.buffer.ByteBuf;
  * FMusic核心
  */
 public class FMusicCore {
+
+    private static String pointSongBaseUrl;
+    private static String pointSongActiveUrl;
+    private static Map<String, String> pointSongBaseHeaders = Collections.emptyMap();
+    private static long qualitySerial;
+    private static long qualityRequestedAt;
+    private static PointSongQuality requestedQuality;
+    private static PointSongQuality actualQuality = PointSongQuality.SERVER;
 
     static final String PLAY_REQUEST_HEADERS = "fmusic.playRequestHeaders";
     public static final CommandType[] types = CommandType.values();
@@ -187,7 +200,7 @@ public class FMusicCore {
         }
 
         FMusicCore.bridge = bridge;
-        player = new FMusicPlayer(source);
+        player = new FMusicPlayer();
 
         // 注意: 这里刻意不碰 log4j 的配置树 (尤其不要调用 LoggerContext.updateLoggers)。
         // Forge 1.7.10 的 log4j2.xml 里 Root 级别是 ALL, 而其它 mod (例如 JourneyMap) 是用
@@ -238,7 +251,8 @@ public class FMusicCore {
     /**
      * 退出服务器时
      */
-    public static void onServerQuit() {
+    public static synchronized void onServerQuit() {
+        clearPointSongPlayback();
         try {
             stopPlaying();
         } catch (Exception e) {
@@ -294,6 +308,55 @@ public class FMusicCore {
         }
     }
 
+    private static void clearPointSongPlayback() {
+        qualitySerial++;
+        qualityRequestedAt = 0;
+        pointSongBaseUrl = null;
+        pointSongActiveUrl = null;
+        pointSongBaseHeaders = Collections.emptyMap();
+        actualQuality = PointSongQuality.SERVER;
+    }
+
+    public static synchronized void syncPointSongQuality() {
+        if (pointSongBaseUrl == null || player == null) return;
+        requestedQuality = PointSongSettings.INSTANCE.getValues().getQuality();
+        long serial = ++qualitySerial;
+        if (requestedQuality == PointSongQuality.SERVER
+            || !PointSongState.INSTANCE.getPanel()) {
+            if (!pointSongBaseUrl.equals(pointSongActiveUrl)) player.replaceStream(pointSongBaseUrl, pointSongBaseUrl, pointSongBaseHeaders);
+            pointSongActiveUrl = pointSongBaseUrl;
+            actualQuality = PointSongQuality.SERVER;
+            qualityRequestedAt = 0;
+            return;
+        }
+        qualityRequestedAt = System.nanoTime();
+        PointSongChannel.requestQuality(serial, pointSongBaseUrl, requestedQuality);
+    }
+
+    public static synchronized PointSongQuality pointSongQuality() {
+        if (pointSongBaseUrl == null) return null;
+        if (qualityRequestedAt != 0 && System.nanoTime() - qualityRequestedAt < TimeUnit.SECONDS.toNanos(12)) return null;
+        return actualQuality;
+    }
+
+    public static synchronized void onPointSongQuality(PointSongChannel.Message message) {
+        if (message.serial != qualitySerial || pointSongBaseUrl == null || player == null) return;
+        qualityRequestedAt = 0;
+        boolean variant = !message.url.isEmpty();
+        String url = variant ? message.url : pointSongBaseUrl;
+        if (player.replaceStream(pointSongBaseUrl, url, variant ? message.headers : pointSongBaseHeaders)) {
+            pointSongActiveUrl = url;
+            actualQuality = variant ? requestedQuality : PointSongQuality.SERVER;
+        }
+    }
+
+    static synchronized void pointSongVariantFailed(String url) {
+        if (url.equals(pointSongActiveUrl)) {
+            pointSongActiveUrl = pointSongBaseUrl;
+            actualQuality = PointSongQuality.SERVER;
+        }
+    }
+
     /**
      * 更新显示内容
      *
@@ -340,7 +403,7 @@ public class FMusicCore {
      *
      * @param pack 数据
      */
-    public static void packDo(MusicPack pack) {
+    public static synchronized void packDo(MusicPack pack) {
         // 核心没初始化好时忽略服务端下发的指令, 避免在 hud/player 上空指针
         if (hud == null || player == null) {
             warnNotInitialized("packDo/" + pack.type);
@@ -380,15 +443,20 @@ public class FMusicCore {
                     clearHudOnly();
                     player.queueMusic(pack5.data, playHeaders);
                 } else {
-                    stopPlaying();
+                    clearHudOnly();
                     player.setMusic(pack5.data, playHeaders);
                 }
+                pointSongBaseUrl = pointSongActiveUrl = pack5.data;
+                pointSongBaseHeaders = playHeaders;
+                actualQuality = PointSongQuality.SERVER;
+                syncPointSongQuality();
                 break;
             case IMG:
                 MusicPack.StringMusicPack pack6 = (MusicPack.StringMusicPack) pack;
                 hud.setImg(pack6.data);
                 break;
             case STOP:
+                clearPointSongPlayback();
                 FMusicLog.debug(LOGGER, StatCollector.translateToLocal("fmusic.log.player.recv_stop"));
                 if (player.isNearEnd()) {
                     // 服务端按歌曲时长到点发的 STOP: 尾部还在客户端缓冲里, 让缓冲自然播完再结束

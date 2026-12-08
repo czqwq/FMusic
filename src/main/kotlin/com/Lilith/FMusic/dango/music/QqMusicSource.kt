@@ -89,8 +89,11 @@ object QqMusicSource : MusicSourceApi {
         return if (account == null) SourceHttp.json(url, REFERER) else AuthHttp.request(source, url, account.cookies).json()
     }
 
-    override fun search(query: String): List<NeteaseTrack> {
-        val response = json("https://c.y.qq.com/soso/fcgi-bin/client_search_cp?format=json&p=1&n=40&w=${SourceHttp.enc(query)}")
+    override fun search(query: String): List<NeteaseTrack> = searchCatalog(query, authenticated = true)
+
+    internal fun searchCatalog(query: String, authenticated: Boolean): List<NeteaseTrack> {
+        val url = "https://c.y.qq.com/soso/fcgi-bin/client_search_cp?format=json&p=1&n=40&w=${SourceHttp.enc(query)}"
+        val response = if (authenticated) json(url) else SourceHttp.json(url, REFERER)
         check(response.number("code") == 0L) { "QQ search rejected" }
         return parseSearch(response)
     }

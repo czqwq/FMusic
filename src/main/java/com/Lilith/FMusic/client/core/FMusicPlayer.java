@@ -4,9 +4,7 @@ import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.Buffer;
 import java.nio.ByteBuffer;
-import java.nio.IntBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,8 +26,6 @@ import org.apache.hc.core5.io.CloseMode;
 import org.apache.hc.core5.util.Timeout;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.lwjgl.BufferUtils;
-import org.lwjgl.openal.AL10;
 
 import com.Lilith.FMusic.Config;
 import com.Lilith.FMusic.client.core.objs.PlayTaskObj;
@@ -38,14 +34,17 @@ import com.Lilith.FMusic.client.core.player.decoder.IDecoder;
 import com.Lilith.FMusic.client.core.player.decoder.flac.FlacDecoder;
 import com.Lilith.FMusic.client.core.player.decoder.m4a.FragmentedM4ADecoder;
 import com.Lilith.FMusic.client.core.player.decoder.m4a.M4ADecoder;
+import com.Lilith.FMusic.client.core.player.decoder.m4a.mp4.MP4Container;
 import com.Lilith.FMusic.client.core.player.decoder.mp3.Mp3Decoder;
 import com.Lilith.FMusic.client.core.player.decoder.ogg.OggDecoder;
 import com.Lilith.FMusic.client.network.LocalMediaClient;
 import com.Lilith.FMusic.codec.PlayHeaders;
+import com.Lilith.FMusic.client.pointsong.PointSongAudio;
+import com.Lilith.FMusic.dango.music.AudioOutput;
 import com.Lilith.FMusic.server.core.FMusic;
 
 /**
- * OpenAL 流式音乐播放器。
+ * Streams server music through an independent PCM output.
  * <p>
  * 线程模型: 连接/解码/入队/清理等播放逻辑只在 fmusic_run 线程执行; 网络包线程
  * (FMLNetworkEvent 处理 PLAY/STOP/POS)、客户端 tick 线程和定时器线程通过本类的公开方法
@@ -60,8 +59,6 @@ public class FMusicPlayer extends InputStream {
 
     private static final Logger LOGGER = LogManager.getLogger("FMusic Player");
 
-    /** 判定"自然结束在即"的剩余 AL buffer 数量 (每个 buffer 约 20~30ms 音频) */
-    private static final int NEAR_END_BUFFERS = 200;
     private static final long MAX_FRAGMENT_BYTES = 64L * 1024 * 1024;
     private static final long FRAGMENT_TIMEOUT = TimeUnit.SECONDS.toNanos(90);
     private static final RequestConfig AUDIO_REQUEST = RequestConfig.custom()
@@ -73,7 +70,6 @@ public class FMusicPlayer extends InputStream {
     private final Object lock = new Object();
     private final Stack<PlayTaskObj> tasks = new Stack<>();
     private final Semaphore semaphore = new Semaphore(0);
-    private final Semaphore semaphoreReload = new Semaphore(0);
 
     /** 当前播放任务 (仅 fmusic_run 线程写入/置空, 外部请求停止时为 null); 播放线程只读局部快照 */
     private volatile PlayTaskObj nowTask;
@@ -81,23 +77,19 @@ public class FMusicPlayer extends InputStream {
     private String taskUrl;
     private Map<String, String> taskHeaders = Collections.emptyMap();
     private CloseableHttpResponse response;
-    private BufferedInputStream content;
+    private volatile BufferedInputStream content;
     private Path fragmentFile;
-    private InputStream fragmentStream;
     private volatile boolean isClose = false;
     private volatile boolean reload = false;
     private IDecoder decoder;
     private volatile boolean isPlay = false;
-    private volatile boolean wait = false;
-    private volatile int index = -1;
-    private final IntBuffer source;
     private long local;
     private long contentLength = -1;
     /** 文件总长度 (首次连接记录, 用于断流判断; contentLength 是本次响应的剩余长度, 坐标系不同) */
     private long totalLength = -1;
     private int reconnectCount = 0;
     private int decodeErrorCount = 0;
-    private volatile boolean isRun;
+    private volatile boolean isRun = true;
     private volatile boolean isChat;
     private int chatCount = 0;
     /**
@@ -113,10 +105,6 @@ public class FMusicPlayer extends InputStream {
      */
     private volatile boolean frozen;
     /**
-     * 解码是否已到文件尾 (之后只剩 AL 队列里已缓冲的音频)
-     */
-    private volatile boolean eofReached;
-    /**
      * 是否已到文件尾且缓冲所剩无几 (自然结束在即)
      */
     private volatile boolean nearEnd;
@@ -126,8 +114,7 @@ public class FMusicPlayer extends InputStream {
     private int pendingTime = 0;
     private long pendingTimeAt;
 
-    public FMusicPlayer(IntBuffer source) {
-        this.source = source;
+    public FMusicPlayer() {
         new Thread(this::run, "fmusic_run").start();
         FMusicCore.service.scheduleAtFixedRate(this::timerTick, 0, 10, TimeUnit.MILLISECONDS);
     }
@@ -135,7 +122,6 @@ public class FMusicPlayer extends InputStream {
     public void stop() {
         isRun = false;
         semaphore.release();
-        semaphoreReload.release();
         synchronized (lock) {
             isClose = true;
             nowTask = null;
@@ -154,8 +140,6 @@ public class FMusicPlayer extends InputStream {
      */
     public void setMuted(boolean muted) {
         this.muted = muted;
-        // 立刻生效, 不用等播放线程下一个缓冲周期
-        checkVolume();
     }
 
     public boolean isMuted() {
@@ -164,7 +148,7 @@ public class FMusicPlayer extends InputStream {
 
     public void timerTick() {
         synchronized (lock) {
-            if (isPlay && nowTask != null) {
+            if (isPlay && !isClose && !frozen && nowTask != null && nowTask.time < Integer.MAX_VALUE - 10) {
                 nowTask.time += 10;
             }
         }
@@ -196,8 +180,8 @@ public class FMusicPlayer extends InputStream {
         synchronized (lock) {
             PlayTaskObj taskObj = new PlayTaskObj();
             taskObj.time = 0;
-            taskObj.url = url;
-            taskObj.headers = PlayHeaders.sanitize(headers);
+            taskObj.url = taskObj.originalUrl = url;
+            taskObj.headers = taskObj.originalHeaders = PlayHeaders.sanitize(headers);
             tasks.push(taskObj);
         }
         semaphore.release();
@@ -209,24 +193,25 @@ public class FMusicPlayer extends InputStream {
     public void discardPending() {
         synchronized (lock) {
             tasks.clear();
-            pendingTime = 0;
+            pendingTimeAt = 0L;
         }
     }
 
     public void setTime(int time) {
         synchronized (lock) {
-            PlayTaskObj task = nowTask;
+            PlayTaskObj task = tasks.isEmpty() ? nowTask : tasks.peek();
             if (task == null) {
                 // 播放任务尚未开始 (PLAY/POS 同批到达时 POS 先于任务弹出), 缓存待任务开始时应用
                 FMusicLog.debug(LOGGER, StatCollector.translateToLocal("fmusic.log.player.seek_cached"));
-                pendingTime = time;
+                pendingTime = Math.max(0, time);
                 pendingTimeAt = System.nanoTime();
                 return;
             }
             FMusicLog.debug(LOGGER, StatCollector.translateToLocalFormatted("fmusic.log.player.seek_request", time));
-            task.time = time;
+            task.time = Math.max(0, time);
             task.positionAtNanos = System.nanoTime();
-            if (!isPlay) {
+            task.syncPosition = true;
+            if (!isPlay || task != nowTask) {
                 // 任务仍在启动阶段 (连接/解码器初始化), run 线程会在解码器就绪后应用新的 time, 无需重启
                 return;
             }
@@ -265,9 +250,10 @@ public class FMusicPlayer extends InputStream {
         if (local == 0) {
             totalLength = contentLength;
         }
-        if (local > 0 && statusCode == 200) {
+        if (local > 0 && (statusCode != 206 || response.getFirstHeader("Content-Range") == null
+            || !response.getFirstHeader("Content-Range").getValue().startsWith("bytes " + local + "-"))) {
             // 服务器忽略 Range 返回全量: 继续读会从头播放 (卡开头音), 拒绝并交由上层处理
-            throw new IOException("server ignored Range request (200), local=" + local);
+            throw new IOException("server did not honor the Range offset, local=" + local);
         }
         content = new BufferedInputStream(entity.getContent());
         FMusicLog.debug(
@@ -285,22 +271,6 @@ public class FMusicPlayer extends InputStream {
         return request;
     }
 
-    private void resetSource() {
-        AL10.alSourceStop(index);
-        AL10.alSourcei(index, AL10.AL_BUFFER, AL10.AL_NONE);
-
-        int queued;
-        do {
-            queued = AL10.alGetSourcei(index, AL10.AL_BUFFERS_QUEUED);
-            if (queued > 0) {
-                int buffer = AL10.alSourceUnqueueBuffers(index);
-                if (buffer != 0) {
-                    AL10.alDeleteBuffers(buffer);
-                }
-            }
-        } while (queued > 0);
-    }
-
     private void checkChat() {
         if (isChat) {
             chatCount++;
@@ -311,35 +281,8 @@ public class FMusicPlayer extends InputStream {
         }
     }
 
-    private void dequeue() {
-        int processed = AL10.alGetSourcei(index, AL10.AL_BUFFERS_PROCESSED);
-        for (int i = 0; i < processed; i++) {
-            int buffer = AL10.alSourceUnqueueBuffers(index);
-            if (buffer != 0) {
-                AL10.alDeleteBuffers(buffer);
-            }
-        }
-    }
-
-    private void checkVolume() {
-        if (index < 0 || !AL10.alIsSource(index)) {
-            return;
-        }
-        float temp = FMusicCore.bridge.getVolume();
-        float now = AL10.alGetSourcef(index, AL10.AL_GAIN);
-        if (isChat) {
-            temp *= 0.5F;
-        }
-        // 互斥静音优先, 且必须绕过下面 5% 的音量下限, 否则"静音"还留着一丁点声音。
-        // 注意这里只改增益, 不碰播放状态 (理由见 muted 字段的注释)。
-        if (muted) {
-            temp = 0F;
-        } else if (temp < 0.05F) {
-            temp = 0.05F;
-        }
-        if (now != temp) {
-            AL10.alSourcef(index, AL10.AL_GAIN, temp);
-        }
+    private float gain() {
+        return muted ? 0.0F : PointSongAudio.volume() * (isChat ? 0.5F : 1.0F);
     }
 
     /**
@@ -357,14 +300,15 @@ public class FMusicPlayer extends InputStream {
                 nowTask = null;
                 return null;
             }
-            if (pendingTime > 0) {
+            if (pendingTimeAt != 0L) {
                 // 应用 PLAY 前到达的 POS 缓存, 避免从头播放
                 task.time = pendingTime;
                 task.positionAtNanos = pendingTimeAt;
                 FMusicLog.debug(
                     LOGGER,
                     StatCollector.translateToLocalFormatted("fmusic.log.player.seek_applied", pendingTime));
-                pendingTime = 0;
+                task.syncPosition = true;
+                pendingTimeAt = 0L;
             }
             nowTask = task;
             taskUrl = task.url;
@@ -373,7 +317,6 @@ public class FMusicPlayer extends InputStream {
             isClose = false;
             reload = false;
             isPlay = false;
-            eofReached = false;
             nearEnd = false;
             return task;
         }
@@ -384,7 +327,7 @@ public class FMusicPlayer extends InputStream {
      */
     private boolean isCancelled(PlayTaskObj task) {
         synchronized (lock) {
-            return nowTask != task;
+            return !isRun || isClose || nowTask != task;
         }
     }
 
@@ -392,9 +335,7 @@ public class FMusicPlayer extends InputStream {
      * 结束当前任务: 复位播放标志并清空共享的当前任务引用 (只在 nowTask 仍是它时清空)
      */
     private void finishTask(PlayTaskObj task) {
-        frozen = false;
         decodeErrorCount = 0;
-        eofReached = false;
         nearEnd = false;
         taskUrl = null;
         synchronized (lock) {
@@ -408,337 +349,253 @@ public class FMusicPlayer extends InputStream {
     /**
      * 未预期异常兜底: 释放流/解码器并复位状态, 避免播放线程带着旧连接/解码器回到等待
      */
-    private void cleanupAfterFailure() {
-        try {
-            streamClose();
-        } catch (Exception ignored) {
-            // 兜底清理, 忽略二次异常
-        }
-        try {
-            decodeClose();
-        } catch (Exception ignored) {
-            // 兜底清理, 忽略二次异常
-        }
-        frozen = false;
-        decodeErrorCount = 0;
-        eofReached = false;
-        nearEnd = false;
-        taskUrl = null;
-        synchronized (lock) {
-            isPlay = false;
-            nowTask = null;
+    private void run() {
+        while (isRun) {
+            try {
+                semaphore.acquire();
+                if (!isRun) return;
+                PlayTaskObj task = takeTask();
+                if (task == null) continue;
+                try {
+                    play(task);
+                } catch (Exception e) {
+                    if (!isCancelled(task)) {
+                        LOGGER.warn("FMusic playback failed: {}", e.toString());
+                        if (!fallbackToBroadcast(task)) {
+                            FMusicCore.bridge.sendMessage(StatCollector.translateToLocal("fmusic.player.unsupported"));
+                        }
+                    }
+                } finally {
+                    try {
+                        decodeClose();
+                    } catch (Exception e) {
+                        LOGGER.debug("Could not close FMusic decoder", e);
+                    }
+                    try {
+                        streamClose();
+                    } catch (IOException e) {
+                        LOGGER.debug("Could not close FMusic stream", e);
+                    }
+                    PointSongAudio.clearOutput();
+                    finishTask(task);
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
         }
     }
 
-    private void run() {
-        if (isRun) {
-            return;
+    private void play(PlayTaskObj task) throws Exception {
+        local = 0;
+        connect();
+        byte[] head = new byte[64];
+        BufferedInputStream stream = requireContent();
+        stream.mark(head.length);
+        int headRead = readHeader(stream, head);
+        stream.reset();
+        boolean mp4 = headRead >= 8 && "ftyp".equals(brand(head, 4));
+        if (mp4) {
+            openMp4(task, isFragmented(head, headRead));
+        } else if (headRead >= 4 && head[0] == 'f' && head[1] == 'L' && head[2] == 'a' && head[3] == 'C') {
+            decoder = new FlacDecoder(this);
+        } else if (headRead >= 4 && head[0] == 'O' && head[1] == 'g' && head[2] == 'g' && head[3] == 'S') {
+            decoder = new OggDecoder(this);
+        } else if ((headRead >= 3 && head[0] == 'I' && head[1] == 'D' && head[2] == '3')
+            || (headRead >= 2 && head[0] == (byte) 0xFF && (head[1] & 0xE0) == 0xE0)) {
+            decoder = new Mp3Decoder(this);
+        } else {
+            throw new IOException("Unrecognized audio container");
         }
-        isRun = true;
-        while (true) {
-            try {
-                semaphore.acquire();
-                if (!isRun) {
-                    return;
-                }
 
-                if (index == -1) {
-                    index = AL10.alGenSources();
-                    if (index == 0 && source != null) {
-                        index = source.get(0);
-                        if (index == 0) {
-                            FMusicCore.bridge.sendMessage(StatCollector.translateToLocal("fmusic.player.source_fail"));
-                            return;
-                        }
-                    }
-                }
-
-                dequeue();
-                resetSource();
-
-                PlayTaskObj task = takeTask();
-                if (task == null) {
-                    continue;
-                }
-
-                FMusicLog.debug(
-                    LOGGER,
-                    StatCollector.translateToLocalFormatted("fmusic.log.player.task_start", task.url, task.time));
-                try {
-                    local = 0;
-                    connect();
-                } catch (Exception e) {
-                    streamClose();
-                    FMusicLog.warn(
-                        LOGGER,
-                        StatCollector.translateToLocalFormatted("fmusic.log.player.fetch_fail", task.url));
-                    FMusicCore.bridge.sendMessage(StatCollector.translateToLocal("fmusic.player.fetch_fail"));
-                    finishTask(task);
-                    continue;
-                }
-
-                byte[] head = new byte[64];
-                content.mark(head.length);
-                int headRead = readHeader(content, head);
-                content.reset();
-
-                boolean mp4 = headRead >= 8 && brand(head, 4).equals("ftyp");
-                boolean fragmented = mp4 && isFragmented(head, headRead);
-                if (mp4) {
-                    if (fragmented) {
-                        fragmentFile = downloadFragment(task);
-                        streamClose();
-                        try {
-                            decoder = new FragmentedM4ADecoder(fragmentFile.toFile());
-                        } catch (IOException e) {
-                            fragmentStream = Files.newInputStream(fragmentFile);
-                            decoder = new M4ADecoder(fragmentStream);
-                        }
-                    } else {
-                        decoder = new M4ADecoder(this);
-                    }
-                    FMusicLog.debug(LOGGER, StatCollector.translateToLocal("fmusic.log.player.fmt_m4a"));
-                } else if (headRead >= 4 && head[0] == 'f' && head[1] == 'L' && head[2] == 'a' && head[3] == 'C') {
-                    decoder = new FlacDecoder(this);
-                } else if (head[0] == 'I' && head[1] == 'D' && head[2] == '3') {
-                    decoder = new Mp3Decoder(this);
-                    FMusicLog.debug(LOGGER, StatCollector.translateToLocal("fmusic.log.player.fmt_mp3_id3"));
-                } else if (head[0] == (byte) 0xFF && (head[1] & 0xE0) == 0xE0) {
-                    // MPEG 音频同步字 (0xFFEx/0xFFFx), 不限 128kbps
-                    decoder = new Mp3Decoder(this);
-                    FMusicLog.debug(
-                        LOGGER,
-                        StatCollector.translateToLocalFormatted(
-                            "fmusic.log.player.fmt_mp3_sync",
-                            Integer.toHexString(head[1] & 0xFF)));
-                } else {
-                    decoder = new OggDecoder(this);
-                    FMusicLog.debug(LOGGER, StatCollector.translateToLocal("fmusic.log.player.fmt_ogg"));
-                }
-
-                if (!decoder.set()) {
-                    streamClose();
-                    decodeClose();
-                    FMusicCore.bridge.sendMessage(StatCollector.translateToLocal("fmusic.player.unsupported"));
-                    finishTask(task);
-                    continue;
-                }
-
-                // connect()/decoder.set() 可能耗时数秒 (网络慢), 期间外部可能已发来 STOP 或新的 PLAY,
-                // 此时 nowTask 已不是当前 task: 必须放弃本任务, 否则会继续播放/重复初始化旧歌
-                if (isCancelled(task)) {
-                    FMusicLog.debug(LOGGER, StatCollector.translateToLocal("fmusic.log.player.task_cancelled"));
-                    streamClose();
-                    decodeClose();
-                    finishTask(task);
-                    continue;
-                }
-
-                int frequency = decoder.getOutputFrequency();
-                int channels = decoder.getOutputChannels();
-                if (channels != 1 && channels != 2) {
-                    streamClose();
-                    decodeClose();
-                    finishTask(task);
-                    continue;
-                }
-
-                int seek;
-                synchronized (lock) {
-                    // 启动阶段到达的 POS 只更新了 task.time, 这里统一读取并应用
-                    long elapsed = fragmented ? TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - task.positionAtNanos)
-                        : 0L;
-                    seek = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, task.time + elapsed));
-                    isPlay = true;
-                }
-                if (seek != 0) {
-                    FMusicLog
-                        .debug(LOGGER, StatCollector.translateToLocalFormatted("fmusic.log.player.seek_exec", seek));
-                    decoder.set(seek);
-                }
-
-                boolean eof = false;
-
-                while (true) {
-                    if (!isRun) {
-                        return;
-                    }
-                    if (isClose) {
-                        break;
-                    }
-                    if (!AL10.alIsSource(index)) {
-                        FMusicLog.warn(LOGGER, StatCollector.translateToLocal("fmusic.log.player.source_lost"));
-                        setReload();
-                        break;
-                    }
-                    try {
-                        while (!eof && AL10.alGetSourcei(index, AL10.AL_BUFFERS_QUEUED) < FMusicCore.config.queueSize) {
-                            if (!isRun) {
-                                return;
-                            }
-                            if (isClose) {
-                                break;
-                            }
-                            BuffPack output = decoder.decodeFrame();
-                            if (output == null) {
-                                eof = true;
-                                eofReached = true;
-                                break;
-                            }
-                            decodeErrorCount = 0;
-                            ByteBuffer byteBuffer = BufferUtils.createByteBuffer(output.len)
-                                .put(output.buff, 0, output.len);
-                            ((Buffer) byteBuffer).flip();
-
-                            IntBuffer intBuffer = BufferUtils.createIntBuffer(1);
-                            AL10.alGenBuffers(intBuffer);
-                            int buffer = intBuffer.get(0);
-
-                            if (buffer == 0) continue;
-
-                            AL10.alBufferData(
-                                buffer,
-                                channels == 1 ? AL10.AL_FORMAT_MONO16 : AL10.AL_FORMAT_STEREO16,
-                                byteBuffer,
-                                frequency);
-
-                            AL10.alSourceQueueBuffers(index, buffer);
-
-                            if (AL10.alGetSourcei(index, AL10.AL_SOURCE_STATE) != AL10.AL_PLAYING && !frozen) {
-                                AL10.alSourcePlay(index);
-                            }
-                        }
-
-                        Thread.sleep(5);
-
-                        checkChat();
-                        checkVolume();
-                        dequeue();
-
-                        // 已解码到文件尾后, 队列里只剩最后一点缓冲: 用于区分"自然结尾"和"中途停止"
-                        if (eofReached) {
-                            nearEnd = AL10.alGetSourcei(index, AL10.AL_BUFFERS_QUEUED) <= NEAR_END_BUFFERS;
-                        }
-
-                        if (eof && !frozen && AL10.alGetSourcei(index, AL10.AL_SOURCE_STATE) == AL10.AL_STOPPED) {
-                            // 解码完毕且缓冲队列真正播完(AL_STOPPED), 自然结束;
-                            // 注意不能用 != AL_PLAYING: 暂停(PAUSED)状态下不能视为结束
-                            FMusicLog.debug(
-                                LOGGER,
-                                StatCollector.translateToLocalFormatted("fmusic.log.player.play_end", task.time));
-                            break;
-                        }
-                    } catch (Exception e) {
-                        if (!isClose) {
-                            decodeErrorCount++;
-                            FMusicLog.warn(
-                                LOGGER,
-                                StatCollector.translateToLocalFormatted(
-                                    "fmusic.log.player.decode_err",
-                                    decodeErrorCount,
-                                    e.toString()));
-                            if (decodeErrorCount >= 3) {
-                                FMusicLog
-                                    .error(LOGGER, StatCollector.translateToLocal("fmusic.log.player.decode_fail"), e);
-                                break;
-                            }
-                            // 单帧解码失败, 尝试继续下一帧
-                            Thread.sleep(50);
-                        } else {
-                            break;
-                        }
-                    }
-                }
-
-                streamClose();
-                decodeClose();
-
-                if (AL10.alIsSource(index)) {
-                    while (!isClose && AL10.alGetSourcei(index, AL10.AL_SOURCE_STATE) == AL10.AL_PLAYING) {
-                        Thread.sleep(50);
-                        checkChat();
-                        checkVolume();
-                        dequeue();
-                    }
-
-                    dequeue();
-                    resetSource();
-                }
-
-                if (reload && !isCancelled(task)) {
-                    FMusicLog.warn(
-                        LOGGER,
-                        StatCollector.translateToLocalFormatted("fmusic.log.player.reload_replay", task.time, local));
-                    wait = true;
-                    boolean acquired = semaphoreReload.tryAcquire(1, TimeUnit.SECONDS);
-                    wait = false;
-                    boolean replay = false;
-                    synchronized (lock) {
-                        // 等待期间可能已被 STOP/新 PLAY 取消, 取消后不能再重放旧任务
-                        if (acquired && reload && nowTask == task) {
-                            replay = true;
-                        }
-                        reload = false;
-                    }
-                    if (replay) {
-                        index = -1;
-                        synchronized (lock) {
-                            tasks.push(task);
-                        }
-                        semaphore.release();
-                        continue;
-                    }
-                }
-
-                FMusicLog.debug(
-                    LOGGER,
-                    StatCollector.translateToLocalFormatted("fmusic.log.player.task_end", reload, isClose));
-                finishTask(task);
-
-                if (!isRun) {
-                    return;
-                }
-            } catch (Exception e) {
-                FMusicLog.error(
-                    LOGGER,
-                    StatCollector.translateToLocalFormatted("fmusic.log.player.task_exception", e.toString()),
-                    e);
-                e.printStackTrace();
-                cleanupAfterFailure();
+        if (!decoder.set()) throw new IOException("Unsupported audio stream");
+        if (isCancelled(task)) return;
+        int rate = decoder.getOutputFrequency();
+        int channels = decoder.getOutputChannels();
+        if (rate <= 0 || channels < 1 || channels > 2) {
+            throw new IOException("Unsupported PCM format");
+        }
+        PointSongAudio.Routing routing = PointSongAudio.routing();
+        int bufferMs = (int) Math.max(200L, Math.min(2000L, FMusicCore.config.queueSize * 10L));
+        AudioOutput output = PointSongAudio.open(task.outputRetries >= 2 ? new PointSongAudio.Routing(0, "") : routing,
+            rate, channels, bufferMs);
+        try {
+            int seek;
+            synchronized (lock) {
+                if (isCancelled(task)) return;
+                long elapsed = !frozen && (task.syncPosition || fragmentFile != null)
+                    ? TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - task.positionAtNanos) : 0L;
+                seek = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, task.time + elapsed));
+                task.time = seek;
+                task.positionAtNanos = System.nanoTime();
+                isPlay = true;
             }
+            if (seek != 0) decoder.set(seek);
+            streamPcm(task, output, routing, channels);
+        } finally {
+            output.close();
+        }
+    }
+
+    private void openMp4(PlayTaskObj task, boolean fragmentedBrand) throws IOException {
+        if (!fragmentedBrand) {
+            try {
+                decoder = new M4ADecoder(this);
+                if (((M4ADecoder) decoder).hasFrames()) return;
+                decodeMp4ProbeClose();
+            } catch (MP4Container.RandomAccessRequired e) {
+                // Read the whole file when the sample table is behind the media data.
+            }
+            local = 0;
+            connect();
+        }
+        fragmentFile = downloadFragment(task);
+        streamClose();
+        if (FragmentedM4ADecoder.isFragmented(fragmentFile.toFile())) {
+            decoder = new FragmentedM4ADecoder(fragmentFile.toFile());
+        } else {
+            decoder = new M4ADecoder(fragmentFile.toFile());
+        }
+    }
+
+    private void decodeMp4ProbeClose() throws IOException {
+        try {
+            decoder.close();
+        } catch (Exception e) {
+            throw new IOException("Could not close MP4 probe", e);
+        } finally {
+            decoder = null;
+        }
+    }
+
+    private void streamPcm(PlayTaskObj task, AudioOutput output, PointSongAudio.Routing routing, int channels)
+        throws Exception {
+        boolean running = false;
+        float volume = -1F;
+        long openedAt = System.nanoTime();
+        long chatAt = 0L;
+        while (!isCancelled(task)) {
+            if (reload || !routing.equals(PointSongAudio.routing())) {
+                retryOutput(task, 0);
+                return;
+            }
+            try {
+                if (output.getLost()) throw new IllegalStateException("Playback device disconnected");
+                float gain = gain();
+                if (gain != volume) {
+                    output.setVolume(gain);
+                    volume = gain;
+                }
+                if (frozen) {
+                    if (running) output.stop();
+                    running = false;
+                    Thread.sleep(25);
+                    continue;
+                }
+                if (!running) {
+                    output.start();
+                    running = true;
+                }
+            } catch (RuntimeException e) {
+                if (recoverOutput(task, openedAt, e)) return;
+                throw e;
+            }
+
+            BuffPack pcm;
+            try {
+                pcm = decoder.decodeFrame();
+                if (pcm != null && (pcm.buff == null || pcm.len < 0 || pcm.len > pcm.buff.length || pcm.len % (2 * channels) != 0)) {
+                    throw new IOException("Decoder returned an invalid PCM block");
+                }
+                decodeErrorCount = 0;
+            } catch (Exception e) {
+                if (isCancelled(task)) return;
+                if (++decodeErrorCount >= 3) throw e;
+                LOGGER.debug("Skipping failed FMusic audio frame", e);
+                Thread.sleep(25);
+                continue;
+            }
+
+            if (isCancelled(task)) return;
+            try {
+                if (pcm == null) {
+                    nearEnd = true;
+                    output.drain();
+                    return;
+                }
+                if (pcm.len > 0) output.write(pcm.buff, 0, pcm.len);
+            } catch (RuntimeException e) {
+                if (recoverOutput(task, openedAt, e)) return;
+                throw e;
+            }
+            long now = System.nanoTime();
+            if (now - chatAt >= TimeUnit.MILLISECONDS.toNanos(5)) {
+                checkChat();
+                chatAt = now;
+            }
+        }
+    }
+
+    private boolean recoverOutput(PlayTaskObj task, long openedAt, RuntimeException failure) {
+        if (isCancelled(task)) return true;
+        int retries = System.nanoTime() - openedAt >= TimeUnit.SECONDS.toNanos(5) ? 1 : task.outputRetries + 1;
+        if (retries > 2) return false;
+        LOGGER.warn("Reopening FMusic audio output: {}", failure.toString());
+        retryOutput(task, retries);
+        return true;
+    }
+
+    private void retryOutput(PlayTaskObj task, int retries) {
+        synchronized (lock) {
+            if (isCancelled(task) || !tasks.isEmpty()) return;
+            task.outputRetries = retries;
+            task.positionAtNanos = System.nanoTime();
+            task.syncPosition = true;
+            isClose = true;
+            tasks.push(task);
+            semaphore.release();
+        }
+    }
+
+    private boolean fallbackToBroadcast(PlayTaskObj task) {
+        if (task.url.equals(task.originalUrl) || !replaceStream(task.originalUrl, task.originalUrl, task.originalHeaders)) {
+            return false;
+        }
+        FMusicCore.pointSongVariantFailed(task.url);
+        return true;
+    }
+
+    /** Replace this broadcast's stream for one listener while keeping its server position. */
+    boolean replaceStream(String original, String url, Map<String, String> headers) {
+        synchronized (lock) {
+            if (!tasks.isEmpty()) {
+                PlayTaskObj pending = tasks.peek();
+                if (!original.equals(pending.originalUrl)) return false;
+                pending.url = url;
+                pending.headers = PlayHeaders.sanitize(headers);
+                return true;
+            }
+            PlayTaskObj active = nowTask;
+            if (isClose || active == null || !original.equals(active.originalUrl)) return false;
+            if (active.url.equals(url)) return true;
+            PlayTaskObj replacement = new PlayTaskObj();
+            replacement.originalUrl = active.originalUrl;
+            replacement.originalHeaders = active.originalHeaders;
+            replacement.url = url;
+            replacement.headers = PlayHeaders.sanitize(headers);
+            replacement.time = active.time;
+            replacement.positionAtNanos = isPlay ? System.nanoTime() : active.positionAtNanos;
+            replacement.syncPosition = true;
+            tasks.push(replacement);
+            isClose = true;
+            semaphore.release();
+            return true;
         }
     }
 
     public void tick() {
-        // 每 tick 重新断言一次增益: 新歌开始 / 音量滑块变化 / 互斥静音开关都能立刻落到位,
-        // 不用等播放线程下一次 checkVolume()
-        checkVolume();
-        if (wait) {
-            wait = false;
-            semaphoreReload.release();
-        }
-        if (Config.pauseAtFreeze) {
-            boolean paused = Minecraft.getMinecraft()
-                .isGamePaused();
-            // 同步冻结服务端计时与歌词 (与音乐同生共死)
-            FMusic.frozen = paused;
-            if (paused && !frozen && isPlay) {
-                frozen = true;
-                if (AL10.alIsSource(index)) {
-                    AL10.alSourcePause(index);
-                }
-            } else if (!paused && frozen) {
-                frozen = false;
-                // 恢复游戏: 立即恢复播放
-                if (isPlay && AL10.alIsSource(index)
-                    && AL10.alGetSourcei(index, AL10.AL_SOURCE_STATE) != AL10.AL_PLAYING) {
-                    AL10.alSourcePlay(index);
-                }
-            }
-        } else if (frozen) {
-            frozen = false;
-            FMusic.frozen = false;
-        }
+        frozen = Config.pauseAtFreeze && Minecraft.getMinecraft().isGamePaused();
+        FMusic.frozen = frozen;
     }
 
     /**
@@ -755,7 +612,7 @@ public class FMusicPlayer extends InputStream {
         reload = false;
         nowTask = null;
         tasks.clear();
-        pendingTime = 0;
+        pendingTimeAt = 0L;
     }
 
     public void setMusic(String url) {
@@ -773,24 +630,27 @@ public class FMusicPlayer extends InputStream {
                 }
             }
 
+            long savedTimeAt = nowTask == null && tasks.isEmpty() ? pendingTimeAt : 0L;
             closePlayerLocked();
+            pendingTimeAt = savedTimeAt;
             PlayTaskObj taskObj = new PlayTaskObj();
             taskObj.time = 0;
-            taskObj.url = url;
-            taskObj.headers = PlayHeaders.sanitize(headers);
+            taskObj.url = taskObj.originalUrl = url;
+            taskObj.headers = taskObj.originalHeaders = PlayHeaders.sanitize(headers);
             tasks.push(taskObj);
         }
         semaphore.release();
     }
 
     private void streamClose() throws IOException {
-        if (response != null) {
-            response.close(CloseMode.IMMEDIATE);
-            response = null;
-        }
-        if (content != null) {
-            content.close();
-            content = null;
+        CloseableHttpResponse connection = response;
+        BufferedInputStream stream = content;
+        response = null;
+        content = null;
+        try {
+            if (connection != null) connection.close(CloseMode.IMMEDIATE);
+        } finally {
+            if (stream != null) stream.close();
         }
     }
 
@@ -811,15 +671,10 @@ public class FMusicPlayer extends InputStream {
             if (decoder != null) decoder.close();
         } finally {
             decoder = null;
-            try {
-                if (fragmentStream != null) fragmentStream.close();
-            } finally {
-                fragmentStream = null;
-                if (fragmentFile != null) {
-                    Path file = fragmentFile;
-                    fragmentFile = null;
-                    Files.deleteIfExists(file);
-                }
+            if (fragmentFile != null) {
+                Path file = fragmentFile;
+                fragmentFile = null;
+                Files.deleteIfExists(file);
             }
         }
     }
@@ -891,7 +746,6 @@ public class FMusicPlayer extends InputStream {
     public void setReload() {
         if (isPlay) {
             reload = true;
-            isClose = true;
         }
     }
 
@@ -911,47 +765,29 @@ public class FMusicPlayer extends InputStream {
 
     @Override
     public long skip(long n) throws IOException {
-        if (n <= 2048) {
-            long temp = requireContent().skip(n);
-            local += temp;
-            return temp;
-        } else {
-            local += n;
-            connect();
-        }
-        return n;
+        long skipped = requireContent().skip(n);
+        local += skipped;
+        return skipped;
     }
 
     @Override
     public synchronized int read(byte[] buf, int off, int len) throws IOException {
-        // 流已关闭 (播放任务被停止/切换) 时直接抛 IOException, 不触发断点重连
-        BufferedInputStream stream = requireContent();
-        try {
-            int temp = stream.read(buf, off, len);
-            if (temp > 0) {
-                local += temp;
-                reconnectCount = 0;
-                return temp;
+        if (len == 0) return 0;
+        while (true) {
+            try {
+                int count = requireContent().read(buf, off, len);
+                if (count >= 0) {
+                    local += count;
+                    if (count > 0) reconnectCount = 0;
+                    return count;
+                }
+                if (totalLength < 0 || local >= totalLength) return -1;
+                if (isClose || reconnectCount >= 5) throw new IOException("Incomplete FMusic stream");
+            } catch (IOException e) {
+                if (isClose || reconnectCount >= 5) throw e;
             }
-            if (temp == 0) {
-                return 0;
-            }
-            // temp == -1: 流被服务器提前关闭?
-            // 若已知文件总长且未读满, 视为连接被截断, 断点续传重连
-            if (totalLength > 0 && local < totalLength && reconnectCount < 5) {
-                reconnectCount++;
-                connect();
-                return read(buf, off, len);
-            }
-            return -1;
-        } catch (IOException e) {
-            // 连接异常, 断点续传重连 (限制次数, 防止无限递归)
-            if (reconnectCount < 5) {
-                reconnectCount++;
-                connect();
-                return read(buf, off, len);
-            }
-            throw e;
+            reconnectCount++;
+            connect();
         }
     }
 

@@ -762,6 +762,16 @@ public final class KugouClient {
     }
 
     private static KugouSong requestAndroidPlay(KugouSong known) {
+        return requestAndroidPlay(known, null);
+    }
+
+    static String getQualityUrl(String id, com.Lilith.FMusic.network.PointSongQuality quality) {
+        KugouSong song = getSong(normalizeHash(id));
+        KugouSong variant = requestAndroidPlay(song, quality);
+        return isUsablePlayUrl(variant) ? variant.playUrl : null;
+    }
+
+    private static KugouSong requestAndroidPlay(KugouSong known, com.Lilith.FMusic.network.PointSongQuality quality) {
         if (known == null || known.realId()
             .isEmpty()) {
             return null;
@@ -838,7 +848,8 @@ public final class KugouClient {
             params.put("ssa_flag", "is_fromtrack");
             params.put("version", String.valueOf(KugouCrypto.URL_CLIENT_VER));
             params.put("page_id", "151369488");
-            params.put("quality", "128");
+            params.put("quality", quality == com.Lilith.FMusic.network.PointSongQuality.LOSSLESS ? "flac"
+                : quality == com.Lilith.FMusic.network.PointSongQuality.HIGH ? "320" : "128");
             params.put("album_audio_id", String.valueOf(Math.max(known.albumAudioIdNumber(), 0)));
             params.put("behavior", "play");
             params.put("pid", "2");
@@ -896,6 +907,7 @@ public final class KugouClient {
             result.hash = known.realId();
             result.playUrl = normalizeUrl(playUrl);
             result.trial = isKnownTrialUrl(result.playUrl) || isTrial(root);
+            if (quality != null && !matchesQuality(data, result, known.durationMs, quality)) return null;
             return result;
         } catch (Exception e) {
             KugouHttpClient
@@ -904,6 +916,23 @@ public final class KugouClient {
                 e.printStackTrace();
             }
             return null;
+        }
+    }
+
+    private static boolean matchesQuality(JsonObject data, KugouSong result, long originalDuration,
+        com.Lilith.FMusic.network.PointSongQuality quality) {
+        if (data == null || result.trial || (result.durationMs > 0 && originalDuration > result.durationMs + 5000L)) {
+            return false;
+        }
+        String format = KugouSong.first(data, "extName", "extname");
+        long bitrate = getInt(data, "bitrate", 0);
+        if (bitrate > 0 && bitrate < 1000) bitrate *= 1000L;
+        boolean lossless = "flac".equalsIgnoreCase(format);
+        switch (quality) {
+            case STANDARD: return !lossless && bitrate > 0 && bitrate < 192000L;
+            case HIGH: return !lossless && bitrate >= 256000L;
+            case LOSSLESS: return lossless;
+            default: return false;
         }
     }
 

@@ -146,8 +146,7 @@ internal class Sidebar(private val screen: MusicScreen) {
             }
             if (caret.isNotEmpty()) ui.text(caret, x + 30f, my - 6f, 12f, Theme.TEXT_PRIMARY)
         } else {
-            var visible = searchText + caret
-            while (visible.length > 1 && ui.width(visible, 12f) > maxW) visible = visible.substring(1)   // 太长时显示末尾
+            val visible = ui.mt.tail(searchText + caret, maxW, 12f)
             ui.text(visible, x + 30f, my - 6f, 12f, Theme.TEXT_PRIMARY)
         }
         ui.hits += searchRect to {
@@ -182,6 +181,7 @@ internal class Sidebar(private val screen: MusicScreen) {
         nav("♫", I18n.text("Now Playing"), page == Page.QUEUE, false) { screen.go(Page.QUEUE) }
         nav("♬", I18n.text("Listening rooms"), page == Page.LISTENING, false) { screen.go(Page.LISTENING) }
         nav("♪", I18n.text("Bilibili requests"), page == Page.REQUESTS, false) { screen.go(Page.REQUESTS) }
+        nav("♫", I18n.text("FMusic point song"), false, false, screen.openPointSong)
         val netease = MusicSources.selected == MusicSource.NETEASE
         val playlists = Library.playlists
         // 云盘是固定入口，不跟着歌单滚动；列表未加载完时也允许直接打开。

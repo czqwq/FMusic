@@ -108,6 +108,16 @@ Listen Together · 	一起听歌 ·
 DISCOVER	发现音乐
 MY PLAYLISTS	我的歌单
 Search songs...	搜索歌曲…
+FMusic point song	FMusic 点歌
+Search	搜索
+Skip vote	切歌投票
+Push vote	插歌投票
+started by %s	发起者：%s
+Agree	同意
+Request	点歌
+Now playing	正在播放
+Nothing is playing	当前没有播放歌曲
+Lyrics	歌词
 Loading...	加载中…
 No playlists	暂无歌单
 Log in to see your playlists	登录后查看你的歌单
@@ -595,16 +605,22 @@ No matching settings	没有匹配的设置
 
 Listening rooms	听歌房
 Listening rooms are unavailable on this server	当前服务端未启用听歌房
-Listening to %s · %s	正在跟随 %s · %s
+Listening to %s · %s	正在收听 %s · %s
 In room: %s	所在房间：%s
 Nearby sharing range: %d blocks	附近共享范围：%d 格
 Room name	房间名
 Create room	创建房间
+Room members	房间成员
+Room host	房主
+You	你
+Transfer host	移交房主
+Kick	踢出
 Room invitations	听歌房邀请
 %s invited you to %s	%s 邀请你加入 %s
 Accept	接受
 Decline	拒绝
 Open rooms	开放房间
+Joined · %s	已加入 · %s
 No listening rooms yet	还没有听歌房
 Invite a player	邀请同服玩家
 Invite	邀请
@@ -617,10 +633,23 @@ Multiplayer sharing	多人共享
 Nearby listening hint	显示附近收听提示
 Nearby hint with F1	F1 时保留附近收听提示
 Listening nearby: %s	正在收听附近玩家 %s
+Shared song · %s · %s	共享歌曲 · %s · %s
+Sharing your music · %s	正在共享你的音乐 · %s
+Your shared playback is paused · %s	你的共享播放已暂停 · %s
+Room listening is disabled	已关闭房间收听
+Waiting for someone to share a song	等待成员共享音乐
+Shared playback paused · %s · %s	共享播放已暂停 · %s · %s
+Shared playback is paused	共享播放已暂停
+Personal playback has priority	正在优先播放个人音乐
+Resume personal playback	恢复个人播放
+Listening volume is muted	房间音频输出已静音
+Loading from %s · %s	正在加载 %s 的共享歌曲 · %s
 Loading shared song…	正在加载共享歌曲…
 Listening paused locally	已暂停本机收听
-Following %s	正在跟随 %s
-Cannot play this shared song with your music account	当前音源账号无法播放这首共享歌曲
+The shared audio has ended	共享音频已播完
+Could not obtain the full shared song from the music source	无法从音源取得完整的共享歌曲
+Could not decode the shared audio	共享音频解码失败
+Could not play the shared audio on this output device	无法在当前输出设备播放共享音频
 Share your current song with players near you	向附近玩家共享正在播放的歌曲
 Hear songs from nearby players in the same dimension	收听同维度附近玩家的歌曲
 Let the other members of your current room follow your song	允许同房玩家跟随你的歌曲
@@ -677,7 +706,7 @@ Choose a song version	请选择歌曲版本
 No matching requests	没有找到匹配歌曲
 Request queued	点播已入队
 Request already queued or queue full	歌曲已在点播队列中，或队列已满
-Request queue	点播队列
+Request queue	点歌队列
 The requested full version is unavailable	点播的完整版本不可播放
 Requests with F1	F1 时保留点歌台
 Show the live request queue on screen	在屏幕上显示直播点播队列
@@ -759,3 +788,26 @@ Active: game config	当前使用游戏配置目录
 Active: user directory	当前使用用户目录
 Copy login directory	复制凭证目录
 Unable to open credential storage	无法打开凭证存储目录
+Liquid glass background	液态玻璃背景
+Use the liquid glass background in the Dango player; off uses a solid gray background	开启时使用液态玻璃，关闭时使用纯灰背景
+Switch search API	切换搜索源
+Join a server to request songs	进入服务器后可以点歌
+Update FMusic on the server for queue and votes	更新服务端 FMusic 后可查看队列和投票
+The request queue is empty	点歌队列为空
+Waiting for the server queue	等待服务器队列
+No lyrics for this song	这首歌没有歌词
+Follow playback	跟随播放
+Enter a song or artist	输入歌名或歌手
+Volume %d%%	音量 %d%%
+Server default	服务器默认
+This song is using the server's original audio	当前播放服务器原音源
+Selecting audio quality…	正在选择音质…
+Grey	灰色
+Default output device	默认输出设备
+Playing through %s	当前输出 %s
+Detecting output devices…	正在检测输出设备…
+Vote updated	投票已更新
+You don't have permission to vote	没有投票权限
+You already voted or queued this vote	你已参与该投票或已发起相同投票
+This vote or song is no longer available	投票或歌曲已失效
+Vote could not be updated	无法更新投票

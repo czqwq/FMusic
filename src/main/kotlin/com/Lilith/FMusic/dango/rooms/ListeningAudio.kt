@@ -1,7 +1,6 @@
 package com.Lilith.FMusic.dango.rooms
 
 import com.Lilith.FMusic.dango.DangoLogger
-import com.Lilith.FMusic.dango.i18n.I18n
 import com.Lilith.FMusic.dango.music.AudioDecoder
 import com.Lilith.FMusic.dango.music.AudioOutput
 import com.Lilith.FMusic.dango.music.MusicPlayer
@@ -15,20 +14,27 @@ import kotlin.math.abs
 
 /** A listening session has its own output and never changes the personal queue or resume file. */
 internal object ListeningAudio {
+    private const val SOURCE_ERROR = "Could not obtain the full shared song from the music source"
+    private const val DECODER_ERROR = "Could not decode the shared audio"
+    private const val OUTPUT_ERROR = "Could not play the shared audio on this output device"
+
     private data class Follow(val target: ListenTarget, val received: Long) {
         fun position(now: Long) = target.state.positionAfter((now - received) / 1_000_000L)
     }
+    private class PlaybackFailure(message: String, cause: Exception? = null) : Exception(message, cause)
 
     private val worker = ThreadPoolExecutor(1, 1, 0, TimeUnit.MILLISECONDS, ArrayBlockingQueue(1),
         { r -> Thread(r, "FMusic-Listening").apply { isDaemon = true } }, ThreadPoolExecutor.DiscardOldestPolicy())
     private var followed: Follow? = null
     private var cached: ByteArray? = null
-    private var muted = false
+    var locallyPaused = false
+        private set
     private var output: AudioOutput? = null
     private var lastStart = 0L
     private var lastFailure = 0L
     private var endedAt: Long? = null
     @Volatile private var generation = 0
+    @Volatile private var outputGeneration = -1
     @Volatile private var sampleAt = 0L
     @Volatile private var samplePosition = 0L
     @Volatile private var speed = 1f
@@ -39,6 +45,9 @@ internal object ListeningAudio {
         private set
     @Volatile var message = ""
         private set
+
+    val volume: Float get() = (MusicPlayer.volume * MusicPlayer.focusGain * gain).coerceIn(0f, 1f)
+    val hasAudioOutput: Boolean get() = state == MusicPlayer.State.PLAYING && outputGeneration == generation
 
     val position: Long get() =
         (samplePosition + if (state == MusicPlayer.State.PLAYING) {
@@ -53,13 +62,14 @@ internal object ListeningAudio {
         }
         val previous = followed?.target
         val incoming = target.state.song
-        val changed = previous == null || previous.peer.id != target.peer.id ||
+        val changed = previous == null || previous.peer.id != target.peer.id || previous.room != target.room ||
             previous.state.song.source != incoming.source || previous.state.song.id != incoming.id ||
+            previous.state.song.media != incoming.media || previous.state.song.album != incoming.album ||
             previous.state.song.version != incoming.version
         if (changed) {
             halt()
             cached = null
-            muted = false
+            locallyPaused = false
             lastFailure = 0
             endedAt = null
             track = incoming.track()
@@ -68,11 +78,11 @@ internal object ListeningAudio {
         gain = target.gain.coerceIn(0f, 1f)
         val now = System.nanoTime()
         val expected = followed!!.position(now)
-        if (!target.state.playing || muted) {
+        if (!target.state.playing || locallyPaused) {
             if (state == MusicPlayer.State.PLAYING || state == MusicPlayer.State.LOADING) halt()
             samplePosition = expected
+            message = if (locallyPaused) "Listening paused locally" else "Shared playback is paused"
             state = MusicPlayer.State.PAUSED
-            message = if (muted) "Listening paused locally" else I18n.format("Following %s", target.peer.name)
         } else if (endedAt?.let { expected >= it - 1_500L } != true &&
             (changed || state == MusicPlayer.State.PAUSED || state == MusicPlayer.State.STOPPED ||
             speed != target.state.speed || (state == MusicPlayer.State.ERROR && now - lastFailure > 15_000_000_000L) ||
@@ -85,7 +95,7 @@ internal object ListeningAudio {
     @Synchronized
     fun toggle() {
         val follow = followed ?: return
-        muted = !muted
+        locallyPaused = !locallyPaused
         follow(follow.target, follow.received)
     }
 
@@ -94,18 +104,20 @@ internal object ListeningAudio {
         halt()
         followed = null
         cached = null
-        muted = false
+        locallyPaused = false
         track = null
         endedAt = null
-        state = MusicPlayer.State.STOPPED
         message = ""
+        state = MusicPlayer.State.STOPPED
     }
 
     private fun halt() {
         ++generation
-        val line = output
+        val line = output ?: return
         output = null
-        runCatching { line?.stop(); line?.flush(); line?.close() }
+        runCatching { line.stop() }
+        runCatching { line.flush() }
+        runCatching { line.close() }
     }
 
     private fun start(expected: Long, newSpeed: Float) {
@@ -117,13 +129,14 @@ internal object ListeningAudio {
         speed = newSpeed
         samplePosition = expected
         lastStart = System.nanoTime()
-        state = MusicPlayer.State.LOADING
         message = "Loading shared song…"
+        state = MusicPlayer.State.LOADING
         worker.execute {
             if (token != generation) return@execute
             try {
-                val data = ready ?: MusicPlayer.fetchListeningAudio(song) { generation == token }
-                    ?: error("Track unavailable")
+                val data = ready ?: playbackStep(SOURCE_ERROR) {
+                    MusicPlayer.fetchListeningAudio(song) { generation == token }
+                } ?: throw PlaybackFailure(SOURCE_ERROR)
                 val start = synchronized(this) {
                     if (token != generation) return@execute
                     cached = data
@@ -134,22 +147,28 @@ internal object ListeningAudio {
                 synchronized(this) {
                     if (token != generation) return@synchronized
                     lastFailure = System.nanoTime()
+                    message = (e as? PlaybackFailure)?.message ?: DECODER_ERROR
                     state = MusicPlayer.State.ERROR
-                    message = "Cannot play this shared song with your music account"
-                    DangoLogger.warn("Listening audio unavailable: {}", e.javaClass.simpleName)
+                    DangoLogger.warn("Listening audio: {} ({})", message, (e.cause ?: e).javaClass.simpleName)
                 }
             }
         }
     }
 
+    private inline fun <T> playbackStep(error: String, run: () -> T): T = try {
+        run()
+    } catch (e: Exception) {
+        throw PlaybackFailure(error, e)
+    }
+
     private fun decode(data: ByteArray, start: Long, playbackSpeed: Float, token: Int) {
-        val started = AudioDecoder.start(data, start) { token == generation }
+        val started = playbackStep(DECODER_ERROR) { AudioDecoder.start(data, start) { token == generation } }
         val decoder = started.decoder
         var line: AudioOutput? = null
         try {
-            var frame = started.first ?: error("No audio at shared position")
+            var frame = started.first ?: throw PlaybackFailure(DECODER_ERROR)
             val format = AudioFormat(frame.rate.toFloat(), 16, frame.channels, true, false)
-            val opened = MusicPlayer.openListeningOutput(format)
+            val opened = playbackStep(OUTPUT_ERROR) { MusicPlayer.openListeningOutput(format) }
             line = opened
             val stretch = if (playbackSpeed == 1f) null else SoundStretcher(frame.channels, frame.rate).apply { speed = playbackSpeed }
             val beginAt = started.skippedMs.toLong()
@@ -158,19 +177,21 @@ internal object ListeningAudio {
                 output = opened
                 samplePosition = beginAt
                 sampleAt = System.nanoTime()
-                opened.setVolume(MusicPlayer.volume * MusicPlayer.focusGain * gain)
-                opened.start()
-                state = MusicPlayer.State.PLAYING
+                playbackStep(OUTPUT_ERROR) {
+                    opened.setVolume(volume)
+                    opened.start()
+                }
                 message = ""
+                state = MusicPlayer.State.PLAYING
             }
             var bytes = ByteArray(0)
             var appliedVolume = -1f
             while (token == generation) {
                 if (frame.rate == format.sampleRate.toInt() && frame.channels == format.channels) {
-                    val volume = (MusicPlayer.volume * MusicPlayer.focusGain * gain).coerceIn(0f, 1f)
-                    if (volume != appliedVolume) {
-                        opened.setVolume(volume)
-                        appliedVolume = volume
+                    val currentVolume = volume
+                    if (currentVolume != appliedVolume) {
+                        playbackStep(OUTPUT_ERROR) { opened.setVolume(currentVolume) }
+                        appliedVolume = currentVolume
                     }
                     val samples = stretch?.process(frame.samples, frame.length) ?: frame.samples
                     val count = stretch?.lastLength ?: frame.length
@@ -180,18 +201,24 @@ internal object ListeningAudio {
                         bytes[2 * i] = sample.toByte()
                         bytes[2 * i + 1] = (sample shr 8).toByte()
                     }
-                    opened.write(bytes, 0, count * 2)
-                    samplePosition = beginAt + (opened.positionMicros / 1000 * playbackSpeed).toLong()
+                    val outputMicros = playbackStep(OUTPUT_ERROR) {
+                        opened.write(bytes, 0, count * 2)
+                        opened.positionMicros
+                    }
+                    if (token != generation) break
+                    if (outputMicros > 0) outputGeneration = token
+                    samplePosition = beginAt + (outputMicros / 1000 * playbackSpeed).toLong()
                     sampleAt = System.nanoTime()
                 }
-                frame = decoder.read() ?: break
+                frame = playbackStep(DECODER_ERROR) { decoder.read() } ?: break
             }
             if (token == generation) {
-                opened.drain()
+                playbackStep(OUTPUT_ERROR) { opened.drain() }
                 synchronized(this) {
                     if (token == generation) {
                         samplePosition = position
                         endedAt = samplePosition
+                        message = "The shared audio has ended"
                         state = MusicPlayer.State.PAUSED
                     }
                 }

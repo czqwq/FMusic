@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
+import com.Lilith.FMusic.network.PointSongQuality;
 import com.Lilith.FMusic.server.core.music.LyricSave;
 import com.Lilith.FMusic.server.core.objs.music.HeaderRuleObj;
 import com.Lilith.FMusic.server.core.objs.music.SearchPageObj;
@@ -26,6 +27,11 @@ public interface IMusicApi {
     LyricSave getLyric(String id);
 
     String getPlayUrl(String id);
+
+    /** Return a full version at the requested source quality, or null to keep the broadcast audio. */
+    default String getPlayUrl(String id, PointSongQuality quality) {
+        return null;
+    }
 
     boolean isBusy();
 

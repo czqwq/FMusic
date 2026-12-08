@@ -27,6 +27,9 @@ object I18n {
 
     /** 仅传入界面文案，不传入歌名、歌手、歌词或用户输入。 */
     fun text(source: String): String =
+        text(language, source)
+
+    internal fun text(language: Int, source: String): String =
         if (language == CHINESE) chinese[source] ?: source else english[source] ?: source
 
     internal fun searchTexts(source: String): List<String> {

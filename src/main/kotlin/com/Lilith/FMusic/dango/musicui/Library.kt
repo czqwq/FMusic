@@ -11,6 +11,7 @@ import com.Lilith.FMusic.dango.music.MusicSourceApi
 import com.Lilith.FMusic.dango.music.MusicSources
 import com.Lilith.FMusic.dango.music.SourceAccessException
 import com.Lilith.FMusic.dango.music.SourceArtist
+import com.Lilith.FMusic.dango.music.CatalogSearch
 
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -182,19 +183,9 @@ internal object Library {
         searchResults = null
         searchError = ""
         worker.execute {
-            var error = ""
-            val result = try {
-                request.api.search(q).also {
-                    if (request.api.source == MusicSource.NETEASE) error = NeteaseApi.lastSearchError
-                }
-            } catch (e: Exception) {
-                // 记下真正的原因（以前直接吞掉，日志里什么都看不到）
-                com.Lilith.FMusic.dango.DangoLogger.warn("{} search failed: {}", request.api.source.key, e.toString())
-                error = publicError(e)
-                emptyList()
-            }
+            val result = CatalogSearch.find(request.api.source, q, authenticated = true)
             publish(request) {
-                if (serial == searchSerial) { searchResults = result; searchError = error; searching = false }
+                if (serial == searchSerial) { searchResults = result.tracks; searchError = result.error; searching = false }
             }
         }
     }

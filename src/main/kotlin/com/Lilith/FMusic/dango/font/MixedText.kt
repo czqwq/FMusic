@@ -93,6 +93,14 @@ class MixedText {
         return s.substring(0, end) + "..."
     }
 
+    internal fun tail(s: String, maxW: Float, size: Float): String {
+        var start = 0
+        while (start < s.length && width(s.substring(start), size) > maxW) {
+            start = s.offsetByCodePoints(start, 1)
+        }
+        return s.substring(start)
+    }
+
     /** 最多折成两行，第二行放不下就省略 */
     fun wrap2(s: String, maxW: Float, size: Float, font: String = Theme.FONT_REGULAR): List<String> {
         if (width(s, size, font) <= maxW) return listOf(s)

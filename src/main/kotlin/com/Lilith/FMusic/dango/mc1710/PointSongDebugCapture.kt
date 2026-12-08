@@ -1,0 +1,301 @@
+package com.Lilith.FMusic.dango.mc1710
+
+import com.Lilith.FMusic.client.core.FMusicCore
+import com.Lilith.FMusic.client.core.player.decoder.m4a.M4ADecoder
+import com.Lilith.FMusic.client.pointsong.PointSongAudio
+import com.Lilith.FMusic.client.pointsong.PointSongScreen
+import com.Lilith.FMusic.client.pointsong.PointSongSettings
+import com.Lilith.FMusic.client.pointsong.PointSongState
+import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.debug.DangoCaptureSample
+import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
+import com.Lilith.FMusic.dango.music.AudioDecoder
+import com.Lilith.FMusic.dango.music.CatalogSearchResult
+import com.Lilith.FMusic.dango.music.MusicPlayer
+import com.Lilith.FMusic.dango.music.MusicSource
+import com.Lilith.FMusic.dango.music.MusicSources
+import com.Lilith.FMusic.dango.music.NeteaseTrack
+import com.Lilith.FMusic.dango.musicui.Page
+import com.Lilith.FMusic.network.PointSongQuality
+import com.Lilith.FMusic.server.core.FMusic
+import com.Lilith.FMusic.server.core.IMusicApi
+import com.Lilith.FMusic.server.core.music.LyricSave
+import com.Lilith.FMusic.server.core.objs.config.ConfigObj
+import com.Lilith.FMusic.server.core.objs.music.LyricItemObj
+import com.Lilith.FMusic.server.core.objs.music.SearchPageObj
+import com.Lilith.FMusic.server.core.objs.music.SongInfoObj
+import com.sun.net.httpserver.HttpServer
+import cpw.mods.fml.common.eventhandler.SubscribeEvent
+import cpw.mods.fml.common.gameevent.TickEvent
+import net.minecraft.client.Minecraft
+import net.minecraft.client.settings.KeyBinding
+import net.minecraft.util.ScreenShotHelper
+import net.minecraft.world.WorldSettings
+import net.minecraft.world.WorldType
+import java.io.ByteArrayInputStream
+import java.io.EOFException
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.Paths
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.atomic.AtomicInteger
+import javax.imageio.ImageIO
+
+/** Runs only with FMUSIC_DEBUG_SCENARIO=point-song and a local fixture directory. */
+internal class PointSongDebugCapture(private val destination: Path) {
+    private val report = mutableListOf("check\tstatus\tdetail")
+    private var stage = 0
+    private var deadline = 0L
+    private var pendingShot: String? = null
+    private var finished = false
+    private lateinit var screen: PointSongScreen
+    private lateinit var dango: LegacyMusicScreen
+    private lateinit var fixtures: Path
+    private lateinit var codecChecks: CompletableFuture<List<String>>
+    private var http: HttpServer? = null
+    private val variantDownloads = AtomicInteger()
+    private val names = listOf("Evening signal", "Paper constellations", "First train north")
+    private val tracks = (1..22).map { index ->
+        NeteaseTrack(index.toLong(), names.getOrElse(index - 1) { "Harbour sessions, track $index" },
+            listOf(listOf("Lumen Field", "Mellow Current", "Nocturne Express")[(index - 1) % 3]), 45_000L, "")
+    }
+    private val module get() = DangoMusic.instance.moduleManager.get(NeteaseMusicModule::class.java)
+    private var originalVolume = 0f
+    private var originalSource = MusicSource.NETEASE
+
+    @SubscribeEvent
+    fun tick(event: TickEvent.ClientTickEvent) {
+        if (finished || pendingShot != null || event.phase != TickEvent.Phase.END) return
+        val mc = Minecraft.getMinecraft()
+        try {
+            if (deadline == 0L) deadline = System.nanoTime() + 170_000_000_000L
+            check(System.nanoTime() < deadline) {
+                "Stage $stage timed out. current=${PointSongState.snapshot.current?.id} queue=${PointSongState.snapshot.queue.map { it.id }} output=${PointSongAudio.activeOutput} status=${PointSongState.status}"
+            }
+            when (stage) {
+                0 -> {
+                    if (!LegacyPlatform.inMainMenu) return
+                    fixtures = Paths.get(requireNotNull(System.getenv("FMUSIC_POINT_SONG_FIXTURES")))
+                    codecChecks = CompletableFuture.supplyAsync(::checkDecoders)
+                    check(ConfigObj.make().vote != null) { "New server configs must include vote settings" }
+                    startFixtureServer()
+                    originalVolume = MusicPlayer.volume
+                    originalSource = MusicSources.selected
+                    PointSongSettings.update(save = false) { it.copy(liquidGlass = true, quality = PointSongQuality.SERVER) }
+                    val settings = WorldSettings(921L, WorldSettings.GameType.CREATIVE, false, false, WorldType.FLAT)
+                    mc.launchIntegratedServer("debug-${destination.fileName}", "FMusic point-song capture", settings)
+                }
+                1 -> {
+                    if (mc.thePlayer == null || mc.currentScreen != null || !PointSongState.panel) return
+                    FMusic.side.runTask { FMusic.MUSIC_APIS["netapi"] = fixtureApi() }
+                    val key = mc.gameSettings.keyBindings.single { it.keyDescription == "key.fmusic.open_pointsong" }
+                    check(key.keyCategory == "key.categories.fmusic")
+                    KeyBinding.onTick(key.keyCode)
+                }
+                2 -> {
+                    if (mc.currentScreen !is PointSongScreen) return
+                    screen = mc.currentScreen as PointSongScreen
+                    pass("OPEN_KEY", "FMusic category opens the independent screen")
+                    screen.captureSearch("Harbour sessions", CatalogSearchResult(tracks))
+                    pendingShot = "search"
+                }
+                3 -> {
+                    for (row in names.indices) screen.captureClick("Request", row)
+                }
+                4 -> {
+                    val state = PointSongState.snapshot
+                    if (state.current?.id != "1" || state.queue.map { it.id } != listOf("2", "3") || !FMusicCore.isPlay()) return
+                    if (PointSongAudio.activeOutput.isBlank()) return
+                    pass("LIVE_REQUESTS", "clicked three results, one started and two queued; ${PointSongAudio.activeOutput}")
+                    screen.captureClick("Request queue")
+                    pendingShot = "queue"
+                }
+                5 -> screen.captureClick("Push vote")
+                6 -> {
+                    if (PointSongState.snapshot.queue.firstOrNull()?.id != "3") return
+                    pass("PUSH_VOTE", "the selected third song moved before the second song")
+                    screen.captureClick("Switch search API")
+                    pendingShot = "sources"
+                }
+                7 -> {
+                    screen.captureClick("QQ Music")
+                    check(PointSongSettings.values.searchSource == MusicSource.QQ && MusicSources.selected == originalSource)
+                    pass("SEARCH_SOURCE_ISOLATION", "FMusic selected QQ Music")
+                    screen.captureClick("Lyrics")
+                    check(PointSongState.snapshot.lyrics.size == 128)
+                    pendingShot = "lyrics"
+                }
+                8 -> {
+                    screen.captureClick("Settings")
+                    pendingShot = "settings-glass"
+                }
+                9 -> {
+                    screen.captureClick("Volume")
+                    check(PointSongSettings.values.volume in 47..52 && MusicPlayer.volume == originalVolume)
+                    screen.captureClick("Grey")
+                    check(!PointSongSettings.values.liquidGlass && module.liquidGlassBackground.get())
+                    pass("PREFERENCES_ISOLATION", "point-song volume and background changed independently")
+                    pendingShot = "settings-grey"
+                }
+                10 -> screen.captureClick("Lossless")
+                11 -> {
+                    if (FMusicCore.pointSongQuality() != PointSongQuality.LOSSLESS || variantDownloads.get() == 0 || !FMusicCore.isPlay()) return
+                    pass("QUALITY_SWITCH", "server returned FLAC and client opened it during the same song")
+                    screen.captureClick("Game OpenAL")
+                }
+                12 -> {
+                    if (PointSongAudio.activeOutput != "Game OpenAL" || !FMusicCore.isPlay()) return
+                    pass("OUTPUT_SWITCH", "switched an active FMusic song to Game OpenAL")
+                    if (PointSongState.snapshot.position < 500) error("Playback did not retain its server position")
+                    dango = LegacyMusicScreen().also { it.capture(DangoCaptureSample()) }
+                    mc.displayGuiScreen(dango)
+                    dango.capturePage(Page.SETTINGS)
+                    pendingShot = "dango-glass"
+                }
+                13 -> {
+                    module.liquidGlassBackground.set(false)
+                    check(!PointSongSettings.values.liquidGlass)
+                    pendingShot = "dango-grey"
+                }
+                14 -> {
+                    if (!codecChecks.isDone) return
+                    dango.captureOpenPointSong()
+                    check(mc.currentScreen is PointSongScreen)
+                    (mc.currentScreen as PointSongScreen).captureSearch("", CatalogSearchResult(emptyList()))
+                    pendingShot = "dango-link"
+                }
+                15 -> {
+                    (mc.currentScreen as PointSongScreen).captureClick("‹")
+                    check(mc.currentScreen === dango)
+                    pass("DANGO_LINK", "Dango opens the FMusic screen and the back button returns")
+                    codecChecks.join().forEach { pass("DECODER", it) }
+                    finish(mc)
+                    return
+                }
+            }
+            stage++
+        } catch (e: Exception) {
+            fail(mc, e)
+        }
+    }
+
+    @SubscribeEvent
+    fun render(event: TickEvent.RenderTickEvent) {
+        if (event.phase != TickEvent.Phase.END || finished) return
+        val name = pendingShot ?: return
+        val mc = Minecraft.getMinecraft()
+        try {
+            val target = destination.resolve("screenshots").resolve("$name.png")
+            Files.createDirectories(target.parent)
+            ScreenShotHelper.saveScreenshot(destination.toFile(), "$name.png", mc.displayWidth, mc.displayHeight, mc.framebuffer)
+            val image = ImageIO.read(target.toFile())
+            check(image.width > 0 && image.height > 0)
+            pass("SCREENSHOT", "screenshots/$name.png")
+            pendingShot = null
+        } catch (e: Exception) {
+            fail(mc, e)
+        }
+    }
+
+    private fun startFixtureServer() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        http = server
+        for (file in listOf("default.mp3", "lossless.flac")) {
+            val data = Files.readAllBytes(fixtures.resolve(file))
+            server.createContext("/$file") { request ->
+                if (file == "lossless.flac") variantDownloads.incrementAndGet()
+                val offset = request.requestHeaders.getFirst("Range")?.substringAfter("bytes=")?.substringBefore("-")
+                    ?.toIntOrNull()?.coerceIn(0, data.size - 1) ?: 0
+                request.responseHeaders.set("Content-Range", "bytes $offset-${data.size - 1}/${data.size}")
+                request.sendResponseHeaders(206, (data.size - offset).toLong())
+                request.responseBody.use { it.write(data, offset, data.size - offset) }
+            }
+        }
+        server.start()
+    }
+
+    private fun fixtureApi() = object : IMusicApi {
+        override fun getId() = "netapi"
+        override fun getMusic(id: String, player: String, isList: Boolean): SongInfoObj {
+            val track = tracks[id.toInt() - 1]
+            return SongInfoObj(track.artists.first(), track.name, id, "", player, "Harbour sessions", isList,
+                track.durationMs, null, false, null, getId())
+        }
+        override fun search(args: Array<out String>, isDefault: Boolean): SearchPageObj? = null
+        override fun setList(id: String, sender: Any) = Unit
+        override fun getLyric(id: String) = LyricSave().apply {
+            setLyric((0 until 128).associate { index ->
+                val label = listOf("Follow the lanterns down the harbour", "Quiet footsteps cross the water",
+                    "Keep a light on until the morning", "The voices carry out to sea")[index % 4]
+                val time = index * 330L
+                time to LyricItemObj(label, listOf("沿着港口的灯光", "脚步声越过水面", "留一盏灯直到天亮", "歌声飘向海面")[index % 4], time)
+            })
+            setHaveLyric(true)
+        }
+        override fun getPlayUrl(id: String): String = "http://127.0.0.1:${http!!.address.port}/default.mp3?id=$id"
+        override fun getPlayUrl(id: String, quality: PointSongQuality): String? =
+            if (quality == PointSongQuality.LOSSLESS) "http://127.0.0.1:${http!!.address.port}/lossless.flac?id=$id" else null
+        override fun isBusy() = false
+        override fun getMusicId(input: String) = input
+        override fun checkId(id: String) = id.toIntOrNull()?.let { it in 1..tracks.size } ?: false
+    }
+
+    private fun checkDecoders(): List<String> {
+        val checked = mutableListOf<String>()
+        for (file in listOf("fast.m4a", "tail.m4a", "fragmented.m4a", "mono.m4a")) {
+            val bytes = Files.readAllBytes(fixtures.resolve(file))
+            val channels = if (file == "mono.m4a") 1 else 2
+            AudioDecoder.open(bytes).use { decoder ->
+                var pcmSamples = 0L
+                var nonzero = false
+                while (true) {
+                    val frame = decoder.read() ?: break
+                    check(frame.rate == 48_000 && frame.channels == channels)
+                    pcmSamples += frame.length / channels
+                    if (!nonzero) nonzero = frame.samples.any { it.toInt() != 0 }
+                }
+                check(nonzero && pcmSamples in 98_000L..104_000L) { "$file produced $pcmSamples samples" }
+            }
+            val seek = AudioDecoder.start(bytes, 1_400L) { true }
+            seek.decoder.use {
+                check(seek.first != null && seek.skippedMs in 1370f..1440f) { "$file seek reached ${seek.skippedMs} ms" }
+            }
+            checked += "$file | PCM format, duration and seek"
+        }
+        val bytes = Files.readAllBytes(fixtures.resolve("fast.m4a"))
+        fun noSkip(input: ByteArray) = object : ByteArrayInputStream(input) { override fun skip(n: Long) = 0L }
+        val valid = M4ADecoder(noSkip(bytes))
+        try {
+            check(valid.set())
+            valid.set(1600)
+            check(valid.decodeFrame() != null)
+        } finally { valid.close() }
+        val short = M4ADecoder(noSkip(bytes.copyOf(bytes.size / 3)))
+        try {
+            check(short.set())
+            short.set(1600)
+            check(runCatching { short.decodeFrame() }.exceptionOrNull() is EOFException)
+        } finally { short.close() }
+        checked += "short reads and skip returning zero | finite EOF"
+        return checked
+    }
+
+    private fun pass(name: String, detail: String) { report += "$name\tPASS\t$detail" }
+
+    private fun fail(mc: Minecraft, e: Exception) {
+        com.Lilith.FMusic.dango.DangoLogger.error("Point-song capture failed at stage {}", stage, e)
+        report += "STAGE_$stage\tFAIL\t${e.message}"
+        finish(mc)
+    }
+
+    private fun finish(mc: Minecraft) {
+        finished = true
+        http?.stop(0)
+        try {
+            Files.write(destination.resolve("capture.tsv"), report, Charsets.UTF_8)
+        } finally {
+            mc.shutdown()
+        }
+    }
+}

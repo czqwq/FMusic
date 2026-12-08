@@ -48,6 +48,7 @@ class MusicScreen(
     private val module: NeteaseMusicModule,
     /** 关掉这个界面（由平台层提供） */
     private val closeScreen: () -> Unit,
+    internal val openPointSong: () -> Unit,
 ) {
     private val platform get() = DangoClient.platform
 
@@ -303,6 +304,7 @@ class MusicScreen(
     /** 每帧调用 */
     @JvmOverloads
     fun render(menuBackdropReady: Boolean = false) {
+        val glass = module.liquidGlassBackground.get()
         if (captureSample == null && MusicSources.selected == MusicSource.APPLE) {
             val connection = AppleWebPlayer.authState
             if (connection != appleConnection) {
@@ -327,18 +329,18 @@ class MusicScreen(
         val ctx = ui.ctx
         // 没有世界时原版不会在播放器下面重画背景。先覆盖上一帧，
         // 否则玻璃会反复采样自身，饱和度不断累积，最终变成亮粉色。
-        if (platform.player == null && !menuBackdropReady) {
+        if (!glass || (platform.player == null && !menuBackdropReady)) {
             ctx.begin(false, ui.mx, ui.my)
             try {
                 ctx.drawShape(
                     LayoutBounds(0f, 0f, platform.windowWidth.toFloat(), platform.windowHeight.toFloat()),
-                    ShapeStyle(Color(0.075f, 0.085f, 0.11f, 1f)),
+                    ShapeStyle(if (glass) Color(0.075f, 0.085f, 0.11f, 1f) else Theme.SOLID_BACKGROUND),
                 )
             } finally {
                 ctx.end()
             }
         }
-        ctx.begin(true, ui.mx, ui.my)
+        ctx.begin(glass, ui.mx, ui.my)
         try {
             val now = System.nanoTime()
             ui.frameDt = if (lastNanos == 0L) 16f else ((now - lastNanos) / 1e6f).coerceAtMost(50f)

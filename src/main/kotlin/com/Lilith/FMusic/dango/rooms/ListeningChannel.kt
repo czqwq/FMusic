@@ -60,6 +60,12 @@ internal data class ListenState(
 
 internal data class ListenPeer(val id: String, val name: String)
 internal data class ListenRoom(val id: String, val name: String, val host: String, val members: Int)
+internal data class ListenRoomMembers(
+    val hostId: String,
+    val viewerId: String,
+    val members: List<ListenPeer>,
+    val sharing: Boolean,
+)
 internal data class ListenInvite(val room: ListenRoom, val from: String)
 internal data class ListenTarget(val peer: ListenPeer, val state: ListenState, val gain: Float, val room: Boolean)
 internal data class ListenView(
@@ -69,6 +75,7 @@ internal data class ListenView(
     val peers: List<ListenPeer> = emptyList(),
     val target: ListenTarget? = null,
     val radius: Int = 32,
+    val joinedMembers: ListenRoomMembers? = null,
 )
 
 internal data class ListenPacket(
@@ -113,7 +120,13 @@ internal object ListeningChannel {
     }
 
     private fun packet(data: ListenPacket, side: Side): FMLProxyPacket? {
-        val json = gson.toJson(data).toByteArray(Charsets.UTF_8)
+        var json = gson.toJson(data).toByteArray(Charsets.UTF_8)
+        val view = data.view
+        var peerLimit = view?.peers?.size ?: 0
+        while (json.size >= MAX_BYTES && peerLimit > 0 && view != null) {
+            peerLimit /= 2
+            json = gson.toJson(data.copy(view = view.copy(peers = view.peers.take(peerLimit)))).toByteArray(Charsets.UTF_8)
+        }
         if (json.size >= MAX_BYTES) return null
         return FMLProxyPacket(Unpooled.wrappedBuffer(byteArrayOf(PROTOCOL) + json), NAME).apply { setTarget(side) }
     }

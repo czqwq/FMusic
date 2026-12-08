@@ -5,6 +5,7 @@ import com.Lilith.FMusic.dango.debug.DangoCaptureSample
 import com.Lilith.FMusic.dango.musicui.Page
 import com.Lilith.FMusic.dango.musicui.ScreenState
 import com.Lilith.FMusic.dango.platform.Keys
+import com.Lilith.FMusic.client.pointsong.PointSongScreen
 
 import net.minecraft.client.gui.GuiScreen
 import net.minecraft.client.gui.GuiMainMenu
@@ -18,7 +19,10 @@ class LegacyMusicScreen(
     private val parent: GuiScreen? = null,
 ) : GuiScreen() {
 
-    private val screen = DangoClient.newMusicScreen { mc.displayGuiScreen(parent) }
+    private val screen = DangoClient.newMusicScreen(
+        close = { mc.displayGuiScreen(parent) },
+        openPointSong = { mc.displayGuiScreen(PointSongScreen(this)) },
+    )
     internal var capturedPage: Page? = null
         private set
 
@@ -37,6 +41,7 @@ class LegacyMusicScreen(
     internal val debugAvailable: Boolean get() = screen.settingsDebugAction != null
     internal fun captureDebugKey(key: Int, repeat: Boolean = false) = screen.keyTyped('\u0000', key, repeat)
     internal fun captureOpenDebug() = checkNotNull(screen.settingsDebugAction).invoke()
+    internal fun captureOpenPointSong() = screen.openPointSong()
 
     // 复用已初始化的主菜单，仅调用它的全景绘制，不画按钮、标题或 Realms。
     private val panoramaMethod by lazy {

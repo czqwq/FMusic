@@ -354,7 +354,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val otherPlayers = player.take(listOf("systemMedia", "systemMediaOffset"))
             .takeIf { com.Lilith.FMusic.dango.music.SystemMedia.supported }
         val music = listOf(
-            Group("Player", "Playback", player.m, false, player.take(listOf("volume", "normalize", "audioQuality", "neteaseQuality", "audioOutput", "audioDevice", "language"))),
+            Group("Player", "Playback", player.m, false, player.take(listOf("volume", "normalize", "audioQuality", "neteaseQuality", "audioOutput", "audioDevice", "liquidGlassBackground", "language"))),
             Group("Playback continuity", "Resume, prefetch and buffering", player.m, false, player.take(listOf("resumeSession", "prefetchNext", "audioBuffer"))),
             Group("Audio cache", "Disk storage", player.m, false, cacheSettings),
             Group("Credential storage", "Login data", player.m, false, player.take(listOf("credentialsInConfig"))),

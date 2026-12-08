@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
 import net.minecraft.util.StatCollector;
@@ -34,7 +35,7 @@ public class PlayMusic {
     /**
      * 正在播放的玩家
      */
-    private static final Set<String> nowPlayPlayer = new HashSet<>();
+    private static final Set<String> nowPlayPlayer = ConcurrentHashMap.newKeySet();
     /**
      * 投票序列
      */
@@ -164,14 +165,18 @@ public class PlayMusic {
                 FMusic.side.broadcastInTask(FMusic.getMessage().vote.next);
             }
         } else {
-            SongInfoObj obj = getMusic(vote.getId(), vote.getApi());
-            if (obj != null) {
-                synchronized (playList) {
-                    playList.remove(obj);
-                    playList.add(0, obj);
+            boolean moved = false;
+            synchronized (playList) {
+                for (int i = 0; i < playList.size(); i++) {
+                    SongInfoObj song = playList.get(i);
+                    if (song.getApi().equalsIgnoreCase(vote.getApi()) && song.getId().equalsIgnoreCase(vote.getId())) {
+                        playList.add(0, playList.remove(i));
+                        moved = true;
+                        break;
+                    }
                 }
-                FMusic.side.broadcastInTask(FMusic.getMessage().push.doPush);
             }
+            if (moved) FMusic.side.broadcastInTask(FMusic.getMessage().push.doPush);
         }
 
         vote = null;

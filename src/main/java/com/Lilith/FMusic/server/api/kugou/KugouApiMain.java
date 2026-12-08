@@ -302,6 +302,11 @@ public class KugouApiMain implements IMusicApi {
         return KugouClient.getPlayUrl(getMusicId(id));
     }
 
+    @Override
+    public String getPlayUrl(String id, com.Lilith.FMusic.network.PointSongQuality quality) {
+        return KugouClient.getQualityUrl(getMusicId(id), quality);
+    }
+
     private static String joinKeyword(String[] name, boolean isDefault) {
         if (name == null || name.length == 0) {
             return "";

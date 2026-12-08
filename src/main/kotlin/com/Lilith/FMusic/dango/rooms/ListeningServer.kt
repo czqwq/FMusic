@@ -22,7 +22,9 @@ import kotlin.math.sqrt
 
 /** All room and preference changes run on the server tick thread. */
 object ListeningServer {
-    private data class Room(val id: String, val name: String, var owner: UUID, val members: LinkedHashSet<UUID>)
+    private data class Room(val id: String, val name: String, var owner: UUID, val members: LinkedHashSet<UUID>) {
+        val removedMembers = HashSet<UUID>()
+    }
     private data class TimedState(val state: ListenState, val at: Long)
     private class Player(var entity: EntityPlayerMP) {
         var prefs = ListenPacket("prefs")
@@ -30,6 +32,8 @@ object ListeningServer {
         var audio: TimedState? = null
         var lastAction = 0L
         val invites = LinkedHashMap<String, String>()
+
+        fun matches(value: String) = entity.uniqueID.toString() == value || entity.commandSenderName.equals(value, true)
     }
 
     private val players = LinkedHashMap<UUID, Player>()
@@ -143,7 +147,7 @@ object ListeningServer {
         if (now - player.lastAction < 200_000_000L) return
         player.lastAction = now
         val result = act(player, packet.type, packet.value.orEmpty())
-        if (result != null) ListeningChannel.toClient(entity, ListenPacket("notice", result))
+        if (result != null) notice(player, result)
         sendView(player, now)
     }
 
@@ -164,11 +168,13 @@ object ListeningServer {
             }
             "join", "accept" -> {
                 val room = room() ?: return "fmusic.listening.room_missing"
+                if (id in room.removedMembers && action != "accept") return "fmusic.listening.reinvite_required"
                 if (action == "accept" && player.invites[room.id] == null) return "fmusic.listening.room_missing"
                 if (player.room == room.id) return null
                 if (room.members.size >= maxMembers) return "fmusic.listening.room_full"
                 leave(player)
                 room.members.add(id)
+                room.removedMembers.remove(id)
                 player.room = room.id
                 player.invites.remove(room.id)
                 null
@@ -177,15 +183,37 @@ object ListeningServer {
             "decline" -> { player.invites.remove(value); null }
             "invite" -> {
                 val room = rooms[player.room] ?: return "fmusic.listening.room_missing"
-                val target = players.values.find { it.entity.uniqueID.toString() == value || it.entity.commandSenderName.equals(value, true) }
-                    ?: return "fmusic.listening.player_missing"
-                if (target === player || target.entity.uniqueID in room.members) return "fmusic.listening.already_member"
+                val target = players.values.find { it.matches(value) } ?: return "fmusic.listening.player_missing"
+                val targetId = target.entity.uniqueID
+                if (targetId in room.members) return "fmusic.listening.already_member"
+                if (targetId in room.removedMembers && id != room.owner) return "fmusic.listening.reinvite_host_only"
                 if (target.invites.size >= 12 && !target.invites.containsKey(room.id)) return "fmusic.listening.invites_full"
                 if (target.invites.put(room.id, player.entity.commandSenderName) == null) {
                     target.entity.addChatMessage(ChatComponentTranslation("fmusic.listening.invite_chat", player.entity.commandSenderName, room.name))
                 }
                 sendView(target, System.nanoTime())
                 "fmusic.listening.invite_sent"
+            }
+            "kick", "transfer" -> {
+                val room = rooms[player.room] ?: return "fmusic.listening.room_missing"
+                if (room.owner != id) return "fmusic.listening.host_only"
+                val target = room.members.asSequence().mapNotNull(players::get).firstOrNull { it.matches(value) }
+                    ?: return "fmusic.listening.member_missing"
+                if (target === player) return "fmusic.listening.manage_self"
+                val targetId = target.entity.uniqueID
+                val result = if (action == "kick") {
+                    room.removedMembers.add(targetId)
+                    target.invites.remove(room.id)
+                    leave(target)
+                    notice(target, "fmusic.listening.kicked")
+                    "fmusic.listening.member_kicked"
+                } else {
+                    room.owner = targetId
+                    notice(target, "fmusic.listening.host_received")
+                    "fmusic.listening.host_transferred"
+                }
+                sendView(target, System.nanoTime())
+                result
             }
             else -> "fmusic.listening.usage"
         }
@@ -206,15 +234,23 @@ object ListeningServer {
     private fun describe(room: Room): ListenRoom =
         ListenRoom(room.id, room.name, players[room.owner]?.entity?.commandSenderName.orEmpty(), room.members.size)
 
+    private fun notice(player: Player, key: String) =
+        ListeningChannel.toClient(player.entity, ListenPacket("notice", key))
+
+    private fun visibleRooms(player: Player) = rooms.values.filter { player.entity.uniqueID !in it.removedMembers }
+
     private fun sendView(player: Player, now: Long) {
         val room = rooms[player.room]
-        val group = if (room != null && player.prefs.hearRoom) {
-            val candidates = room.members.mapNotNull(players::get).filter { it.prefs.shareRoom && audio(it, now) != null }
-            val speaker = candidates.firstOrNull { it.entity.uniqueID == room.owner }
-                ?: candidates.firstOrNull { it.audio?.state?.playing == true }
+        val members = room?.members.orEmpty().mapNotNull(players::get)
+        val speaker = room?.let {
+            val candidates = members.filter { member -> member.prefs.shareRoom && audio(member, now) != null }
+            val host = candidates.firstOrNull { member -> member.entity.uniqueID == it.owner }
+            host?.takeIf { member -> member.audio?.state?.playing == true }
+                ?: candidates.firstOrNull { member -> member.audio?.state?.playing == true }
+                ?: host
                 ?: candidates.firstOrNull()
-            speaker?.takeUnless { it === player }?.let { target(it, now, 1f, true) }
-        } else null
+        }
+        val group = speaker?.takeIf { it !== player && player.prefs.hearRoom }?.let { target(it, now, 1f, true) }
         val nearbyTarget = if (group == null && nearby && player.prefs.hearNearby) {
             val entity = player.entity
             players.values.asSequence().filter { it !== player && it.prefs.shareNearby && it.entity.dimension == entity.dimension &&
@@ -223,10 +259,16 @@ object ListeningServer {
                 .filter { it.second <= radius.toDouble() * radius }.minByOrNull { it.second }
                 ?.let { (peer, distance) -> target(peer, now, (1.0 - sqrt(distance) / radius).toFloat().coerceIn(0.1f, 1f)) }
         } else null
-        val view = ListenView(rooms.values.map(::describe), player.room, player.invites.mapNotNull { (id, from) ->
+        val playerId = player.entity.uniqueID
+        val peers = players.values.asSequence().filter { candidate ->
+            val candidateId = candidate.entity.uniqueID
+            candidate !== player && (room == null || candidateId !in room.members &&
+                (room.owner == playerId || candidateId !in room.removedMembers))
+        }.take(128).map(::peer).toList()
+        val joinedMembers = room?.let { ListenRoomMembers(it.owner.toString(), playerId.toString(), members.map(::peer), speaker === player) }
+        val view = ListenView(visibleRooms(player).map(::describe), player.room, player.invites.mapNotNull { (id, from) ->
             rooms[id]?.let { ListenInvite(describe(it), from) }
-        }, players.values.asSequence().filter { it !== player }.map { peer(it) }.take(128).toList(),
-            group ?: nearbyTarget, radius)
+        }, peers, group ?: nearbyTarget, radius, joinedMembers)
         ListeningChannel.toClient(player.entity, ListenPacket("view", view = view))
     }
 
@@ -243,7 +285,7 @@ object ListeningServer {
 
     private class RoomCommand : CommandBase() {
         override fun getCommandName() = "dangomusic"
-        override fun getCommandUsage(sender: ICommandSender) = "/dangomusic <list|create|join|leave|invite|accept|decline>"
+        override fun getCommandUsage(sender: ICommandSender) = "/dangomusic <list|create|join|leave|invite|accept|decline|kick|transfer>"
         override fun getRequiredPermissionLevel() = 0
         override fun processCommand(sender: ICommandSender, args: Array<String>) {
             val entity = sender as? EntityPlayerMP
@@ -254,7 +296,7 @@ object ListeningServer {
             }
             val action = args.firstOrNull()?.lowercase(Locale.ROOT) ?: "list"
             if (action == "list") {
-                val names = rooms.values.joinToString(", ") { it.name }
+                val names = visibleRooms(player).joinToString(", ") { it.name }
                 if (names.isEmpty()) sender.addChatMessage(ChatComponentTranslation("fmusic.listening.empty"))
                 else sender.addChatMessage(ChatComponentText(names))
                 return

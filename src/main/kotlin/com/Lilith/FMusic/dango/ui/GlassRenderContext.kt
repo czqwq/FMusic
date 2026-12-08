@@ -43,8 +43,11 @@ class GlassRenderContext : GuiCanvas {
     override fun begin(captureBackdrop: Boolean, mouseX: Int, mouseY: Int) {
         snapshot = GlStateSnapshot()
         GL20.glUseProgram(0)
-        val b = backdrop ?: GlassBackdrop().also { backdrop = it }
-        if (captureBackdrop) b.capture()
+        glassEnabled = captureBackdrop
+        if (captureBackdrop) {
+            val b = backdrop ?: GlassBackdrop().also { backdrop = it }
+            b.capture()
+        }
 
         GL11.glEnable(GL11.GL_BLEND)
         GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA)
@@ -55,8 +58,10 @@ class GlassRenderContext : GuiCanvas {
         _mouseY = mouseY
     }
 
+    private var glassEnabled = true
+
     override fun recaptureBackdrop() {
-        backdrop?.capture()
+        if (glassEnabled) backdrop?.capture()
     }
 
     override fun end() {
@@ -194,6 +199,11 @@ class GlassRenderContext : GuiCanvas {
     override fun drawGlass(bounds: LayoutBounds, style: GlassStyle) {
         if (style.shadow.size > 0f) {
             drawShape(bounds, ShapeStyle(Color.TRANSPARENT, style.radius, shadow = style.shadow))
+        }
+
+        if (!glassEnabled) {
+            drawShape(bounds, ShapeStyle(Theme.SOLID_WINDOW, style.radius, 1f, Color(1f, 1f, 1f, 0.10f)))
+            return
         }
 
         val backdrop = this.backdrop

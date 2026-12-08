@@ -420,8 +420,6 @@ object NeteaseApi {
     // ---------------------------------------------------------------- 搜索
 
     /** 上一次搜索失败的原因（界面上显示）；成功或只是没结果时为空 */
-    @Volatile var lastSearchError: String = ""
-        private set
 
     /** 带登录信息的 cookie 头（weapi 请求用） */
     private fun cookieHeader(): String {
@@ -444,16 +442,19 @@ object NeteaseApi {
      *   2. weapi 加密版 cloudsearch（和网页版一样的请求方式，最不容易被拦）
      *   3. 老的网页搜索 + 详情接口补全
      */
-    fun search(keyword: String, limit: Int = 50): List<NeteaseTrack> {
-        if (keyword.isBlank()) return emptyList()
+    fun search(keyword: String, limit: Int = 50): List<NeteaseTrack> =
+        searchCatalog(keyword, limit, authenticated = true).tracks
+
+    internal fun searchCatalog(keyword: String, limit: Int = 50, authenticated: Boolean): CatalogSearchResult {
+        if (keyword.isBlank()) return CatalogSearchResult(emptyList())
         val q = keyword.trim()
         val errors = mutableListOf<String>()
 
         // 1. cloudsearch
         try {
-            val o = getJson("https://music.163.com/api/cloudsearch/pc?s=" + enc(q) + "&type=1&offset=0&limit=$limit")
+            val o = getJson("https://music.163.com/api/cloudsearch/pc?s=" + enc(q) + "&type=1&offset=0&limit=$limit", authenticated)
             val songs = songsOf(o)
-            if (!songs.isNullOrEmpty()) return done(songs)
+            if (!songs.isNullOrEmpty()) return CatalogSearchResult(songs)
             if (songs == null) errors += "cloudsearch " + codeOf(o)
         } catch (e: Exception) {
             errors += "cloudsearch " + e.javaClass.simpleName
@@ -469,11 +470,12 @@ object NeteaseApi {
                 addProperty("total", "true")
                 addProperty("csrf_token", "")
             }.toString()
-            val res = NeteaseLogin.weapi("https://music.163.com/weapi/cloudsearch/get/web", body, cookieHeader())
+            val session = if (authenticated) cookieHeader() else "os=pc; appver=2.10.13"
+            val res = NeteaseLogin.weapi("https://music.163.com/weapi/cloudsearch/get/web", body, session)
             val root = res?.first?.let { JsonParser().parse(it) }
             val o = if (root != null && root.isJsonObject) root.asJsonObject else null
             val songs = songsOf(o)
-            if (!songs.isNullOrEmpty()) return done(songs)
+            if (!songs.isNullOrEmpty()) return CatalogSearchResult(songs)
             if (songs == null) errors += "weapi " + codeOf(o)
         } catch (e: Exception) {
             errors += "weapi " + e.javaClass.simpleName
@@ -481,29 +483,29 @@ object NeteaseApi {
 
         // 3. 老接口：先搜 ID，再用详情补全封面、时长
         try {
-            val o = getJson("https://music.163.com/api/search/get/web?s=" + enc(q) + "&type=1&offset=0&limit=$limit")
+            val o = getJson("https://music.163.com/api/search/get/web?s=" + enc(q) + "&type=1&offset=0&limit=$limit", authenticated)
             val basic = songsOf(o)
             if (basic == null) {
                 errors += "web " + codeOf(o)
             } else if (basic.isNotEmpty()) {
                 val detailed = HashMap<Long, NeteaseTrack>()
                 try {
-                    val res = getJson("https://music.163.com/api/song/detail?ids=" + enc(basic.joinToString(",", "[", "]") { it.id.toString() }))
+                    val res = getJson("https://music.163.com/api/song/detail?ids=" + enc(basic.joinToString(",", "[", "]") { it.id.toString() }), authenticated)
                     res?.getAsJsonArray("songs")?.forEach { el ->
                         if (el.isJsonObject) NeteaseTrack.parse(el.asJsonObject)?.let { detailed[it.id] = it }
                     }
                 } catch (_: Exception) {
                 }
-                return done(basic.map { t -> detailed[t.id]?.takeIf { it.coverUrl.isNotEmpty() } ?: t })
+                return CatalogSearchResult(basic.map { t -> detailed[t.id]?.takeIf { it.coverUrl.isNotEmpty() } ?: t })
             }
         } catch (e: Exception) {
             errors += "web " + e.javaClass.simpleName
         }
 
         // 三个接口都没拿到结果：都正常返回只是没歌 → 没有结果；否则显示失败原因
-        lastSearchError = errors.joinToString(", ")
-        if (errors.isNotEmpty()) DangoLogger.warn("NetEase search failed: {}", lastSearchError)
-        return emptyList()
+        val error = errors.joinToString(", ")
+        if (error.isNotEmpty()) DangoLogger.warn("NetEase search failed: {}", error)
+        return CatalogSearchResult(emptyList(), error)
     }
 
     internal fun findSong(id: Long): NeteaseTrack? {
@@ -511,11 +513,6 @@ object NeteaseApi {
         val result = getJson("https://music.163.com/api/song/detail?ids=" + enc("[$id]"))
         return result?.getAsJsonArray("songs")?.firstOrNull()?.takeIf { it.isJsonObject }
             ?.let { NeteaseTrack.parse(it.asJsonObject) }?.takeIf { it.id == id }
-    }
-
-    private fun done(songs: List<NeteaseTrack>): List<NeteaseTrack> {
-        lastSearchError = ""
-        return songs
     }
 
     // ---------------------------------------------------------------- 播放地址
@@ -661,25 +658,28 @@ object NeteaseApi {
 
     private fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8")
 
-    private fun getJson(url: String): JsonObject? {
-        val bytes = request(url, accept = "application/json") ?: return null
+    private fun getJson(url: String, authenticated: Boolean = true): JsonObject? {
+        val bytes = request(url, "application/json", 64 * 1024 * 1024, authenticated) { true } ?: return null
         val root = JsonParser().parse(String(bytes, StandardCharsets.UTF_8))
         return if (root.isJsonObject) root.asJsonObject else null
     }
 
     /** 下载（跟随重定向，包括 http↔https）；只对 music.163.com 带 cookie */
-    fun request(url: String, accept: String = "*/*", maxBytes: Int = 64 * 1024 * 1024, active: () -> Boolean = { true }): ByteArray? = try {
-        requestOnce(url, accept, maxBytes, active)
+    fun request(url: String, accept: String = "*/*", maxBytes: Int = 64 * 1024 * 1024, active: () -> Boolean = { true }): ByteArray? =
+        request(url, accept, maxBytes, authenticated = true, active = active)
+
+    private fun request(url: String, accept: String, maxBytes: Int, authenticated: Boolean, active: () -> Boolean): ByteArray? = try {
+        requestOnce(url, accept, maxBytes, authenticated, active)
     } catch (e: java.net.SocketException) {
         // 网易云偶尔直接把连接断掉（Connection reset）：等一下再试一次，大多就好了
         if (!(e.message ?: "").contains("reset", ignoreCase = true)) throw e
         if (!active()) throw java.util.concurrent.CancellationException()
         DangoLogger.warn("NetEase connection reset, retrying once")
         Thread.sleep(400)
-        requestOnce(url, accept, maxBytes, active)
+        requestOnce(url, accept, maxBytes, authenticated, active)
     }
 
-    private fun requestOnce(url: String, accept: String, maxBytes: Int, active: () -> Boolean): ByteArray? {
+    private fun requestOnce(url: String, accept: String, maxBytes: Int, authenticated: Boolean, active: () -> Boolean): ByteArray? {
         var current = url
         repeat(6) {
             if (!active()) throw java.util.concurrent.CancellationException()
@@ -693,7 +693,7 @@ object NeteaseApi {
                 conn.setRequestProperty("Accept-Encoding", "identity")
                 if (URL(current).host.endsWith("music.163.com")) {
                     conn.setRequestProperty("Referer", "https://music.163.com/")
-                    val c = cookie()
+                    val c = if (authenticated) cookie() else ""
                     conn.setRequestProperty("Cookie", if (c.isEmpty()) "os=pc; appver=2.10.13" else "$c; os=pc; appver=2.10.13")
                 }
                 val code = conn.responseCode

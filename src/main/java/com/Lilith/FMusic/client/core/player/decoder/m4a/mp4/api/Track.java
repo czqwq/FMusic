@@ -340,6 +340,10 @@ public abstract class Track {
         return currentFrame < frames.size();
     }
 
+    public long getTimeScale() {
+        return mdhd.getTimeScale();
+    }
+
     // reading
 
     /**

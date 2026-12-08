@@ -8,6 +8,8 @@ import com.Lilith.FMusic.dango.utils.Color
  * 所有尺寸都是"逻辑像素"，整个菜单会按屏幕大小统一缩放。
  */
 object Theme {
+    val SOLID_BACKGROUND = Color.fromHex("#73767C")
+    val SOLID_WINDOW = Color(0.16f, 0.17f, 0.19f, 0.96f)
     // ---- 布局 ----
     const val MENU_WIDTH = 880f
     const val MENU_HEIGHT = 560f

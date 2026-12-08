@@ -6,6 +6,9 @@ import javazoom.jl.decoder.Bitstream
 import javazoom.jl.decoder.Decoder
 import javazoom.jl.decoder.SampleBuffer
 import com.Lilith.FMusic.client.core.player.decoder.ogg.jcraft.jorbis.DangoVorbis
+import com.Lilith.FMusic.client.core.player.decoder.IDecoder
+import com.Lilith.FMusic.client.core.player.decoder.m4a.FragmentedM4ADecoder
+import com.Lilith.FMusic.client.core.player.decoder.m4a.M4ADecoder
 
 /** 分块解码，MP3、Vorbis 和 FLAC 共用后面的音量、鼓点、混响和音频输出。 */
 internal interface AudioDecoder : Closeable {
@@ -48,9 +51,49 @@ internal interface AudioDecoder : Closeable {
             "ogg-vorbis" -> Vorbis(bytes)
             "ogg-opus" -> throw SourceAccessException("Ogg Opus audio is not supported yet.")
             "ogg" -> throw SourceAccessException("Unrecognized Ogg audio encoding.")
+            "mp4" -> M4a(
+                if (Mp3Probe.isFragmentedMp4(bytes)) FragmentedM4ADecoder(bytes)
+                else M4ADecoder.open(bytes)
+            )
             else -> Mp3(bytes)
         }
     }
+}
+
+/** AAC in an ordinary (non-fragmented) M4A/MP4 container. The old FMusic decoder already
+ * produces signed 16-bit PCM; adapting it here lets the native callback output and Dango
+ * processing chain share the same decoder result without buffering the complete song. */
+private class M4a(private val decoder: IDecoder) : AudioDecoder {
+    init {
+        try {
+            check(decoder.set()) { "Empty AAC track" }
+        } catch (e: Exception) {
+            try { decoder.close() } catch (failure: Exception) { e.addSuppressed(failure) }
+            throw e
+        }
+    }
+
+    private val rate = decoder.outputFrequency
+    private val channels = decoder.outputChannels
+    override fun read(): AudioDecoder.Frame? {
+        val pack = decoder.decodeFrame() ?: return null
+        val length = pack.len.coerceAtMost(pack.buff.size)
+        check(rate in 8000..192000 && channels in 1..2 && length > 0 && length % 2 == 0) { "Unsupported M4A audio format" }
+        val pcm = ShortArray(length / 2)
+        for (i in pcm.indices) {
+            val p = i * 2
+            pcm[i] = ((pack.buff[p].toInt() and 255) or (pack.buff[p + 1].toInt() shl 8)).toShort()
+        }
+        check(pcm.size % channels == 0) { "Invalid M4A PCM frame" }
+        return AudioDecoder.Frame(pcm, pcm.size, rate, channels)
+    }
+    override fun skipTo(ms: Long, active: () -> Boolean): Float =
+        if (ms > 0 && active() && decoder is FragmentedM4ADecoder) {
+            decoder.seekMillis(ms.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).toFloat()
+        } else {
+            super.skipTo(ms, active)
+        }
+    override fun close() = decoder.close()
 }
 
 private class Mp3(bytes: ByteArray) : AudioDecoder {

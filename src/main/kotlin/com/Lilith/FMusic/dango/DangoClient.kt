@@ -38,8 +38,8 @@ object DangoClient {
 
     /** 平台层打开播放器界面时用：新建一个播放器界面，[close] 由平台层提供（关掉这个界面） */
     @JvmStatic
-    fun newMusicScreen(close: () -> Unit): MusicScreen =
-        MusicScreen(DangoMusic.instance.moduleManager.get(NeteaseMusicModule::class.java), close)
+    fun newMusicScreen(close: () -> Unit, openPointSong: () -> Unit): MusicScreen =
+        MusicScreen(DangoMusic.instance.moduleManager.get(NeteaseMusicModule::class.java), close, openPointSong)
 
     @JvmStatic
     fun renderMainMenuNowPlaying() {

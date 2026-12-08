@@ -160,16 +160,34 @@ public class NetiApiMain implements IMusicApi {
      * @return 结果
      */
     public String getPlayUrl(String id) {
+        TrialInfoObj result = resolvePlayUrl(id, "exhigh", "aac");
+        return result == null ? null : result.getUrl();
+    }
+
+    @Override
+    public String getPlayUrl(String id, com.Lilith.FMusic.network.PointSongQuality quality) {
+        String level;
+        switch (quality) {
+            case STANDARD: level = "standard"; break;
+            case HIGH: level = "exhigh"; break;
+            case LOSSLESS: level = "lossless"; break;
+            default: return null;
+        }
+        TrialInfoObj result = resolvePlayUrl(id, level, quality == com.Lilith.FMusic.network.PointSongQuality.LOSSLESS
+            ? "flac" : "aac");
+        return result == null ? null : result.getFullQualityUrl(quality);
+    }
+
+    private TrialInfoObj resolvePlayUrl(String id, String level, String encoding) {
         JsonObject params = new JsonObject();
         params.addProperty("ids", "[" + id + "]");
-        params.addProperty("level", "exhigh");
-        params.addProperty("encodeType", "aac");
+        params.addProperty("level", level);
+        params.addProperty("encodeType", encoding);
         HttpResObj res = NetApiHttpClient
             .post("https://music.163.com/weapi/song/enhance/player/url/v1", params, EncryptType.WEAPI, null);
         if (res != null && res.ok) {
             try {
-                TrialInfoObj obj = FMusic.gson.fromJson(res.data, TrialInfoObj.class);
-                return obj.getUrl();
+                return FMusic.gson.fromJson(res.data, TrialInfoObj.class);
             } catch (Exception e) {
                 FMusic.log.data(StatCollector.translateToLocalFormatted("fmusic.log.netapi.play_parse_err", res.data));
                 e.printStackTrace();

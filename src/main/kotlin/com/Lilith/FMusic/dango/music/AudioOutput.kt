@@ -122,8 +122,8 @@ internal object AudioOutputDevices {
         return listOf(info.name, info.vendor, info.description, info.version).joinToString("") { "${it.length}:$it" }
     }
 
-    const val MODE_DIRECTSOUND = 3
-    const val MODE_WASAPI = 4
+    const val MODE_DIRECTSOUND = AudioOutputMode.DIRECTSOUND
+    const val MODE_WASAPI = AudioOutputMode.WASAPI
 }
 
 /**

@@ -1,5 +1,18 @@
 package com.Lilith.FMusic.server.network;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.WeakHashMap;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.network.INetHandler;
 import net.minecraft.network.NetHandlerPlayServer;
@@ -9,11 +22,20 @@ import org.apache.logging.log4j.Logger;
 
 import com.Lilith.FMusic.api.AddResult;
 import com.Lilith.FMusic.api.FMusicApi;
+import com.Lilith.FMusic.api.VoteInfo;
+import com.Lilith.FMusic.codec.MusicPack;
 import com.Lilith.FMusic.network.PointSongChannel;
+import com.Lilith.FMusic.network.PointSongQuality;
 import com.Lilith.FMusic.server.FMusicServer;
 import com.Lilith.FMusic.server.core.FMusic;
+import com.Lilith.FMusic.server.core.IMusicApi;
 import com.Lilith.FMusic.server.core.command.PermissionList;
 import com.Lilith.FMusic.server.core.saves.SaveTask;
+import com.Lilith.FMusic.server.core.music.PlayMusic;
+import com.Lilith.FMusic.server.core.music.PlayRuntime;
+import com.Lilith.FMusic.server.core.music.LyricSave;
+import com.Lilith.FMusic.server.core.objs.music.LyricItemObj;
+import com.Lilith.FMusic.server.core.objs.music.SongInfoObj;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.network.FMLNetworkEvent;
@@ -39,6 +61,19 @@ import cpw.mods.fml.common.network.internal.FMLProxyPacket;
 public class PointSongServerHandler {
 
     private static final Logger LOGGER = LogManager.getLogger("FMusic PointSong");
+    private static final ThreadPoolExecutor QUALITY_IO = new ThreadPoolExecutor(
+        2, 2, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(12),
+        task -> {
+            Thread thread = new Thread(task, "FMusic-Quality");
+            thread.setDaemon(true);
+            return thread;
+        });
+
+    private final Map<PointSongQuality, CompletableFuture<MusicPack.PlayMusicPack>> qualityLinks =
+        new EnumMap<>(PointSongQuality.class);
+    private final Map<EntityPlayerMP, Long> lastState = new WeakHashMap<>();
+    private final Map<EntityPlayerMP, Long> lastQuality = new WeakHashMap<>();
+    private MusicPack.PlayMusicPack qualityPlayback;
 
     @SubscribeEvent
     public void onServerPacket(final FMLNetworkEvent.ServerCustomPacketEvent evt) {
@@ -50,7 +85,7 @@ public class PointSongServerHandler {
         try {
             msg = PointSongChannel.read(evt.packet);
             // 同一个信道上还有能力包/结果包的方向, 服务端只关心点歌请求
-            if (msg == null || msg.type != PointSongChannel.TYPE_REQUEST) {
+            if (msg == null) {
                 return;
             }
             player = playerOf(evt.packet);
@@ -58,10 +93,33 @@ public class PointSongServerHandler {
             LOGGER.warn("[PointSong] failed to read an incoming packet", t);
             return;
         }
-        if (player == null) {
+        if (player == null || FMusic.side == null) {
             return;
         }
 
+        if (msg.type == PointSongChannel.TYPE_STATE_REQUEST) {
+            FMusic.side.runTask(() -> {
+                if (!allow(lastState, player, 400)) return;
+                try {
+                    sendState(player, msg.lyricRevision);
+                } catch (RuntimeException e) {
+                    LOGGER.warn("Could not send the FMusic queue snapshot", e);
+                }
+            });
+            return;
+        }
+        if (msg.type == PointSongChannel.TYPE_QUALITY_REQUEST) {
+            FMusic.side.runTask(() -> requestQuality(player, msg));
+            return;
+        }
+        if (msg.type == PointSongChannel.TYPE_ACTION_REQUEST) {
+            final String apiId = msg.apiId == null ? "" : msg.apiId.trim();
+            final String musicId = msg.musicId == null ? "" : msg.musicId.trim();
+            final String name = player.getCommandSenderName();
+            FMusic.side.runTask(() -> action(player, name, msg.action, apiId, musicId));
+            return;
+        }
+        if (msg.type != PointSongChannel.TYPE_REQUEST) return;
         final String apiId = msg.apiId == null ? "" : msg.apiId.trim();
         final String musicId = msg.musicId == null ? "" : msg.musicId.trim();
         if (apiId.isEmpty() || musicId.isEmpty()) {
@@ -78,6 +136,124 @@ public class PointSongServerHandler {
         } catch (Throwable t) {
             LOGGER.warn("[PointSong] failed to schedule a request", t);
         }
+    }
+
+    private static void action(EntityPlayerMP player, String name, byte action, String apiId, String musicId) {
+        try {
+            if (FMusic.getConfig().needPermission) {
+                String permission = action == PointSongChannel.ACTION_PUSH ? PermissionList.PERMISSION_PUSH : PermissionList.PERMISSION_VOTE;
+                if (!FMusic.side.checkPermission(player, permission)) {
+                    PointSongChannel.sendActionResult(player, PointSongChannel.STATUS_PERMISSION_DENIED, "permission denied");
+                    return;
+                }
+            }
+            AddResult result;
+            switch (action) {
+                case PointSongChannel.ACTION_SWITCH: result = FMusicApi.startSwitchVote(name); break;
+                case PointSongChannel.ACTION_PUSH: result = FMusicApi.startPushVote(apiId, musicId, name); break;
+                case PointSongChannel.ACTION_AGREE: result = FMusicApi.agreeVote(name); break;
+                case PointSongChannel.ACTION_CANCEL_SWITCH: result = FMusicApi.cancelVote(name, false)
+                    ? AddResult.success(null) : AddResult.failure(AddResult.Status.INVALID_ID, "no vote to cancel"); break;
+                case PointSongChannel.ACTION_CANCEL_PUSH: result = FMusicApi.cancelVote(name, true)
+                    ? AddResult.success(null) : AddResult.failure(AddResult.Status.INVALID_ID, "no vote to cancel"); break;
+                default: result = AddResult.failure(AddResult.Status.INVALID_ID, "unknown action");
+            }
+            PointSongChannel.sendActionResult(player, result.status.name(), result.message == null ? "" : result.message);
+        } catch (Throwable t) {
+            LOGGER.warn("[PointSong] action failed", t);
+            PointSongChannel.sendActionResult(player, AddResult.Status.PARSE_FAILED.name(), "action failed");
+        }
+    }
+
+    private static boolean allow(Map<EntityPlayerMP, Long> rate, EntityPlayerMP player, long intervalMs) {
+        long now = System.nanoTime();
+        Long previous = rate.get(player);
+        if (previous != null && now - previous < TimeUnit.MILLISECONDS.toNanos(intervalMs)) return false;
+        rate.put(player, now);
+        return true;
+    }
+
+    private void requestQuality(EntityPlayerMP player, PointSongChannel.Message msg) {
+        if (!allow(lastQuality, player, 125)) {
+            PointSongChannel.sendQuality(player, msg.serial, null, Collections.emptyMap());
+            return;
+        }
+        MusicPack.PlayMusicPack playback = PlayMusic.playback;
+        SongInfoObj song = PlayMusic.nowPlayMusic;
+        String playerName = player.getCommandSenderName();
+        String name = playerName.toLowerCase(Locale.ROOT);
+        if (playback == null || song == null || song.getPlayerUrl() != null || song.isTrial()
+            || !PlayMusic.getNowPlayPlayer().contains(name)
+            || !Arrays.equals(msg.trackKey, PointSongChannel.trackKey(playback.data))) {
+            PointSongChannel.sendQuality(player, msg.serial, null, Collections.emptyMap());
+            return;
+        }
+        IMusicApi api = FMusic.MUSIC_APIS.get(song.getApi());
+        if (api == null) {
+            PointSongChannel.sendQuality(player, msg.serial, null, Collections.emptyMap());
+            return;
+        }
+        if (qualityPlayback != playback) {
+            qualityPlayback = playback;
+            qualityLinks.clear();
+        }
+        try {
+            qualityLinks.computeIfAbsent(msg.quality, quality -> CompletableFuture.supplyAsync(
+                () -> resolveQuality(api, song.getId(), quality), QUALITY_IO))
+                .whenComplete((variant, error) -> FMusic.side.runTask(() -> {
+                    if (PlayMusic.playback == playback && PlayMusic.getNowPlayPlayer().contains(name)
+                        && FMusic.side.getPlayer(playerName) == player) {
+                        PointSongChannel.sendQuality(player, msg.serial, variant == null ? null : variant.data,
+                            variant == null ? Collections.emptyMap() : variant.headers);
+                    }
+                }));
+        } catch (RejectedExecutionException e) {
+            PointSongChannel.sendQuality(player, msg.serial, null, Collections.emptyMap());
+        }
+    }
+
+    private static MusicPack.PlayMusicPack resolveQuality(IMusicApi api, String id, PointSongQuality quality) {
+        try {
+            String url = api.getPlayUrl(id, quality);
+            return url == null || url.isEmpty() ? null
+                : new MusicPack.PlayMusicPack(url, PlayRuntime.resolvePlayHeaders(api, id, url));
+        } catch (RuntimeException e) {
+            LOGGER.warn("Could not resolve {} quality for {} ({})", quality, api.getId(), e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private static void sendState(EntityPlayerMP player, long clientRevision) {
+        PointSongChannel.Snapshot snapshot = new PointSongChannel.Snapshot();
+        SongInfoObj now = PlayMusic.nowPlayMusic;
+        snapshot.current = item(now);
+        snapshot.positionMs = PlayMusic.musicNowTime;
+        snapshot.durationMs = now == null ? 0L : now.getLength();
+        snapshot.queue = new ArrayList<>();
+        for (SongInfoObj song : PlayMusic.getList()) snapshot.queue.add(item(song));
+        VoteInfo vote = FMusicApi.getCurrentVote();
+        if (vote != null) {
+            PointSongChannel.Vote v = new PointSongChannel.Vote();
+            v.type = vote.type == VoteInfo.Type.SWITCH ? PointSongChannel.ACTION_SWITCH : PointSongChannel.ACTION_PUSH;
+            v.api = vote.api; v.id = vote.id; v.sender = vote.sender; v.agree = vote.agreeCount;
+            v.need = vote.needCount; v.remain = vote.remainSeconds; v.queued = vote.queuedCount; snapshot.vote = v;
+        }
+        LyricSave lyric = now == null ? null : PlayMusic.lyric;
+        snapshot.lyricRevision = lyric == null ? 0L : lyric.getRevision();
+        if (clientRevision != snapshot.lyricRevision) {
+            snapshot.lyrics = new ArrayList<>();
+            if (lyric != null) {
+                for (LyricItemObj line : lyric.getLines()) {
+                    snapshot.lyrics.add(new PointSongChannel.LyricLine(line.start, line.lyric, line.tlyric));
+                }
+            }
+        }
+        PointSongChannel.sendState(player, snapshot);
+    }
+
+    private static PointSongChannel.Item item(SongInfoObj song) {
+        if (song == null) return null;
+        return new PointSongChannel.Item(song.getApi(), song.getId(), song.getName(), song.getAuthor(), song.getCall(), song.getLength());
     }
 
     /**

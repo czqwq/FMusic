@@ -4,6 +4,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import com.Lilith.FMusic.dango.music.PointSongBridge;
+import com.Lilith.FMusic.client.core.FMusicCore;
+import com.Lilith.FMusic.client.pointsong.PointSongState;
 import com.Lilith.FMusic.network.PointSongChannel;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
@@ -36,10 +38,18 @@ public class ClientPointSongHandler {
             if (msg == null) return;
             if (msg.type == PointSongChannel.TYPE_FEATURE) {
                 // 进服时服务端告诉我们它支不支持点歌
-                PointSongBridge.onFeature(msg.supported);
+                PointSongState.feature(msg.supported, msg.panel);
+                FMusicCore.syncPointSongQuality();
             } else if (msg.type == PointSongChannel.TYPE_RESULT) {
                 // 服务端处理完一次点歌请求的结果 (SUCCESS / 各种失败码)
                 PointSongBridge.onResult(msg.status, msg.songName, msg.author);
+                PointSongState.onResult(msg.status, msg.songName, msg.author);
+            } else if (msg.type == PointSongChannel.TYPE_STATE) {
+                PointSongState.onState(msg);
+            } else if (msg.type == PointSongChannel.TYPE_ACTION_RESULT) {
+                PointSongState.onAction(msg);
+            } else if (msg.type == PointSongChannel.TYPE_QUALITY_RESULT) {
+                FMusicCore.onPointSongQuality(msg);
             }
         } catch (Throwable t) {
             LOGGER.warn("Dropped an unreadable point-song packet", t);

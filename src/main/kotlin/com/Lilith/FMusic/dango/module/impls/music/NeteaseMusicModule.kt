@@ -52,6 +52,9 @@ class NeteaseMusicModule : Module() {
     @ModuleValue("Volume", "Playback volume")
     private val volume = FloatValue(0f, 1f, 0.2f, 2)
 
+    @ModuleValue("Liquid glass background", "Use the liquid glass background in the Dango player; off uses a solid gray background")
+    internal val liquidGlassBackground = BooleanValue(true)
+
     @ModuleValue("Audio quality", "Audio quality for QQ Music and Kugou; switching reloads the current song")
     // 默认高音质：和加音质设置之前的行为一致（优先 320 kbps），标准档才是显式选的 128k。
     private val audioQuality = IntValue(0, 2, 1)

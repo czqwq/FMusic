@@ -8,7 +8,7 @@ internal object Mp3Probe {
     }
 
     fun kind(bytes: ByteArray): String {
-        fun tag(offset: Int, text: String) = bytes.size >= offset + text.length && text.indices.all { bytes[offset + it].toInt() and 255 == text[it].toInt() }
+        fun tag(offset: Int, text: String) = bytes.size >= offset + text.length && text.indices.all { bytes[offset + it].toInt() and 255 == text[it].code }
         return when {
             tag(0, "fLaC") -> "flac"
             tag(0, "OggS") -> {
@@ -27,4 +27,32 @@ internal object Mp3Probe {
             else -> "unknown"
         }
     }
+
+    /** Top-level moof boxes identify the fragmented MP4 layout used by DASH/fMP4. */
+    fun isFragmentedMp4(bytes: ByteArray): Boolean {
+        if (kind(bytes) != "mp4") return false
+        var offset = 0
+        val limit = bytes.size
+        while (offset <= limit - 8) {
+            val size32 = readU32(bytes, offset)
+            val type = String(bytes, offset + 4, 4, Charsets.ISO_8859_1)
+            if (type == "moof") return true
+            val header = if (size32 == 1L) 16 else 8
+            if (size32 == 1L && offset > limit - 16) break
+            val size = if (size32 == 1L) readU64(bytes, offset + 8) else size32
+            if (size == 0L) break
+            if (size < header || size > limit - offset) break
+            offset += size.toInt()
+        }
+        return false
+    }
+
+    private fun readU32(bytes: ByteArray, offset: Int): Long =
+        ((bytes[offset].toLong() and 255L) shl 24) or
+            ((bytes[offset + 1].toLong() and 255L) shl 16) or
+            ((bytes[offset + 2].toLong() and 255L) shl 8) or
+            (bytes[offset + 3].toLong() and 255L)
+
+    private fun readU64(bytes: ByteArray, offset: Int): Long =
+        (readU32(bytes, offset) shl 32) or readU32(bytes, offset + 4)
 }

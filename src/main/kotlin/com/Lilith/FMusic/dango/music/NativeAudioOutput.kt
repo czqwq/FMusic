@@ -14,6 +14,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
+internal fun openNativePcmOutput(mode: Int, device: String, rate: Int, channels: Int, bufferMs: Int): AudioOutput =
+    if (JniAudioLibrary.available || mode == AudioOutputMode.ASIO || mode == AudioOutputMode.NATIVE) {
+        JniCallbackOutput.open(mode, device, rate, channels, bufferMs)
+    } else {
+        NativeAudioOutput.open(mode, device, rate, channels, bufferMs)
+    }
+
 /** Prefer native callbacks; retain the isolated OpenAL worker when the JNI library is unavailable. */
 internal object NativeAudioDevices {
     data class Device(val key: String, val label: String)

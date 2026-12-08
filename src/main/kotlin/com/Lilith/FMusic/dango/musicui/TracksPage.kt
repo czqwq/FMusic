@@ -688,15 +688,9 @@ internal class TracksPage(private val screen: MusicScreen) {
                 } else {
                     ui.text("${i + 1}", row.x + (if (reorder) 17f else 12f), row.y + 15f, 11f, Theme.TEXT_TERTIARY)
                 }
-                val thumb = LayoutBounds(row.x + 46f, row.y + 4f, row.height - 8f, row.height - 8f)
-                ui.drawCover(thumb, CoverCache.trackRounded(t, 0.15f), 6f)
-                val tx = thumb.right + 12f
-                val durW = 44f
-                val avail = row.right - durW - 12f - tx
-                ui.text(ui.trim(t.name, avail, 13f), tx, row.y + 7f, 13f, if (isCur) RED else Theme.TEXT_PRIMARY)
-                drawArtistLinks(screen, t, tx, row.y + 23f, avail, 11f, Theme.TEXT_SECONDARY, clipArea)
-                val d = fmtTime(t.durationMs)
-                ui.text(d, row.right - 12f - ui.width(d, 11f), row.y + 15f, 11f, Theme.TEXT_TERTIARY)
+                ui.trackRow(row, t, isCur) { x, y, width ->
+                    drawArtistLinks(screen, t, x, y, width, 11f, Theme.TEXT_SECONDARY, clipArea)
+                }
                 ui.hits += row.intersect(clipArea) to {
                     selPress.v -= 6f
                     playFrom(all, i)

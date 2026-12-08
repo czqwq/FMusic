@@ -48,6 +48,12 @@ import com.Lilith.FMusic.client.core.player.decoder.m4a.mp4.boxes.impl.Progressi
  */
 public class MP4Container {
 
+    public static final class RandomAccessRequired extends IOException {
+        public RandomAccessRequired() {
+            super("MP4 media data precedes the sample table");
+        }
+    }
+
     static {
         Logger log = Logger.getLogger("MP4 API");
         for (Handler h : log.getHandlers()) {
@@ -104,7 +110,7 @@ public class MP4Container {
                 if (pdin == null) pdin = (ProgressiveDownloadInformationBox) box;
             } else if (type == BoxTypes.MEDIA_DATA_BOX) {
                 if (moovFound) break;
-                else if (!in.hasRandomAccess()) throw new MP4Exception("movie box at end of file, need random access");
+                else if (!in.hasRandomAccess()) throw new RandomAccessRequired();
             }
         }
     }
@@ -139,5 +145,10 @@ public class MP4Container {
 
     public List<Box> getBoxes() {
         return Collections.unmodifiableList(boxes);
+    }
+
+    /** Release the underlying stream/file after the caller has finished decoding. */
+    public void close() throws IOException {
+        in.close();
     }
 }

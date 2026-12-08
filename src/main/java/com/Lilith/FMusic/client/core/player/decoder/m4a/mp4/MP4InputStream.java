@@ -93,16 +93,20 @@ public class MP4InputStream {
             b[off] = (byte) peeked;
             peeked = -1;
             read++;
+            offset++;
         }
 
         while (read < len) {
             if (in != null) i = in.read(b, off + read, len - read);
             else if (fin != null) i = fin.read(b, off + read, len - read);
             if (i < 0) throw new EOFException();
-            else read += i;
+            if (i == 0) {
+                b[off + read++] = (byte) read();
+            } else {
+                read += i;
+                offset += i;
+            }
         }
-
-        offset += read;
     }
 
     /**
@@ -281,18 +285,30 @@ public class MP4InputStream {
      *                     stream has been closed, or if some other I/O error occurs.
      */
     public void skipBytes(final long n) throws IOException {
-        long l = 0;
+        if (n < 0) throw new IOException("Negative MP4 skip");
+        if (fin != null) {
+            long position = fin.getFilePointer();
+            if (n > fin.length() - position) throw new EOFException();
+            fin.seek(position + n);
+            return;
+        }
+        long left = n;
         if (peeked >= 0 && n > 0) {
             peeked = -1;
-            l++;
+            left--;
+            offset++;
         }
 
-        while (l < n) {
-            if (in != null) l += in.skip((n - l));
-            else if (fin != null) l += fin.skipBytes((int) (n - l));
+        while (left > 0) {
+            long skipped = in.skip(left);
+            if (skipped == 0) {
+                read();
+                left--;
+            } else {
+                offset += skipped;
+                left -= skipped;
+            }
         }
-
-        offset += l;
     }
 
     /**
@@ -342,7 +358,7 @@ public class MP4InputStream {
      */
     public boolean hasLeft() throws IOException {
         final boolean b;
-        if (fin != null) b = fin.getFilePointer() < (fin.length() - 1);
+        if (fin != null) b = fin.getFilePointer() < fin.length();
         else if (peeked >= 0) b = true;
         else {
             final int i = in.read();

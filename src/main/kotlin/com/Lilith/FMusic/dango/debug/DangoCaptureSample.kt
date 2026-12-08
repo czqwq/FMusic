@@ -8,6 +8,7 @@ import com.Lilith.FMusic.dango.music.NeteaseTrack
 import com.Lilith.FMusic.dango.rooms.ListenInvite
 import com.Lilith.FMusic.dango.rooms.ListenPeer
 import com.Lilith.FMusic.dango.rooms.ListenRoom
+import com.Lilith.FMusic.dango.rooms.ListenRoomMembers
 import com.Lilith.FMusic.dango.rooms.ListenSong
 import com.Lilith.FMusic.dango.rooms.ListenState
 import com.Lilith.FMusic.dango.rooms.ListenTarget
@@ -34,11 +35,13 @@ internal class DangoCaptureSample {
     ), "Debug Capture")
 
     private val owner = ListenPeer("host", "Aster")
+    private val speaker = ListenPeer("cove", "Cove")
     private val room = ListenRoom("night", "午夜电台", owner.name, 3)
     private val invite = ListenRoom("works", "工厂 BGM", "Birch", 2)
     val listening = ListenView(listOf(room, invite), room.id, listOf(ListenInvite(invite, "Birch")),
-        listOf(owner, ListenPeer("birch", "Birch"), ListenPeer("cove", "Cove")),
-        ListenSong.from(track)?.let { ListenTarget(owner, ListenState(it, position, true, 1f), 1f, true) })
+        listOf(ListenPeer("birch", "Birch")),
+        ListenSong.from(track)?.let { ListenTarget(speaker, ListenState(it, position, true, 1f), 1f, true) },
+        joinedMembers = ListenRoomMembers(owner.id, owner.id, listOf(owner, speaker, ListenPeer("reed", "Reed")), false))
 
     private val morning = NeteaseTrack(102, "海边早班车", listOf("Cove"), 142_000, "")
     private val moon = NeteaseTrack(103, "Moonlit Factory", listOf("Birch"), 199_000, "")

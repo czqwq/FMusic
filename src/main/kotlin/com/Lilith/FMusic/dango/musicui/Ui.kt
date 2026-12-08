@@ -34,9 +34,10 @@ internal fun caretVisible(): Boolean = (System.currentTimeMillis() / 500) % 2 ==
  * 播放器界面共用的绘制工具和每帧状态（鼠标位置、缩放、点击区域、切页动画）。
  * 各个页面 / 部件都通过它来画东西、登记点击区域。
  */
-internal class Ui {
-
-    val ctx: GuiCanvas get() = ScreenState.context!!
+internal class Ui(
+    private val canvas: () -> GuiCanvas = { ScreenState.context!! },
+) {
+    val ctx: GuiCanvas get() = canvas()
 
     /** 界面缩放：按 1280×800 的逻辑分辨率画，再整体缩放到窗口 */
     var scale = 1f

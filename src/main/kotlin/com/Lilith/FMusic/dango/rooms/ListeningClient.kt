@@ -17,6 +17,8 @@ import net.minecraft.util.StatCollector
 
 internal object ListeningClient {
     private data class Incoming(val view: ListenView, val at: Long)
+    data class Reception(val target: ListenTarget, val blockedByPersonalPlayback: Boolean)
+
     @Volatile private var registered: NetworkManager? = null
     @Volatile private var incoming: Incoming? = null
     private var connection: NetworkManager? = null
@@ -26,6 +28,11 @@ internal object ListeningClient {
     private var yieldedPosition: Int? = null
     private var attemptedRoom = ""
     val view: ListenView? get() = incoming?.view
+    var reception: Reception? = null
+        private set
+    val roomListeningDisabled: Boolean get() = prefs?.hearRoom == false
+    val canResumePersonal: Boolean get() = MusicPlayer.current != null && MusicPlayer.state == MusicPlayer.State.PAUSED &&
+        (reception?.target?.room == true || MusicPlayer.isPausedForListening(yieldedPosition))
 
     fun init() {
         ListeningChannel.register(this)
@@ -69,6 +76,15 @@ internal object ListeningClient {
         }
     }
 
+    fun resumePersonal() {
+        val room = view?.joined?.takeIf { it.isNotEmpty() } ?: return
+        if (!canResumePersonal) return
+        ListeningAudio.stop()
+        yieldedPosition = null
+        attemptedRoom = room
+        MusicPlayer.resumePersonalPlayback()
+    }
+
     fun tick() {
         val mc = Minecraft.getMinecraft()
         val network = mc.netHandler?.networkManager?.takeIf { it === registered }
@@ -110,21 +126,26 @@ internal object ListeningClient {
         val fresh = System.nanoTime() - message.at < 6_000_000_000L
         val target = message.view.target?.takeIf { fresh && if (it.room) nextPrefs.hearRoom else nextPrefs.hearNearby }
         val joined = message.view.joined
-        if (joined != attemptedRoom && attemptedRoom.isNotEmpty()) release()
+        val canTakeOver = nextPrefs.hearRoom && module.roomTakeover.get()
+        if (attemptedRoom.isNotEmpty() && (joined != attemptedRoom || !canTakeOver)) release()
         if (joined.isNotEmpty() && target?.state?.playing == true && attemptedRoom != joined &&
-            target.room && module.roomTakeover.get()
+            target.room && canTakeOver
         ) {
             attemptedRoom = joined
             yieldedPosition = MusicPlayer.pauseForListening()
         }
-        if (!nextPrefs.hearRoom || !module.roomTakeover.get()) {
-            if (attemptedRoom.isNotEmpty()) release()
-        }
         val yieldValid = MusicPlayer.isPausedForListening(yieldedPosition)
-        ListeningAudio.follow(target.takeIf { !MusicPlayer.active || yieldValid }, message.at + (-DangoClient.platform.pingMs.coerceIn(0, 2000) * 500_000L))
+        val incomingAudio = target?.let {
+            val pausedInRoom = it.room && MusicPlayer.state == MusicPlayer.State.PAUSED
+            Reception(it, MusicPlayer.active && !yieldValid && !pausedInRoom)
+        }
+        reception = incomingAudio
+        ListeningAudio.follow(incomingAudio?.takeUnless { it.blockedByPersonalPlayback }?.target,
+            message.at - DangoClient.platform.pingMs.coerceIn(0, 2000) * 500_000L)
     }
 
     private fun release() {
+        reception = null
         ListeningAudio.stop()
         MusicPlayer.resumeAfterListening(yieldedPosition)
         yieldedPosition = null

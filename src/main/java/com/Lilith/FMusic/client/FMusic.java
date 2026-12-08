@@ -3,13 +3,13 @@ package com.Lilith.FMusic.client;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
-import java.util.List;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.audio.SoundCategory;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.network.NetHandlerPlayClient;
 import net.minecraft.client.resources.IResource;
+import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.network.NetworkManager;
 import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.ResourceLocation;
@@ -19,6 +19,7 @@ import net.minecraftforge.common.MinecraftForge;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.lwjgl.input.Keyboard;
 
 import com.Lilith.FMusic.client.core.FMusicBridge;
 import com.Lilith.FMusic.client.core.FMusicCore;
@@ -26,10 +27,13 @@ import com.Lilith.FMusic.client.core.render.PictureFrameBuffer;
 import com.Lilith.FMusic.client.core.render.TextFrameBuffer;
 import com.Lilith.FMusic.client.core.render.TextureRender;
 import com.Lilith.FMusic.client.network.ClientPointSongHandler;
-import com.Lilith.FMusic.dango.music.PointSongBridge;
+import com.Lilith.FMusic.client.pointsong.PointSongScreen;
+import com.Lilith.FMusic.client.pointsong.PointSongSettings;
+import com.Lilith.FMusic.client.pointsong.PointSongState;
 import com.Lilith.FMusic.network.PointSongChannel;
 
 import cpw.mods.fml.client.FMLClientHandler;
+import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.event.FMLLoadCompleteEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
@@ -39,16 +43,14 @@ import cpw.mods.fml.common.network.FMLNetworkEvent;
 import cpw.mods.fml.common.network.NetworkRegistry;
 import cpw.mods.fml.relauncher.Side;
 import cpw.mods.fml.relauncher.SideOnly;
-import paulscode.sound.Channel;
-import paulscode.sound.Library;
 import paulscode.sound.SoundSystem;
-import paulscode.sound.libraries.ChannelLWJGLOpenAL;
 
 @SideOnly(Side.CLIENT)
 public class FMusic implements FMusicBridge {
 
     public static final Logger LOGGER = LogManager.getLogger("FMusic Client");
     public static SoundSystem sound;
+    private final KeyBinding pointSongKey = new KeyBinding("key.fmusic.open_pointsong", Keyboard.KEY_F8, "key.categories.fmusic");
 
     public static void runMain(Runnable runnable) {
         FMLClientHandler.instance()
@@ -83,45 +85,10 @@ public class FMusic implements FMusicBridge {
      */
     public void test(final FMLLoadCompleteEvent event) {
         try {
-            Minecraft.getMinecraft()
-                .getSoundHandler();
-
-            if (sound == null) {
-                LOGGER.error("FMusic client init aborted: sound system is not available yet (FMusic.sound == null)");
-                return;
-            }
-
-            Library library = ((IGetSoundHandler) sound).fMusic_Client$getSoundLibrary();
-            if (library == null) {
-                LOGGER.error("FMusic client init aborted: sound library is null (sound system not started)");
-                return;
-            }
-
-            List<Channel> list = ((IGetSound) library).fMusic_Client$getStreamingChannels();
-            if (list == null || list.isEmpty()) {
-                LOGGER.error(
-                    "FMusic client init aborted: sound library has no streaming channel (size={})",
-                    list == null ? "null" : String.valueOf(list.size()));
-                return;
-            }
-
-            // 取最后一个流式声道作为播放用的 OpenAL source
-            Object last = list.get(list.size() - 1);
-            if (!(last instanceof ChannelLWJGLOpenAL)) {
-                LOGGER.error(
-                    "FMusic client init aborted: unexpected channel type {} (expected ChannelLWJGLOpenAL)",
-                    last == null ? "null"
-                        : last.getClass()
-                            .getName());
-                return;
-            }
-            ChannelLWJGLOpenAL channel = (ChannelLWJGLOpenAL) last;
-
-            FMusicCore.init(new File("config").toPath(), this, channel.ALSource);
+            FMusicCore.init(new File("config").toPath(), this);
             FMusicCore.renderInit();
             LOGGER.info(
-                "FMusic client core initialized: streamingChannels={}, picSize={}",
-                list.size(),
+                "FMusic client core initialized: picSize={}",
                 FMusicCore.config == null ? "?" : String.valueOf(FMusicCore.config.picSize));
         } catch (Throwable t) {
             LOGGER.error("FMusic client init failed; music HUD and playback stay disabled", t);
@@ -129,6 +96,8 @@ public class FMusic implements FMusicBridge {
     }
 
     public void preload(final FMLPreInitializationEvent evt) {
+        ClientRegistry.registerKeyBinding(pointSongKey);
+        PointSongSettings.INSTANCE.load(evt.getModConfigurationDirectory().toPath());
         MinecraftForge.EVENT_BUS.register(this);
         FMLCommonHandler.instance()
             .bus()
@@ -167,7 +136,7 @@ public class FMusic implements FMusicBridge {
         com.Lilith.FMusic.client.network.LocalMediaClient.disconnect();
         // 断线后清掉「服务端支持右键点歌」的能力位：否则先连新服再连老服时，会以为老服也支持，
         // 请求发出去没人处理、也不会有结果包回来
-        PointSongBridge.onFeature(false);
+        PointSongState.feature(false, false);
     }
 
     public int getScreenWidth() {
@@ -262,7 +231,8 @@ public class FMusic implements FMusicBridge {
     @SubscribeEvent
     @SideOnly(Side.CLIENT)
     public void onRenderOverlay(final RenderGameOverlayEvent.Pre e) {
-        if (e.type == RenderGameOverlayEvent.ElementType.PORTAL) {
+        if (e.type == RenderGameOverlayEvent.ElementType.PORTAL
+            && !(Minecraft.getMinecraft().currentScreen instanceof PointSongScreen)) {
             FMusicCore.hudUpdate();
         }
     }
@@ -271,6 +241,10 @@ public class FMusic implements FMusicBridge {
     @SideOnly(Side.CLIENT)
     public void onTick(final TickEvent.ClientTickEvent event) {
         if (event.phase == TickEvent.Phase.END) {
+            Minecraft mc = Minecraft.getMinecraft();
+            if (pointSongKey.isPressed() && mc.currentScreen == null && mc.thePlayer != null) {
+                mc.displayGuiScreen(new PointSongScreen(null));
+            }
             FMusicCore.tick();
             com.Lilith.FMusic.client.network.LocalMediaClient.tick();
         }
