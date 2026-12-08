@@ -17,7 +17,9 @@ import org.apache.logging.log4j.LogManager
 /** Independent FMusic streams using the same PCM output implementations as Fancy Music. */
 internal object PointSongAudio {
   data class Routing(val mode: Int, val device: String)
+
   data class Options(val entries: List<Device>, val status: String = "")
+
   data class Device(val key: String, val label: String)
 
   private val log = LogManager.getLogger("FMusic Audio")
@@ -28,8 +30,10 @@ internal object PointSongAudio {
     private set
 
   @JvmStatic fun volume(): Float = PointSongSettings.values.volume / 100f
+
   @JvmStatic
   fun routing(): Routing = PointSongSettings.values.let { Routing(it.outputMode, it.outputDevice) }
+
   @JvmStatic
   fun clearOutput() {
     activeOutput = ""
@@ -43,13 +47,15 @@ internal object PointSongAudio {
             AudioOutputMode.DIRECTSOUND,
             AudioOutputMode.ASIO,
             AudioOutputMode.JAVA_SOUND,
-            AudioOutputMode.GAME)
+            AudioOutputMode.GAME,
+        )
       } else {
         listOf(
             AudioOutputMode.AUTO,
             AudioOutputMode.NATIVE,
             AudioOutputMode.JAVA_SOUND,
-            AudioOutputMode.GAME)
+            AudioOutputMode.GAME,
+        )
       }
 
   fun label(mode: Int): String =
@@ -65,13 +71,15 @@ internal object PointSongAudio {
         AudioOutputMode.JAVA_SOUND ->
             Options(
                 listOf(defaultDevice) +
-                    AudioOutputDevices.forMode(mode).map { Device(it.key, it.label) })
+                    AudioOutputDevices.forMode(mode).map { Device(it.key, it.label) }
+            )
         in AudioOutputMode.DIRECTSOUND..AudioOutputMode.NATIVE -> {
           val snapshot = NativeAudioDevices.snapshot(mode)
           val devices = snapshot.devices.map { Device(it.key, it.label.substringAfter(':')) }
           Options(
               listOf(defaultDevice) + devices,
-              if (snapshot.loading) "Detecting output devices?" else snapshot.error)
+              if (snapshot.loading) "Detecting output devices?" else snapshot.error,
+          )
         }
         else -> Options(listOf(defaultDevice))
       }
@@ -92,7 +100,8 @@ internal object PointSongAudio {
       try {
         val output =
             when (route.mode) {
-              AudioOutputMode.GAME -> LegacyPlatform.openAudioOutput(rate, channels)
+              AudioOutputMode.GAME ->
+                  LegacyPlatform.openAudioOutput(rate, channels)
                       ?: error("Game audio is unavailable")
               AudioOutputMode.JAVA_SOUND -> javaSound(route.device, rate, channels, bufferMs)
               else -> openNativePcmOutput(route.mode, route.device, rate, channels, bufferMs)

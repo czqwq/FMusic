@@ -61,6 +61,12 @@ tasks.processResources {
 // 反而让以后同步上游的 diff 变得没法看。这里把移植过来的文件排除在 spotless 之外。
 spotless {
     kotlin {
+        // The shared script's ktfmt 0.39 parser fails to initialize on Java 25.
+        clearSteps()
+        ktfmt("0.63")
+        trimTrailingWhitespace()
+        leadingTabsToSpaces(4)
+        endWithNewline()
         targetExclude("src/main/kotlin/com/Lilith/FMusic/dango/**")
     }
     java {

@@ -3,4 +3,8 @@
 ## Gradle 验证
 
 - 使用仓库自带的 Gradle Wrapper 和本机现有的 Gradle 缓存。Windows 下从仓库根目录调用 `.\gradlew.bat`。禁止擅自复制 Gradle User Home 或 Wrapper。编译验证须先取得用户或自动审核授权。
-- 如果 Java 25 下的 `spotlessKotlin` 或 `spotlessKotlinApply` 报 `ktfmt 0.39` 的 `Parser` 无法初始化，按 [Spotless 格式化与检查](docs/spotless.md) 用 JDK 21 单独运行该格式化器。Gradle 和 GTNHGradle 插件继续使用 Java 25。
+- 默认的 `spotlessApply` 和 `spotlessCheck` 在 Java 25 上使用项目指定的 `ktfmt 0.63`。首次解析该版本和依赖后，可以用本机缓存离线运行。回归原因及复现命令见 [Spotless 格式化与检查](docs/spotless.md)。
+
+## 原生音频
+
+- 多平台原生库使用 `gh api` 按产物 ID 下载工作流上传的单文件，核对 SHA-256 和架构后放入资源目录，并同步更新清单。具体命令和平台路径见 [原生音频构建说明](tools/native-audio/README.md)。

@@ -53,13 +53,11 @@ internal object PointSongSettings {
               quality =
                   PointSongQuality.values().firstOrNull {
                     it.name == json.get("quality")?.takeIf { !it.isJsonNull }?.asString
-                  }
-                      ?: PointSongQuality.SERVER,
+                  } ?: PointSongQuality.SERVER,
               searchSource =
                   sources.firstOrNull {
                     it.name == json.get("searchSource")?.takeIf { !it.isJsonNull }?.asString
-                  }
-                      ?: MusicSource.NETEASE,
+                  } ?: MusicSource.NETEASE,
               liquidGlass = runCatching { json.get("liquidGlass").asBoolean }.getOrDefault(true),
           )
     } catch (e: Exception) {

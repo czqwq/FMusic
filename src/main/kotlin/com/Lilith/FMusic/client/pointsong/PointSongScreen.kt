@@ -35,7 +35,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
 
   private enum class Menu {
     SOURCE,
-    QUALITY
+    QUALITY,
   }
 
   private data class Search(val query: String, val result: CatalogSearchResult? = null)
@@ -73,7 +73,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     mouseClicked(
         ((box.x + box.width / 2) * width / ui.lw).toInt(),
         ((box.y + box.height / 2) * height / ui.lh).toInt(),
-        0)
+        0,
+    )
     finishVolume()
   }
 
@@ -118,14 +119,19 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     val frame = LayoutBounds(24f, 20f, ui.lw - 48f, ui.lh - 40f)
     val rail =
         LayoutBounds(
-            frame.x + 16f, frame.y + 18f, minOf(204f, frame.width * 0.21f), frame.height - 36f)
+            frame.x + 16f,
+            frame.y + 18f,
+            minOf(204f, frame.width * 0.21f),
+            frame.height - 36f,
+        )
     val footer = LayoutBounds(frame.x + 14f, frame.bottom - 79f, frame.width - 28f, 65f)
     val body =
         LayoutBounds(
             rail.right + 23f,
             frame.y + 22f,
             frame.right - rail.right - 46f,
-            footer.y - frame.y - 32f)
+            footer.y - frame.y - 32f,
+        )
     val prefs = PointSongSettings.values
     val state = PointSongState.snapshot
     ui.hits.clear()
@@ -141,7 +147,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
         ui.card(
             LayoutBounds(0f, 0f, ui.lw, ui.lh),
             if (glass) MENU_BACKGROUND else Theme.SOLID_BACKGROUND,
-            0f)
+            0f,
+        )
         canvas.popTransform()
       } finally {
         canvas.end()
@@ -156,7 +163,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
       ui.card(
           LayoutBounds(rail.right + 11f, frame.y + 24f, 1f, footer.y - frame.y - 32f),
           Theme.HAIRLINE,
-          0f)
+          0f,
+      )
       when (page) {
         Page.QUEUE -> drawQueue(body, state)
         Page.LYRICS -> drawLyrics(body, state)
@@ -203,7 +211,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
         searchBox.x + 30f,
         searchBox.y + 10f,
         12f,
-        if (query.isEmpty() && !editing) Theme.TEXT_TERTIARY else Theme.TEXT_PRIMARY)
+        if (query.isEmpty() && !editing) Theme.TEXT_TERTIARY else Theme.TEXT_PRIMARY,
+    )
     ui.hits += searchBox to { editing = true }
     if (query.isNotBlank()) {
       val enter = LayoutBounds(searchBox.right - 26f, searchBox.y + 4f, 22f, 26f)
@@ -226,9 +235,16 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
           item.x + 17f,
           item.y + 19f,
           15f,
-          if (page == target) RED else Theme.TEXT_SECONDARY)
+          if (page == target) RED else Theme.TEXT_SECONDARY,
+      )
       ui.text(
-          tr(target.title), item.x + 34f, item.y + 11f, 13f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+          tr(target.title),
+          item.x + 34f,
+          item.y + 11f,
+          13f,
+          Theme.TEXT_PRIMARY,
+          Theme.FONT_MEDIUM,
+      )
       ui.hits += item to { navigate(target) }
       captureControls?.add(tr(target.title) to item)
     }
@@ -268,12 +284,16 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
       ui.card(bounds, Theme.CARD, 9f)
       ui.text(
           ui.trim(
-              "$subject  ${vote.agree}/${vote.need}   ${vote.remain}s", bounds.width - 122f, 12f),
+              "$subject  ${vote.agree}/${vote.need}   ${vote.remain}s",
+              bounds.width - 122f,
+              12f,
+          ),
           bounds.x + 14f,
           y + 7f,
           12f,
           Theme.TEXT_PRIMARY,
-          Theme.FONT_SEMIBOLD)
+          Theme.FONT_SEMIBOLD,
+      )
       val details =
           if (title.isEmpty()) PointSongText.format("started by %s", vote.sender)
           else "$title  ?  ${PointSongText.format("started by %s", vote.sender)}"
@@ -282,7 +302,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
           bounds.x + 14f,
           y + 25f,
           11f,
-          Theme.TEXT_SECONDARY)
+          Theme.TEXT_SECONDARY,
+      )
       button(LayoutBounds(bounds.right - 100f, y + 9f, 86f, 30f), tr("Agree")) {
         PointSongState.action(PointSongChannel.ACTION_AGREE)
       }
@@ -295,7 +316,9 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
           list,
           tr(
               if (PointSongState.panel) "The request queue is empty"
-              else "Waiting for the server queue"))
+              else "Waiting for the server queue"
+          ),
+      )
       return
     }
     rows(list, state.queue.size, ROW) { i, row ->
@@ -316,7 +339,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
       item: PointSongChannel.Item,
       right: Float,
       yOffset: Float,
-      left: Float = 14f
+      left: Float = 14f,
   ) {
     val x = row.x + left
     val available = row.width - left - right
@@ -326,10 +349,13 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
         row.y + yOffset,
         13f,
         Theme.TEXT_PRIMARY,
-        Theme.FONT_MEDIUM)
+        Theme.FONT_MEDIUM,
+    )
     val details =
         listOfNotNull(
-                item.author?.takeIf { it.isNotBlank() }, item.requester?.takeIf { it.isNotBlank() })
+                item.author?.takeIf { it.isNotBlank() },
+                item.requester?.takeIf { it.isNotBlank() },
+            )
             .joinToString("  ?  ")
     ui.text(ui.trim(details, available, 11f), x, row.y + yOffset + 18f, 11f, Theme.TEXT_SECONDARY)
   }
@@ -339,7 +365,10 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     button(
         LayoutBounds(body.right - 119f, body.y + 11f, 119f, 30f),
         tr("Follow playback"),
-        selected = followLyrics) { followLyrics = !followLyrics }
+        selected = followLyrics,
+    ) {
+      followLyrics = !followLyrics
+    }
     val list = LayoutBounds(body.x, body.y + 62f, body.width, body.height - 62f)
     val lyrics = state.lyrics
     if (lyrics.isEmpty()) {
@@ -364,7 +393,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
           row.x + 13f,
           row.y + 12f,
           11f,
-          if (selected) RED else Theme.TEXT_TERTIARY)
+          if (selected) RED else Theme.TEXT_TERTIARY,
+      )
       val lineX = row.x + 65f
       val max = row.right - 12f - lineX
       ui.text(
@@ -373,7 +403,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
           row.y + 7f,
           15f,
           if (selected) Theme.TEXT_PRIMARY else Theme.TEXT_SECONDARY,
-          Theme.FONT_SEMIBOLD)
+          Theme.FONT_SEMIBOLD,
+      )
       if (!lyric.translation.isNullOrBlank()) {
         ui.text(ui.trim(lyric.translation, max, 11f), lineX, row.y + 26f, 11f, Theme.TEXT_TERTIARY)
       }
@@ -394,7 +425,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     heading(
         body,
         if (search == null) tr("Search") else PointSongText.format("Search  \"%s\"", search.query),
-        detail)
+        detail,
+    )
     val list = LayoutBounds(body.x, body.y + 72f, body.width, body.height - 72f)
     if (result == null || result.tracks.isEmpty()) {
       setScroll(list, 0f)
@@ -407,13 +439,21 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
       ui.text((i + 1).toString(), row.x + 12f, row.y + 15f, 11f, Theme.TEXT_TERTIARY)
       ui.trackRow(trackArea, track) { x, y, width ->
         ui.text(
-            ui.trim(track.artists.joinToString(" / "), width, 11f), x, y, 11f, Theme.TEXT_SECONDARY)
+            ui.trim(track.artists.joinToString(" / "), width, 11f),
+            x,
+            y,
+            11f,
+            Theme.TEXT_SECONDARY,
+        )
       }
       button(
           LayoutBounds(row.right - 111f, row.y + 7f, 98f, 29f),
           tr("Request"),
           enabled = PointSongState.requests,
-          clip = list) { PointSongState.request(track) }
+          clip = list,
+      ) {
+        PointSongState.request(track)
+      }
     }
   }
 
@@ -434,7 +474,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
         PointSongQuality.values().toList(),
         prefs.quality,
         { tr(it.label) },
-        ::setQuality)
+        ::setQuality,
+    )
     y += 62f
     section(list, y, "Audio output")
     choices(list, y + 22f, modes, prefs.outputMode, { tr(PointSongAudio.label(it)) }) { mode ->
@@ -448,7 +489,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
         y + 22f,
         listOf(true, false),
         prefs.liquidGlass,
-        { tr(if (it) "Liquid glass" else "Grey") }) { glass ->
+        { tr(if (it) "Liquid glass" else "Grey") },
+    ) { glass ->
       PointSongSettings.update { it.copy(liquidGlass = glass) }
     }
     y += 67f
@@ -461,7 +503,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
           list.x + 4f,
           y,
           11f,
-          Theme.TEXT_SECONDARY)
+          Theme.TEXT_SECONDARY,
+      )
       y += 19f
     }
     if (devices.status.isNotBlank()) {
@@ -470,7 +513,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
           list.x + 4f,
           y,
           11f,
-          Theme.TEXT_SECONDARY)
+          Theme.TEXT_SECONDARY,
+      )
       y += 22f
     }
     for (device in devices.entries) {
@@ -495,7 +539,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
       options: List<T>,
       selected: T,
       label: (T) -> String,
-      choose: (T) -> Unit
+      choose: (T) -> Unit,
   ) {
     val step = minOf(126f, list.width / options.size)
     for ((i, option) in options.withIndex()) {
@@ -503,14 +547,17 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
           LayoutBounds(list.x + i * step, y, step - 5f, 30f),
           label(option),
           selected = option == selected,
-          clip = list) { choose(option) }
+          clip = list,
+      ) {
+        choose(option)
+      }
     }
   }
 
   private fun drawFooter(
       bar: LayoutBounds,
       prefs: PointSongSettingsData,
-      state: PointSongState.Snapshot
+      state: PointSongState.Snapshot,
   ) {
     canvas.drawGlass(bar, FOOTER_GLASS)
     val track = state.current
@@ -521,13 +568,15 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
         bar.y + 14f,
         14f,
         Theme.TEXT_PRIMARY,
-        Theme.FONT_SEMIBOLD)
+        Theme.FONT_SEMIBOLD,
+    )
     ui.text(
         ui.trim(track?.author.orEmpty(), titleArea - 26f, 11f),
         bar.x + 17f,
         bar.y + 35f,
         11f,
-        Theme.TEXT_SECONDARY)
+        Theme.TEXT_SECONDARY,
+    )
     val left = bar.x + titleArea
     slider = LayoutBounds(bar.right - 156f, bar.y + 18f, 100f, 30f)
     val gear = LayoutBounds(slider.x - 50f, bar.y + 17f, 38f, 32f)
@@ -538,7 +587,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
       ui.card(
           LayoutBounds(gear.x + (if (i == 1) 23f else 13f) - 2f, y - 2f, 4f, 4f),
           Theme.TEXT_PRIMARY,
-          2f)
+          2f,
+      )
     }
     ui.tip(gear, tr("Settings"), above = true)
     val reported = FMusicCore.pointSongQuality()
@@ -547,8 +597,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     button(
         qualityAnchor,
         qualityLabel,
-        selected =
-            menu == Menu.QUALITY || reported != null && reported != PointSongQuality.SERVER) {
+        selected = menu == Menu.QUALITY || reported != null && reported != PointSongQuality.SERVER,
+    ) {
       menu = Menu.QUALITY
     }
     val qualityTip =
@@ -574,7 +624,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     ui.card(
         LayoutBounds(slider.x + slider.width * amount - 5f, slider.y + 10f, 10f, 10f),
         Theme.TEXT_PRIMARY,
-        5f)
+        5f,
+    )
     ui.text("${prefs.volume}%", slider.right + 9f, slider.y + 7f, 11f, Theme.TEXT_PRIMARY)
     ui.tip(slider, PointSongText.format("Volume %d%%", prefs.volume), above = true)
     val iconX = slider.x - 1f
@@ -627,9 +678,15 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
         body.y,
         28f,
         Theme.TEXT_PRIMARY,
-        Theme.FONT_DISPLAY)
+        Theme.FONT_DISPLAY,
+    )
     ui.text(
-        ui.trim(detail, body.width - inset, 12f), body.x, body.y + 35f, 12f, Theme.TEXT_SECONDARY)
+        ui.trim(detail, body.width - inset, 12f),
+        body.x,
+        body.y + 35f,
+        12f,
+        Theme.TEXT_SECONDARY,
+    )
   }
 
   private fun empty(bounds: LayoutBounds, label: String) {
@@ -663,7 +720,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
         bounds.y + bounds.height / 2f - 6f,
         11f,
         color,
-        Theme.FONT_MEDIUM)
+        Theme.FONT_MEDIUM,
+    )
     if (enabled) ui.hits += hit to action
     if (enabled) captureControls?.add(label to hit)
     if (shown != label) ui.tip(hit, label)
@@ -679,7 +737,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
       area: LayoutBounds,
       size: Int,
       stride: Float,
-      draw: (Int, LayoutBounds) -> Unit
+      draw: (Int, LayoutBounds) -> Unit,
   ) {
     setScroll(area, size * stride)
     ui.beginClip(area)
@@ -692,12 +750,19 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     if (scrollMax > 0f && area.height > 0f) {
       val thumb =
           (area.height * area.height / (size * stride)).coerceIn(
-              minOf(20f, area.height), area.height)
+              minOf(20f, area.height),
+              area.height,
+          )
       ui.card(
           LayoutBounds(
-              area.right - 3f, area.y + (area.height - thumb) * scroll / scrollMax, 3f, thumb),
+              area.right - 3f,
+              area.y + (area.height - thumb) * scroll / scrollMax,
+              3f,
+              thumb,
+          ),
           Theme.HAIRLINE,
-          2f)
+          2f,
+      )
     }
   }
 
@@ -768,7 +833,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
       mouseX: Int,
       mouseY: Int,
       clickedMouseButton: Int,
-      timeSinceLastClick: Long
+      timeSinceLastClick: Long,
   ) {
     if (volumeDrag && clickedMouseButton == 0) setVolume(mouseX * ui.lw / width)
   }
@@ -833,6 +898,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
         Executors.newFixedThreadPool(2) { task ->
           Thread(task, "FMusic-CatalogSearch").apply { isDaemon = true }
         }
+
     private fun tr(text: String) = PointSongText.text(text)
   }
 }

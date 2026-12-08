@@ -17,7 +17,7 @@ internal object PointSongText {
       status: String,
       song: String,
       author: String,
-      translate: (String) -> String = ::text
+      translate: (String) -> String = ::text,
   ): String {
     val label =
         when (status) {

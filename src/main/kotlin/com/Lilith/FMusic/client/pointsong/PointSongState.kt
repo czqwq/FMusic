@@ -8,12 +8,15 @@ object PointSongState {
   @Volatile
   var requests = false
     private set
+
   @Volatile
   var panel = false
     private set
+
   @Volatile
   internal var snapshot = Snapshot()
     private set
+
   @Volatile private var notice: Notice? = null
 
   internal data class Snapshot(
@@ -82,7 +85,9 @@ object PointSongState {
                   "DUPLICATE" -> "You already voted or queued this vote"
                   "INVALID_ID" -> "This vote or song is no longer available"
                   else -> "Vote could not be updated"
-                }))
+                }
+            )
+        )
   }
 
   internal fun refresh() {

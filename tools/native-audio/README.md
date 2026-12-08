@@ -25,7 +25,7 @@ Windows requires MSVC (x64 or ARM64); Linux requires a C++17 compiler and ALSA d
 headers; macOS requires Xcode command-line tools. All need a JDK with JNI headers. CMake is
 resolved from PATH by default, or supplied with `-PnativeCmake=<cmake.exe>`; no machine-specific
 toolchain path is embedded in the build. The checked-in DLL has SHA-256
-`3904fbe38d9b68ddcfa9ade832583ebb04a3f104ade6264930a0f0221fedd1d1` (ABI 1, Windows x64).
+`d8100c9d27b9072fc05e0e3e95e991cd1ff1ea48175d62240b8a16c1361bdede` (ABI 1, Windows x64).
 See `prebuilt-manifest.json` for the source run, commit and all six file hashes.
 The Java/OpenAL compatibility path remains available if loading the DLL fails; ASIO requires
 the native library. Keep source changes and the distributed binary in sync when releasing.
@@ -49,14 +49,20 @@ pre-distributed resources and have no native-build dependency.
 | `macos-x86_64` | `macos-26-intel` | `libdango_audio-macos-x86_64.dylib` | `libdango_audio.dylib` |
 | `macos-aarch64` | `macos-26` | `libdango_audio-macos-aarch64.dylib` | `libdango_audio.dylib` |
 
-Each platform uploads one raw library (`upload-artifact@v7`, `archive: false`) for 90 days,
-not a JAR or combined archive. Its Actions summary includes SHA-256 and the destination.
-Download, rename to the resource filename, and place it in
-`src/main/resources/assets/fmusicdango/native/<platform>/`. The workflow does not commit,
-replace repository binaries, or publish a release. The six checked-in libraries come from
-[run 47588652773](https://github.com/czqwq/FMusic/actions/runs/47588652773), source commit
-`e3fcfb1dd44d071665b86cd12381f30fa8a2c190`. All six platform build/JNI jobs succeeded;
-downloaded file hashes and binary architectures were verified before installing them.
+Each platform uploads one raw library (`upload-artifact@v7`, `archive: false`) for 90 days.
+Its Actions summary includes SHA-256 and the destination. Use `gh api` with the artifact
+ID to download each raw library. For example, PowerShell 7.4 or later preserves the bytes
+when redirecting the command's output:
+
+```powershell
+gh api repos/czqwq/FMusic/actions/artifacts/16223837281/zip > dango_audio-windows-x86_64.dll
+```
+
+Verify the checksum and architecture, then rename the library to the resource filename and
+place it in `src/main/resources/assets/fmusicdango/native/<platform>/`. The six checked-in
+libraries come from source commit `93aa687fa61b5b487f1b0d1b1ad1e275c0b0d752`, where all six
+platform build and JNI checks succeeded. The downloaded hashes and architectures were
+verified before installation. [Run 48173780670](https://github.com/czqwq/FMusic/actions/runs/48173780670)
 The file-level provenance is recorded in `prebuilt-manifest.json`.
 
 CI loads the newly built library, verifies ABI 1, attempts device enumeration (an empty list
