@@ -6,7 +6,7 @@ import com.Lilith.FMusic.dango.ui.RenderContext
 import java.awt.image.BufferedImage
 
 /**
- * 共用界面代码画东西时用的接口。每个 Minecraft 版本的平台层实现一份，启动时交给 [com.Lilith.FMusic.dango.DangoClient]。
+ * 共用界面代码画东西时用的接口。每个 Minecraft 版本的平台层实现一份，启动时交给 [com.Lilith.FMusic.dango.FancyClient]。
  *
  * 约定：
  *   - "窗口像素"：游戏窗口的实际像素；"逻辑坐标"：界面按 1280×800 排版后的坐标（乘上缩放才是窗口像素）。

@@ -5,7 +5,9 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>DangoApplePlayer</AssemblyName>
+    <AssemblyName>FancyMusicApplePlayer</AssemblyName>
+    <Product>Fancy Music</Product>
+    <AssemblyTitle>Fancy Music Apple Player</AssemblyTitle>
     <Version>0.1.0</Version>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>

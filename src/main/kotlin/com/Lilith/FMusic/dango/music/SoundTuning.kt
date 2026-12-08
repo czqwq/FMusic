@@ -2,8 +2,8 @@ package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.Lilith.FMusic.dango.DangoLogger
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyLogger
+import com.Lilith.FMusic.dango.FancyMusic
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -102,10 +102,10 @@ object SoundTuning {
     // ---------------------------------------------------------------- 存取
 
     private const val MAX_TRACKS = 2000
-    private val writer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "Dango-SoundTuning").apply { isDaemon = true } }
+    private val writer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "FancyMusic-SoundTuning").apply { isDaemon = true } }
     @Volatile private var pendingSave = false
 
-    private fun file() = DangoMusic.instance.clientDir.resolve("sound_tuning.json").toFile()
+    private fun file() = FancyMusic.instance.clientDir.resolve("sound_tuning.json").toFile()
 
     private fun load() {
         if (loaded) return
@@ -122,9 +122,9 @@ object SoundTuning {
                     for ((k, v) in t.asJsonObject.entrySet()) if (v.isJsonObject) tracks[k] = parse(v.asJsonObject)
                 }
             } catch (e: Exception) {
-                // DangoMusic 还没初始化好时拿不到目录，下次再读
+                // FancyMusic 还没初始化好时拿不到目录，下次再读
                 if (e is UninitializedPropertyAccessException || e is NullPointerException) loaded = false
-                else DangoLogger.warn("Sound tuning: could not read settings: {}", e.toString())
+                else FancyLogger.warn("Sound tuning: could not read settings: {}", e.toString())
             }
         }
     }
@@ -168,7 +168,7 @@ object SoundTuning {
                 tmp.writeText(root.toString(), Charsets.UTF_8)
                 if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
             } catch (e: Exception) {
-                DangoLogger.warn("Sound tuning: could not save settings: {}", e.toString())
+                FancyLogger.warn("Sound tuning: could not save settings: {}", e.toString())
             }
         }, 500, TimeUnit.MILLISECONDS)
     }

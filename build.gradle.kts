@@ -36,8 +36,8 @@ val bundleApplePlayer = tasks.register<Zip>("bundleApplePlayer") {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
     val files = listOf(
-        "DangoApplePlayer.exe", "DangoApplePlayer.dll", "DangoApplePlayer.deps.json",
-        "DangoApplePlayer.runtimeconfig.json", "Microsoft.Web.WebView2.Core.dll",
+        "FancyMusicApplePlayer.exe", "FancyMusicApplePlayer.dll", "FancyMusicApplePlayer.deps.json",
+        "FancyMusicApplePlayer.runtimeconfig.json", "Microsoft.Web.WebView2.Core.dll",
         "Microsoft.Web.WebView2.WinForms.dll", "runtimes/win-x64/native/WebView2Loader.dll",
     )
     val published = applePublishDir
@@ -66,8 +66,8 @@ spotless {
     java {
         targetExclude(
             "src/main/java/com/Lilith/FMusic/dango/**",
-            // DangoVorbis 是移植过来的，为了能访问 package-private 的 vd/decode_ready 才放进这个包
-            "src/main/java/com/Lilith/FMusic/client/core/player/decoder/ogg/jcraft/jorbis/DangoVorbis.java",
+            // FancyVorbis 是移植过来的，为了能访问 package-private 的 vd/decode_ready 才放进这个包
+            "src/main/java/com/Lilith/FMusic/client/core/player/decoder/ogg/jcraft/jorbis/FancyVorbis.java",
         )
     }
 }
@@ -112,7 +112,7 @@ dependencies {
     // 扫码登录 (网易云 / QQ音乐 / 酷狗 的二维码)
     shadowImplementation("com.google.zxing:core:3.5.3")
 
-    // DangoMusic 播放器的 MP3 解码。
+    // Fancy Music 播放器的 MP3 解码。
     // 我们自己的 client/core/player/decoder/mp3 是同一份 jlayer 的魔改移植（构造器绑定了
     // FMusicPlayer 网络流、Decoder 被合并进 Mp3Decoder、LayerXDecoder 包私有），没有 byte[] 入口，
     // 而 DangoMusic 的播放链路是「byte[] → 分块解码」。为了不动那份已经在跑的代码，

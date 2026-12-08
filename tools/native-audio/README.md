@@ -1,4 +1,4 @@
-# Dango native callback audio
+# Fancy Music native callback audio
 
 Windows, Linux and macOS (x86-64 / ARM64), Java 8-compatible JNI ABI. Pre-distributed libraries for all six targets are stored under
 `src/main/resources/assets/fmusicdango/native/<platform>/`, following

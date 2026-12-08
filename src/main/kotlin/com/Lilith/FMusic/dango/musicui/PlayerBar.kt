@@ -76,24 +76,27 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val ctx = ui.ctx
         drawPanel(bar)
         val sample = screen.captureSample
-        val t = sample?.track ?: MusicPlayer.shownTrack
+        val t = screen.shownTrack
         // 上面一排放封面、按钮和音量（中线在 [ry]），下面是横贯整条栏的进度条
-        val ry = bar.y + 34f
+        val ry = bar.y + if (ui.modern) bar.height / 2f + 1f else 34f
 
         // 左：封面 + 歌名 / 歌手
-        val cs = 48f
+        val cs = if (ui.modern) 52f else 48f
         // 左边封面和右边音量都往里收，和下面进度条的两头对齐
         val coverBox = LayoutBounds(bar.x + PROGRESS_INSET, ry - cs / 2f, cs, cs)
-        ui.drawCover(coverBox, t?.let { CoverCache.trackRounded(it, 0.27f) }, 13f)
-        ctx.drawShape(coverBox, ShapeStyle(Color.TRANSPARENT, 13f, 1f, Color(1f, 1f, 1f, 0.10f)))
+        val coverRadius = if (ui.modern) cs / 2f else 13f
+        ui.drawCover(coverBox, t?.let { CoverCache.trackRounded(it, coverRadius / cs) }, coverRadius)
+        ctx.drawShape(coverBox, ShapeStyle(Color.TRANSPARENT, coverRadius, 1f, ui.colors.line))
         if (t != null) {
             ui.hits += coverBox to { screen.toggleLyricsPage() }
-            ui.tip(coverBox, I18n.text("Open lyrics"), above = true)
+            ui.tip(coverBox, I18n.text(if (ui.darkPlayer) "Back" else "Open lyrics"), above = true)
         }
         val infoX = coverBox.right + 12f
         // 窗口窄时歌名区跟着缩短，别压到中间的按钮上（红心也要留位置）
         // 左边界：播放模式按钮（中间那组最左边）再留一点空
-        val leftLimit = bar.x + bar.width / 2f - 136f
+        val controlSpacing = if (ui.modern) 47f else 62f
+        val queueSpacing = if (ui.modern) 90f else 112f
+        val leftLimit = bar.x + bar.width / 2f - queueSpacing - 24f
         // 歌名后面的小按钮：网易云红心、加到歌单的 +、评论；放不下（窗口太窄）就不显示，免得压到播放模式按钮
         val likeWanted = sample == null && t != null && !MusicPlayer.external && MusicSources.api(t.source).canLike
         val addWanted = sample == null && add.available(t)
@@ -111,7 +114,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val extras = used
         val infoW = (leftLimit - infoX - extras - (if (extras > 0f) 12f else 8f)).coerceIn(40f, 220f)
         val title = t?.name ?: I18n.text("Not playing")
-        ui.text(ui.trim(title, infoW, 13f, Theme.FONT_SEMIBOLD), infoX, coverBox.y + 9f, 13f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+        ui.text(ui.trim(title, infoW, 13f, Theme.FONT_SEMIBOLD), infoX, coverBox.y + 9f, 13f, ui.colors.text, Theme.FONT_SEMIBOLD)
         val playerMessage = MusicPlayer.shownMessage
         val sub = when {
             t == null -> "-"
@@ -139,12 +142,12 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
                 else -> (overflow - (phase - 3 - travel) * 28).toFloat()
             }
             ui.beginClip(LayoutBounds(infoX, coverBox.y + 23f, infoW, 20f))
-            ui.text(sub, infoX - offset, coverBox.y + 27f, 11f, Theme.TEXT_SECONDARY)
+            ui.text(sub, infoX - offset, coverBox.y + 27f, 11f, ui.colors.secondary)
             ui.endClip()
         } else if (t != null && playerMessage.isEmpty()) {
             // 歌手名可以点，打开歌手页
-            drawArtistLinks(screen, t, infoX, coverBox.y + 27f, infoW, 11f, Theme.TEXT_SECONDARY)
-        } else ui.text(ui.trim(sub, infoW, 11f), infoX, coverBox.y + 27f, 11f, Theme.TEXT_SECONDARY)
+            drawArtistLinks(screen, t, infoX, coverBox.y + 27f, infoW, 11f, ui.colors.secondary)
+        } else ui.text(ui.trim(sub, infoW, 11f), infoX, coverBox.y + 27f, 11f, ui.colors.secondary)
 
         // 网易云：红心（登录了才有）
         if (t != null && likeShown) {
@@ -152,7 +155,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             val likeB = LayoutBounds(infoX + infoW + 8f, coverBox.y + cs / 2f - 14f, 28f, 28f)
             val k = button(likeB, likeA)
             val on = likeA.on.tick(if (Library.isLiked(t)) 1f else 0f).coerceIn(0f, 1f)
-            ui.icon("♥", likeB.x + 14f, likeB.y + 14f, 15f * k, mixColor(Theme.TEXT_SECONDARY, RED, on))
+            ui.icon("♥", likeB.x + 14f, likeB.y + 14f, 15f * k, mixColor(ui.colors.secondary, RED, on))
             ui.hits += likeB to { likeA.press.v -= 7f; Library.toggleLike(t) }
             ui.tip(likeB, I18n.text(if (Library.isLiked(t)) "Unlike" else "Like"), above = true)
         }
@@ -170,42 +173,45 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         // 中：上一首 / 播放 / 下一首 / 队列。点击区域固定，动画只改画出来的样子
         val cx = bar.x + bar.width / 2f
         val cy = ry
-        val playB = LayoutBounds(cx - 24f, cy - 24f, 48f, 48f)
-        val prevB = LayoutBounds(cx - 62f - 16f, cy - 16f, 32f, 32f)
-        val nextB = LayoutBounds(cx + 62f - 16f, cy - 16f, 32f, 32f)
-        val queueB = LayoutBounds(cx + 112f - 16f, cy - 16f, 32f, 32f)
+        val playRadius = if (ui.modern) 19f else 24f
+        val playB = LayoutBounds(cx - playRadius, cy - playRadius, playRadius * 2f, playRadius * 2f)
+        val prevB = LayoutBounds(cx - controlSpacing - 16f, cy - 16f, 32f, 32f)
+        val nextB = LayoutBounds(cx + controlSpacing - 16f, cy - 16f, 32f, 32f)
+        val queueB = LayoutBounds(cx + queueSpacing - 16f, cy - 16f, 32f, 32f)
         // 播放模式（顺序 / 随机 / 单曲循环）：和右边的队列按钮对称
-        val modeB = LayoutBounds(cx - 112f - 16f, cy - 16f, 32f, 32f)
+        val modeB = LayoutBounds(cx - queueSpacing - 16f, cy - 16f, 32f, 32f)
         drawModeButton(modeB, cy)
         val kPrev = button(prevB, prevA)
         val kPlay = drawPlayDisc(playB)
         val kNext = button(nextB, nextA)
         val kQueue = button(queueB, queueA)
         // 播放 ↔ 暂停：两个图标交叉淡入淡出，暂停的两道竖条从中间长出来，三角形收小淡出
-        val p = playMorph.tick(if (MusicPlayer.shownState == MusicPlayer.State.PLAYING) 1f else 0f).coerceIn(0f, 1f)
+        val playing = screen.playing
+        val p = playMorph.tick(if (playing) 1f else 0f).coerceIn(0f, 1f)
+        val playInk = if (ui.modern) Color.WHITE else ui.colors.text
         if (p > 0.01f) {
             ctx.pushOpacity(p)
             val bh = 16f * kPlay * (0.55f + 0.45f * p)
-            ui.card(LayoutBounds(cx - 6f * kPlay, cy - bh / 2f, 4f * kPlay, bh), Theme.TEXT_PRIMARY, 1.5f)
-            ui.card(LayoutBounds(cx + 2f * kPlay, cy - bh / 2f, 4f * kPlay, bh), Theme.TEXT_PRIMARY, 1.5f)
+            ui.card(LayoutBounds(cx - 6f * kPlay, cy - bh / 2f, 4f * kPlay, bh), playInk, 1.5f)
+            ui.card(LayoutBounds(cx + 2f * kPlay, cy - bh / 2f, 4f * kPlay, bh), playInk, 1.5f)
             ctx.popOpacity()
         }
         if (p < 0.99f) {
             ctx.pushOpacity(1f - p)
-            ui.icon("▶", cx + 1.5f * kPlay, cy, 18f * kPlay * (1f - 0.35f * p), Theme.TEXT_PRIMARY)
+            ui.icon("▶", cx + 1.5f * kPlay, cy, 18f * kPlay * (1f - 0.35f * p), playInk)
             ctx.popOpacity()
         }
         // ⏮ = 竖条 + ◀，⏭ = ▶ + 竖条（围绕按钮中心缩放）
         // 按钮宽 32，中心在 16。⏮ 是竖条（左）+ ◀（右），组合的中心比 pc 偏右 1.25，所以 pc 往左挪回来
         val pc = prevB.x + prevB.width / 2f - 1.25f * kPrev
-        ui.card(LayoutBounds(pc - 6f * kPrev, cy - 5.5f * kPrev, 2.2f * kPrev, 11f * kPrev), Theme.TEXT_PRIMARY, 1f)
-        ui.icon("◀", pc + 2.5f * kPrev, cy, 12f * kPrev, Theme.TEXT_PRIMARY)
+        ui.card(LayoutBounds(pc - 6f * kPrev, cy - 5.5f * kPrev, 2.2f * kPrev, 11f * kPrev), ui.colors.text, 1f)
+        ui.icon("◀", pc + 2.5f * kPrev, cy, 12f * kPrev, ui.colors.text)
         // ⏭ 是 ▶（左）+ 竖条（右），组合的中心比 nc 偏左 1.25
         val nc = nextB.x + nextB.width / 2f + 1.25f * kNext
-        ui.icon("▶", nc - 2.5f * kNext, cy, 12f * kNext, Theme.TEXT_PRIMARY)
-        ui.card(LayoutBounds(nc + 3.8f * kNext, cy - 5.5f * kNext, 2.2f * kNext, 11f * kNext), Theme.TEXT_PRIMARY, 1f)
+        ui.icon("▶", nc - 2.5f * kNext, cy, 12f * kNext, ui.colors.text)
+        ui.card(LayoutBounds(nc + 3.8f * kNext, cy - 5.5f * kNext, 2.2f * kNext, 11f * kNext), ui.colors.text, 1f)
         val q = queueA.on.tick(if (ScreenState.page == Page.QUEUE) 1f else 0f)
-        ui.icon("≡", queueB.x + queueB.width / 2f, cy, 14f * kQueue, mixColor(Theme.TEXT_PRIMARY, RED, q))
+        ui.icon("≡", queueB.x + queueB.width / 2f, cy, 14f * kQueue, mixColor(ui.colors.text, RED, q))
         ui.hits += prevB to { prevA.press.v -= 7f; MusicPlayer.prev() }
         ui.hits += playB to { playA.press.v -= 7f; MusicPlayer.togglePause() }
         ui.hits += nextB to { nextA.press.v -= 7f; MusicPlayer.next() }
@@ -213,7 +219,6 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             queueA.press.v -= 7f
             if (ScreenState.page == Page.QUEUE) screen.goBackOrHome() else screen.go(Page.QUEUE)
         }
-        val playing = MusicPlayer.shownState == MusicPlayer.State.PLAYING
         ui.tip(prevB, I18n.text("Previous"), module.hotkeyName(PlayerAction.PREVIOUS), above = true)
         ui.tip(playB, I18n.text(if (playing) "Pause" else "Play"), module.hotkeyName(PlayerAction.PAUSE), above = true)
         ui.tip(nextB, I18n.text("Next"), module.hotkeyName(PlayerAction.NEXT), above = true)
@@ -223,32 +228,37 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val dur = sample?.track?.durationMs ?: MusicPlayer.shownDurationMs
         val pos = sample?.position ?: MusicPlayer.shownPositionMs
         // 两头各留一段，不贴着播放栏的圆角
-        progRect = LayoutBounds(bar.x + PROGRESS_INSET, bar.bottom - 11f, bar.width - PROGRESS_INSET * 2, 3f)
-        if (!seeking) {
-            // 锚点放播放栏顶边：提示弹在栏上方，不会盖住中间那排按钮
-            ui.tip(progRect.expand(0f, 10f), I18n.text("Drag to seek"), above = true,
-                anchor = LayoutBounds(bar.x + bar.width / 2f - 1f, bar.y - 2f, 2f, 2f))
-        }
+        progRect = if (ui.modern) LayoutBounds(bar.x, bar.y, bar.width, 3f)
+            else LayoutBounds(bar.x + PROGRESS_INSET, bar.bottom - 11f, bar.width - PROGRESS_INSET * 2, 3f)
         val kn = progKnob.tick(if (seeking || progRect.expand(0f, 6f).contains(ui.mx, ui.my)) 1f else 0f).coerceIn(0f, 1.2f)
         val l = fmtTime(if (seeking && dur > 0) (seekFraction * dur).toLong() else pos)
         val rgt = fmtTime(dur)
-        ui.text(l, progRect.x, progRect.y - 14f, 9.5f, Theme.TEXT_PRIMARY.copy(a = 0.9f), Theme.FONT_SEMIBOLD)
-        ui.text(rgt, progRect.right - ui.width(rgt, 9.5f, Theme.FONT_SEMIBOLD), progRect.y - 14f, 9.5f, Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
-        if (!MusicPlayer.external) MusicPlayer.currentQuality?.let { quality ->
-            val label = I18n.text(quality.label) + if (MusicPlayer.fromCache) " · " + I18n.text("Local cache") else ""
-            ui.text(label, progRect.x + ui.width(l, 9.5f, Theme.FONT_SEMIBOLD) + 12f, progRect.y - 14f,
-                9.5f, Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
+        if (!seeking || ui.modern) {
+            ui.tip(progRect.expand(0f, if (ui.modern) 6f else 10f),
+                if (ui.modern && dur > 0) "$l / $rgt" else I18n.text("Drag to seek"),
+                above = true, anchor = LayoutBounds(bar.x + bar.width / 2f - 1f, bar.y - 2f, 2f, 2f))
         }
-        val thick = 3f + 2f * kn.coerceAtMost(1f)
+        if (!ui.modern) {
+            ui.text(l, progRect.x, progRect.y - 14f, 9.5f, ui.colors.text.copy(a = 0.9f), Theme.FONT_SEMIBOLD)
+            ui.text(rgt, progRect.right - ui.width(rgt, 9.5f, Theme.FONT_SEMIBOLD), progRect.y - 14f, 9.5f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
+            if (!MusicPlayer.external) MusicPlayer.currentQuality?.let { quality ->
+                val label = I18n.text(quality.label) + if (MusicPlayer.fromCache) " · " + I18n.text("Local cache") else ""
+                ui.text(label, progRect.x + ui.width(l, 9.5f, Theme.FONT_SEMIBOLD) + 12f, progRect.y - 14f,
+                    9.5f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
+            }
+        }
+        val thick = (if (ui.modern) 2f else 3f) + 2f * kn.coerceAtMost(1f)
         val lane = LayoutBounds(progRect.x, progRect.y + 1.5f - thick / 2f, progRect.width, thick)
-        ui.card(lane, Color(1f, 1f, 1f, 0.08f), thick / 2f)
+        ui.card(lane, if (ui.modern) ui.colors.line else Color(1f, 1f, 1f, 0.08f), if (ui.modern) 0f else thick / 2f)
         if (dur > 0) {
             val f = if (seeking) seekFraction else (pos.toDouble() / dur).coerceIn(0.0, 1.0).toFloat()
-            ui.card(LayoutBounds(lane.x, lane.y, max(thick, lane.width * f), lane.height), RED, thick / 2f)
+            val progress = if (ui.darkPlayer) ui.colors.secondary else RED
+            if (f > 0f || !ui.modern) ui.card(LayoutBounds(lane.x, lane.y, max(thick, lane.width * f), lane.height),
+                progress, if (ui.modern) 0f else thick / 2f)
             if (kn > 0.01f) {
                 val kx = lane.x + lane.width * f
                 val ks = 12f * kn
-                ctx.drawShape(LayoutBounds(kx - ks / 2f, progRect.y + 1.5f - ks / 2f, ks, ks), ShapeStyle(RED, ks / 2f))
+                ctx.drawShape(LayoutBounds(kx - ks / 2f, progRect.y + 1.5f - ks / 2f, ks, ks), ShapeStyle(progress, ks / 2f))
             }
         }
 
@@ -256,7 +266,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val vy = ry
         // 右边喇叭图标的右边缘对齐进度条的右端；窗口窄时先缩短音量条，再窄就不画音量条（按钮不和队列按钮挤在一起）
         val rightEdge = bar.right - PROGRESS_INSET - 14f
-        val rightSpace = rightEdge - (cx + 112f + 28f)
+        val rightSpace = rightEdge - (cx + queueSpacing + 28f)
         val buttons = BTN_STEP * 2
         val showVolume = rightSpace >= VOL_GAP + buttons + VOL_MIN
         var tuneX: Float
@@ -265,10 +275,10 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             volRect = LayoutBounds(rightEdge - volW, vy - 2f, volW, 4f)
             speaker(volRect.x - 22f, vy, false)
             speaker(volRect.right + 9f, vy, true)
-            ui.card(volRect, Theme.TRACK, 2f)
+            ui.card(volRect, ui.colors.track, 2f)
             ui.card(LayoutBounds(volRect.x, volRect.y, max(4f, volRect.width * MusicPlayer.volume), volRect.height), RED, 2f)
             val knobX = volRect.x + volRect.width * MusicPlayer.volume
-            ctx.drawShape(LayoutBounds(knobX - 5f, volRect.y - 3f, 10f, 10f), ShapeStyle(Theme.TEXT_PRIMARY, 5f))
+            ctx.drawShape(LayoutBounds(knobX - 5f, volRect.y - 3f, 10f, 10f), ShapeStyle(ui.colors.text, 5f))
             tuneX = volRect.x - VOL_GAP - BTN_STEP + 4f
             if (!volumeDragging) {
                 val percent = (MusicPlayer.volume.coerceIn(0f, 1f) * 100f).roundToInt()
@@ -312,7 +322,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val shuffle = MusicPlayer.shuffle
         val one = MusicPlayer.repeatOne
         val o = modeA.on.tick(if (shuffle || one) 1f else 0f).coerceIn(0f, 1f)
-        val c = mixColor(Theme.TEXT_PRIMARY, RED, o)
+        val c = mixColor(ui.colors.text, RED, o)
         val mx = b.x + b.width / 2f
         // 和上一首 / 下一首的竖条一样粗：着色器的抗锯齿往里淡出 1 像素，太细会整条发虚
         val t = 2.2f * k
@@ -406,6 +416,10 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
      * 播放栏的底：和侧栏同一种液态玻璃，圆角更大；下面压着一团强调色的光晕
      */
     private fun drawPanel(bar: LayoutBounds) {
+        if (ui.modern) {
+            ui.card(bar, if (ui.darkPlayer) MODERN_DARK_BAR else ui.colors.panel, 0f)
+            return
+        }
         val glowW = bar.width * 0.6f
         ui.ctx.drawShape(LayoutBounds(bar.x + (bar.width - glowW) / 2f, bar.bottom - 40f, glowW, 36f),
             ShapeStyle(Color.TRANSPARENT, 18f, shadow = ShadowStyle(RED.copy(a = 0.12f), 30f, Vec2(0f, -6f))))
@@ -420,7 +434,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val ctx = ui.ctx
         val hover = playA.hover.tick(if (ui.hover(b)) 1f else 0f).coerceIn(0f, 1f)
         val k = 1f + playA.press.tick(0f) * 0.14f + hover * 0.06f
-        if (MusicPlayer.shownState == MusicPlayer.State.PLAYING) {
+        if (!ui.modern && screen.playing) {
             val phase = (System.nanoTime() / 1e9 % 2.8 / 2.8).toFloat()
             if (phase < 0.7f) {
                 val ring = b.scaled(k * (1f + 0.4f * phase / 0.7f))
@@ -428,7 +442,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             }
         }
         val disc = b.scaled(k)
-        ctx.drawShape(disc, ShapeStyle(RED, disc.height / 2f))
+        ctx.drawShape(disc, ShapeStyle(if (ui.darkPlayer) ui.colors.hover else RED, disc.height / 2f))
         return k
     }
 
@@ -438,7 +452,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val k = 1f + a.press.tick(0f) * 0.14f + h * 0.04f
         if (h > 0.01f) {
             val d = b.scaled(k)
-            ui.ctx.drawShape(d, ShapeStyle(Theme.CARD_HOVER.copy(a = Theme.CARD_HOVER.a * h), d.height / 2f))
+            ui.ctx.drawShape(d, ShapeStyle(ui.colors.hover.copy(a = ui.colors.hover.a * h), d.height / 2f))
         }
         return k
     }
@@ -451,17 +465,17 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val iconX = b.x + 12f
         // 气泡：圆角矩形 + 左下角小尾巴 + 三个点
         val bubble = LayoutBounds(iconX - 7f * k, cy - 7.5f * k, 14f * k, 10.5f * k)
-        ui.card(bubble, Theme.TEXT_PRIMARY, 5f * k)
+        ui.card(bubble, ui.colors.text, 5f * k)
         val ctx = ui.ctx
         ctx.pushTranslate(bubble.x + 3.2f * k, bubble.bottom - 0.8f * k, 0f)
         ctx.pushRotate(38f, 0f, 0f, 1f)
-        ui.card(LayoutBounds(-2f * k, -2f * k, 4f * k, 4f * k), Theme.TEXT_PRIMARY, 1.2f * k)
+        ui.card(LayoutBounds(-2f * k, -2f * k, 4f * k, 4f * k), ui.colors.text, 1.2f * k)
         ctx.popTransform()
         ctx.popTransform()
         val dot = 1.6f * k
         for (i in 0 until 3) {
             ui.card(LayoutBounds(bubble.x + 3.4f * k + i * 3.0f * k, cy - 1.2f * k - dot / 2f, dot, dot),
-                Color(0.10f, 0.10f, 0.13f, 1f), dot / 2f)
+                if (ui.modern && !ui.darkPlayer) ui.colors.panel else Color(0.10f, 0.10f, 0.13f, 1f), dot / 2f)
         }
         // 评论数：还没拿到时显示 …，一万以上显示 9999+
         val text = when {
@@ -469,7 +483,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             count > 9999 -> "9999+"
             else -> count.toString()
         }
-        ui.text(text, iconX + 10f, cy - 5.5f, 9f, Theme.TEXT_SECONDARY, Theme.FONT_SEMIBOLD)
+        ui.text(text, iconX + 10f, cy - 5.5f, 9f, ui.colors.secondary, Theme.FONT_SEMIBOLD)
         ui.hits += b to {
             commentA.press.v -= 7f
             screen.openComments(track)
@@ -482,9 +496,9 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val o = a.on.tick(if (on) 1f else 0f).coerceIn(0f, 1f)
         val h = a.hover.tick(if (ui.hover(b)) 1f else 0f).coerceIn(0f, 1f)
         val k = 1f + a.press.tick(0f) * 0.14f
-        val base = mixColor(Color(1f, 1f, 1f, 0.07f), Theme.CARD_HOVER, h)
+        val base = mixColor(Color(1f, 1f, 1f, 0.07f), ui.colors.hover, h)
         ui.card(b.scaled(k), mixColor(base, RED.copy(a = 0.85f), o), 9f * k)
-        ui.icon(glyph, b.x + 16f, vy, 14f * k, Theme.TEXT_PRIMARY)
+        ui.icon(glyph, b.x + 16f, vy, 14f * k, ui.colors.text)
         ui.hits += b to {
             a.press.v -= 7f
             action()
@@ -493,11 +507,11 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
 
     /** 小喇叭图标：方块 + 喇叭口，loud = 右边再加两道声波 */
     private fun speaker(x: Float, cy: Float, loud: Boolean) {
-        ui.card(LayoutBounds(x, cy - 2.5f, 3.5f, 5f), Theme.TEXT_SECONDARY, 1f)
-        ui.card(LayoutBounds(x + 3f, cy - 5f, 3.5f, 10f), Theme.TEXT_SECONDARY, 1.2f)
+        ui.card(LayoutBounds(x, cy - 2.5f, 3.5f, 5f), ui.colors.secondary, 1f)
+        ui.card(LayoutBounds(x + 3f, cy - 5f, 3.5f, 10f), ui.colors.secondary, 1.2f)
         if (loud) {
-            ui.card(LayoutBounds(x + 8.5f, cy - 2.5f, 1.4f, 5f), Theme.TEXT_SECONDARY, 0.7f)
-            ui.card(LayoutBounds(x + 11.5f, cy - 4.5f, 1.4f, 9f), Theme.TEXT_SECONDARY, 0.7f)
+            ui.card(LayoutBounds(x + 8.5f, cy - 2.5f, 1.4f, 5f), ui.colors.secondary, 0.7f)
+            ui.card(LayoutBounds(x + 11.5f, cy - 4.5f, 1.4f, 9f), ui.colors.secondary, 0.7f)
         }
     }
 
@@ -564,6 +578,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
 
 /** 播放栏的玻璃：用侧栏那一套，圆角放大、阴影比侧栏淡一点 */
 private val BAR_GLASS = Theme.GLASS_SIDEBAR.copy(radius = 28f, shadow = ShadowStyle(Color(0f, 0f, 0f, 0.10f), 14f, Vec2(0f, -3f)))
+private val MODERN_DARK_BAR = Color.fromHex("#262B2E")
 /** 右边小按钮的间隔（按钮 32 宽） */
 private const val BTN_STEP = 36f
 /** 评论按钮宽一点：气泡 + 评论数 */

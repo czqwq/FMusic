@@ -49,7 +49,7 @@ internal object ScreenState {
 
 /** Requests carry their source and generation so late responses cannot overwrite another source. */
 internal object Library {
-    private val worker = Executors.newFixedThreadPool(2) { r -> Thread(r, "Dango-MusicUI").apply { isDaemon = true } }
+    private val worker = Executors.newFixedThreadPool(2) { r -> Thread(r, "FancyMusic-MusicUI").apply { isDaemon = true } }
     @Volatile var playlists: List<NeteasePlaylist> = emptyList()
         private set
     @Volatile var playlistsLoading = false
@@ -80,6 +80,7 @@ internal object Library {
     private val tracksCache = ConcurrentHashMap<Long, List<NeteaseTrack>>()
     private val tracksLoading = ConcurrentHashMap.newKeySet<Long>()
     private val tracksFailed = ConcurrentHashMap.newKeySet<Long>()
+    private val refreshAfterLoad = HashSet<Long>()
     private var lastLoadAt = 0L
     private var source = MusicSources.selected
     private var generation = 0
@@ -153,6 +154,7 @@ internal object Library {
                 if (result != null) replaceTracks(playlistId, result) else if (!tracksCache.containsKey(playlistId)) tracksCache[playlistId] = emptyList()
                 tracksLoading.remove(playlistId)
                 if (error.isNotEmpty()) { tracksFailed.add(playlistId); status = error }
+                if (refreshAfterLoad.remove(playlistId)) loadTracks(playlistId, refresh = true)
             }
         }
     }
@@ -160,10 +162,13 @@ internal object Library {
      * 这些歌单的内容在别处变了（点了红心、加了歌）：缓存作废，下次打开重拉；
      * 正开着的那个马上在后台重拉（旧的先留着显示）
      */
-    fun invalidateTracks(ids: Collection<Long>) {
+    @Synchronized fun invalidateTracks(ids: Collection<Long>) {
         val opened = ScreenState.opened?.id
         for (id in ids) if (id != opened) tracksCache.remove(id)
-        if (opened != null && opened in ids) loadTracks(opened, refresh = true)
+        if (opened != null && opened in ids) {
+            if (opened in tracksLoading) refreshAfterLoad += opened
+            else loadTracks(opened, refresh = true)
+        }
     }
 
     /** 换上更新（更长）的歌曲列表；如果正在放的就是旧列表，队列也一起换成新的 */
@@ -207,7 +212,7 @@ internal object Library {
         searchSerial++
         source = MusicSources.selected
         playlists = emptyList(); playlistsLoading = false
-        tracksCache.clear(); tracksLoading.clear(); tracksFailed.clear(); trackProgress.clear()
+        tracksCache.clear(); tracksLoading.clear(); tracksFailed.clear(); trackProgress.clear(); refreshAfterLoad.clear()
         recommend = null; recommendLoading = false
         charts = null; chartsLoading = false
         searchResults = null; searching = false; searchError = ""; status = ""
@@ -231,7 +236,7 @@ internal object Library {
     private val likedState = ConcurrentHashMap<String, Boolean>()
     private val likedCheckAt = ConcurrentHashMap<String, Long>()
 
-    fun isLiked(track: NeteaseTrack): Boolean = likedState[track.key] ?: false
+    fun isLiked(track: NeteaseTrack, defaultLiked: Boolean = false): Boolean = likedState[track.key] ?: defaultLiked
 
     fun ensureLiked(track: NeteaseTrack) {
         val now = System.currentTimeMillis()
@@ -243,11 +248,11 @@ internal object Library {
     }
 
     /** 先在界面上切过去，失败了再切回来 */
-    fun toggleLike(track: NeteaseTrack) {
+    fun toggleLike(track: NeteaseTrack, defaultLiked: Boolean = false) {
         val api = MusicSources.api(track.source)
         if (liking || !api.canLike) return
         liking = true
-        val like = !isLiked(track)
+        val like = !isLiked(track, defaultLiked)
         likedState[track.key] = like
         likedCheckAt[track.key] = System.currentTimeMillis()
         worker.execute {
@@ -341,12 +346,12 @@ internal object Library {
                 } else {
                     artists[key] = info
                     artistAlbumLists[key] = try { api.artistAlbums(id) } catch (e: Exception) {
-                        com.Lilith.FMusic.dango.DangoLogger.warn("{} artist albums failed: {}", source.key, e.toString())
+                        com.Lilith.FMusic.dango.FancyLogger.warn("{} artist albums failed: {}", source.key, e.toString())
                         emptyList()
                     }
                 }
             } catch (e: Exception) {
-                com.Lilith.FMusic.dango.DangoLogger.warn("{} artist load failed: {}", source.key, e.toString())
+                com.Lilith.FMusic.dango.FancyLogger.warn("{} artist load failed: {}", source.key, e.toString())
                 artistFailedIds.add(key)
             } finally {
                 artistLoading.remove(key)

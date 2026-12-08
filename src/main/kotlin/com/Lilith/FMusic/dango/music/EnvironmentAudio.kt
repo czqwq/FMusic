@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.platform.ListenerEnvironment
 import kotlin.math.PI
 import kotlin.math.cos
@@ -205,7 +205,7 @@ object EnvironmentAudio {
             val now = System.currentTimeMillis()
             if (now - brokenLoggedAt > 10_000L) {
                 brokenLoggedAt = now
-                DangoLogger.warn("Environment audio: non-finite sample, reverb state cleared")
+                FancyLogger.warn("Environment audio: non-finite sample, reverb state cleared")
             }
         }
         return true

@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.mc1710
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.music.AudioOutput
 import com.Lilith.FMusic.dango.platform.Platform
 import com.Lilith.FMusic.dango.platform.PlayerPose
@@ -201,7 +201,7 @@ object LegacyPlatform : Platform {
     override fun openAudioOutput(sampleRate: Int, channels: Int): AudioOutput? = try {
         LegacyOpenAlOutput.open(sampleRate, channels)
     } catch (t: Throwable) {
-        DangoLogger.warn("Game OpenAL output unavailable: {}", t.toString())
+        FancyLogger.warn("Game OpenAL output unavailable: {}", t.toString())
         null
     }
 
@@ -232,7 +232,7 @@ object LegacyPlatform : Platform {
             try {
                 mc.soundHandler?.stopSounds()
             } catch (t: Throwable) {
-                DangoLogger.warn("Stopping vanilla music failed: {}", t.toString())
+                FancyLogger.warn("Stopping vanilla music failed: {}", t.toString())
             }
         }
         holdingMusic = hold

@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoClient
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyClient
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.gfx.Texture
 
 import java.awt.RenderingHints
@@ -52,7 +52,7 @@ object CoverCache {
         object : LinkedBlockingDeque<Runnable>() {
             override fun offer(e: Runnable): Boolean = offerFirst(e)
         },
-    ) { r -> Thread(r, "Dango-CoverCache").apply { isDaemon = true } }
+    ) { r -> Thread(r, "FancyMusic-CoverCache").apply { isDaemon = true } }
 
     private val requested = ConcurrentHashMap.newKeySet<String>()
     /** 下载失败的时间：过一会儿再重试 */
@@ -90,8 +90,8 @@ object CoverCache {
         // 一次最多传几张，一下子滚出很多封面时不会卡一下
         for (i in 0 until UPLOADS_PER_CALL) {
             val (key, img) = ready.poll() ?: break
-            val tex = DangoClient.gfx.textures.upload("dango_cover_c", img)
-            textures.put(key, tex)?.let { DangoClient.gfx.textures.delete(it) }
+            val tex = FancyClient.gfx.textures.upload("fancy_cover_c", img)
+            textures.put(key, tex)?.let { FancyClient.gfx.textures.delete(it) }
             lastUsed[key] = now
             if (ROUND_SUFFIX !in key) sources[key] = img
         }
@@ -121,7 +121,7 @@ object CoverCache {
     }
 
     private fun evict(key: String, tex: Texture, removeFromMap: Boolean = true) {
-        DangoClient.gfx.textures.delete(tex)
+        FancyClient.gfx.textures.delete(tex)
         requested.remove(key)
         roundQueued.remove(key)
         lastUsed.remove(key)
@@ -169,7 +169,7 @@ object CoverCache {
                 if (!ok) {
                     requested.remove(key)
                     failedAt[key] = System.currentTimeMillis()
-                    if (failLogs.incrementAndGet() <= 20) DangoLogger.warn("Cover {} failed: {} ({})", key, why, url)
+                    if (failLogs.incrementAndGet() <= 20) FancyLogger.warn("Cover {} failed: {} ({})", key, why, url)
                 }
             }
         }
@@ -267,7 +267,7 @@ object CoverCache {
                 if (!ok) {
                     requested.remove(key)
                     failedAt[key] = System.currentTimeMillis()
-                    if (failLogs.incrementAndGet() <= 20) DangoLogger.warn("Large cover {} failed: {} ({})", key, why, full)
+                    if (failLogs.incrementAndGet() <= 20) FancyLogger.warn("Large cover {} failed: {} ({})", key, why, full)
                 }
             }
         }
@@ -294,6 +294,10 @@ object CoverCache {
 
     /** 已经下载好的原图（取颜色用，渲染线程调用）；还没下好是 null */
     fun image(key: String): BufferedImage? = sources[key]
+
+    internal fun seedCapture(key: String, image: BufferedImage) {
+        sources[key] = image
+    }
 
     /** 四个角挖成圆角（抗锯齿：边缘按覆盖率给透明度） */
     private fun roundCorners(src: BufferedImage, ratio: Float): BufferedImage {

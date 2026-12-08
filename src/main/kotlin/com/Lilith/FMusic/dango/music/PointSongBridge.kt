@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.client.pointsong.PointSongState
 import com.Lilith.FMusic.client.pointsong.PointSongText
 import com.Lilith.FMusic.dango.i18n.I18n
@@ -16,7 +16,7 @@ import com.Lilith.FMusic.network.PointSongChannel
  * - 提示：统一走 [Library.showTemporaryStatus]（只发一个 volatile 状态，两个线程都能安全调）。
  *
  * 放在 `dango/music` 而不是平台层：除了「有没有连服务器」之外它不碰任何 Minecraft 类，
- * 那个判断走 [DangoClient.platform] 的抽象（和界面其它地方一致）。
+ * 那个判断走 [FancyClient.platform] 的抽象（和界面其它地方一致）。
  */
 object PointSongBridge {
     private const val STATUS_MS = 4_000L
@@ -41,7 +41,7 @@ object PointSongBridge {
 
     /** 把这首歌发给服务端；未连接/服务端不支持/歌本身不对，都只提示，不发包 */
     fun send(track: NeteaseTrack) {
-        if (DangoClient.platform.player == null) {
+        if (FancyClient.platform.player == null) {
             Library.showTemporaryStatus(I18n.text("Not connected to a server"), STATUS_MS)
             return
         }

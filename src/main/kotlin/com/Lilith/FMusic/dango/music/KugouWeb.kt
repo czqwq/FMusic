@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonObject
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import java.net.CookieManager
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -56,7 +56,7 @@ internal object KugouWeb {
         val response = AuthHttp.request(MusicSource.KUGOU, url, cookies, "").json()
         if (response.number("status") != 1L) {
             val code = response.number("error_code")
-            DangoLogger.warn("Kugou web session exchange failed: error {} {}", code, response.text("data"))
+            FancyLogger.warn("Kugou web session exchange failed: error {} {}", code, response.text("data"))
             throw SourceAccessException("Kugou rejected the login (error $code). Refresh the QR code and try again.")
         }
         return response

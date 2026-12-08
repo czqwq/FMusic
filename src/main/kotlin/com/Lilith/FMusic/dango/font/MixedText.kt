@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.font
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.gfx.CjkRun
 import com.Lilith.FMusic.dango.gfx.CjkStyle
 import com.Lilith.FMusic.dango.ui.LayoutBounds
@@ -27,7 +27,7 @@ class MixedText {
         private fun style(bold: Boolean) = if (bold) CjkStyle.BOLD else CjkStyle.PLAIN
     }
 
-    private val gfx get() = DangoClient.gfx
+    private val gfx get() = FancyClient.gfx
 
     private val runs = ArrayList<CjkRun>()
 

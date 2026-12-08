@@ -4,7 +4,7 @@ This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 http://scripts.sil.org/OFL
 
-(Dango Music bundles subsetted copies of Inter: Inter-Regular, Inter-Medium,
+(Fancy Music bundles subsetted copies of Inter: Inter-Regular, Inter-Medium,
 Inter-SemiBold and InterDisplay-Bold, with unused glyphs removed.)
 
 -----------------------------------------------------------

@@ -1,8 +1,8 @@
 package com.Lilith.FMusic.dango.music
 
 import com.google.gson.Gson
-import com.Lilith.FMusic.dango.DangoLogger
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyLogger
+import com.Lilith.FMusic.dango.FancyMusic
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -91,7 +91,7 @@ object ResumeStore {
     class Session(val tracks: List<NeteaseTrack>, val index: Int, val positionMs: Long)
 
     private val gson = Gson()
-    private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "Dango-Resume").apply { isDaemon = true } }
+    private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "FancyMusic-Resume").apply { isDaemon = true } }
 
     /** 设置里「记住上次播放」开着、并且模块启用时才写盘 / 恢复 */
     @Volatile var enabled = false
@@ -102,7 +102,7 @@ object ResumeStore {
     @Volatile private var writtenCount = 0
 
     private fun directory(): Path? = try {
-        DangoMusic.instance.clientDir
+        FancyMusic.instance.clientDir
     } catch (_: Throwable) {
         null
     }
@@ -157,7 +157,7 @@ object ResumeStore {
             else -> Session(tracks, index, state.positionMs)
         }
     } catch (e: Exception) {
-        DangoLogger.warn("Resume state unreadable: {}", e.javaClass.simpleName)
+        FancyLogger.warn("Resume state unreadable: {}", e.javaClass.simpleName)
         null
     }
 
@@ -180,7 +180,7 @@ object ResumeStore {
                     Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
                 }
             } catch (e: Exception) {
-                DangoLogger.warn("Resume state not saved: {}", e.javaClass.simpleName)
+                FancyLogger.warn("Resume state not saved: {}", e.javaClass.simpleName)
             }
         }
         if (!sync) {

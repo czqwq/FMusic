@@ -1,5 +1,6 @@
 package com.Lilith.FMusic.dango.music
 
+import com.Lilith.FMusic.dango.FancyMusic
 import com.google.gson.JsonObject
 
 /**
@@ -45,7 +46,7 @@ internal object QqRenewal {
     fun due(account: NativeAccount): Boolean {
         val renewal = account.renewal ?: return false
         if (account.source != MusicSource.QQ || renewal.text("refresh_key").isEmpty()) return false
-        if (java.lang.Boolean.getBoolean("dangomusic.qqRenewNow")) return true
+        if (FancyMusic.flagEnabled("qqRenewNow")) return true
         val now = System.currentTimeMillis()
         val expires = renewal.number("expiresAt")
         return if (expires > 0) now > expires - RENEW_BEFORE_MS else now > renewal.number("issuedAt") + UNKNOWN_AGE_MS

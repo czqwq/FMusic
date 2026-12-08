@@ -2,7 +2,7 @@ package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.Writer
@@ -73,7 +73,7 @@ object SystemMedia {
     /** 每次启动 +1，旧的读线程看到代数变了就不再写状态 */
     @Volatile private var generation = 0
     private var failures = 0
-    private val matcher = Executors.newSingleThreadExecutor { r -> Thread(r, "Dango-SystemMedia-Match").apply { isDaemon = true } }
+    private val matcher = Executors.newSingleThreadExecutor { r -> Thread(r, "FancyMusic-SystemMedia-Match").apply { isDaemon = true } }
 
     private val script: String? by lazy {
         try {
@@ -82,19 +82,19 @@ object SystemMedia {
             }.use { it.readBytes() }
             SystemMediaScript.decodeVerified(bytes)
         } catch (failure: Exception) {
-            DangoLogger.error("System media: refusing to execute bundled script: {}", failure.toString())
+            FancyLogger.error("System media: refusing to execute bundled script: {}", failure.toString())
             null
         }
     }
 
     init {
-        try { Runtime.getRuntime().addShutdownHook(Thread({ stop() }, "Dango-SystemMedia-Stop")) } catch (_: Exception) {}
+        try { Runtime.getRuntime().addShutdownHook(Thread({ stop() }, "FancyMusic-SystemMedia-Stop")) } catch (_: Exception) {}
     }
 
     private fun start() {
         val text = script ?: return
         val gen = synchronized(lock) { ++generation }
-        Thread({ run(gen, text) }, "Dango-SystemMedia").apply { isDaemon = true }.start()
+        Thread({ run(gen, text) }, "FancyMusic-SystemMedia").apply { isDaemon = true }.start()
     }
 
     private fun stop() {
@@ -122,7 +122,7 @@ object SystemMedia {
                     process = p
                     stdin = p.outputStream.writer(Charsets.US_ASCII)
                 }
-                DangoLogger.info("System media: reader started")
+                FancyLogger.info("System media: reader started")
                 BufferedReader(InputStreamReader(p.inputStream, Charsets.US_ASCII)).use { r ->
                     while (gen == generation) {
                         val line = r.readLine() ?: break
@@ -132,13 +132,13 @@ object SystemMedia {
                 }
                 code = p.waitFor()
             } catch (e: Exception) {
-                DangoLogger.warn("System media: reader failed: {}", e.toString())
+                FancyLogger.warn("System media: reader failed: {}", e.toString())
             }
             if (gen != generation) return
             clear()
             // 2 = 系统没有 SMTC；连着失败几次也别一直重开
             if (code == 2 || ++failures >= 3) {
-                DangoLogger.warn("System media: reader stopped (exit {})", code)
+                FancyLogger.warn("System media: reader stopped (exit {})", code)
                 return
             }
             try { Thread.sleep(5000) } catch (_: InterruptedException) { return }
@@ -194,9 +194,9 @@ object SystemMedia {
             val source = MusicSources.selected
             matcher.execute {
                 val found = try { match(title, artist, end, source) } catch (e: Exception) {
-                    DangoLogger.warn("System media: search failed: {}", e.toString()); null
+                    FancyLogger.warn("System media: search failed: {}", e.toString()); null
                 }
-                DangoLogger.info("System media: new song from {}, matched on {}: {}", str(o, "app"), source.key, found != null)
+                FancyLogger.info("System media: new song from {}, matched on {}: {}", str(o, "app"), source.key, found != null)
                 if (gen == generation && songKey == key) track = found ?: placeholder(title, artist, end, source, key)
             }
         }

@@ -1,8 +1,8 @@
 package com.Lilith.FMusic.dango.mc1710
 
 import com.mojang.authlib.GameProfile
-import com.Lilith.FMusic.dango.DangoClient
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyClient
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.i18n.I18n
 import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 import net.minecraft.client.Minecraft
@@ -56,7 +56,7 @@ class FreecamScreen(
         val world = mc.theWorld ?: return
 
         // 只建在客户端、不加入 loadedEntityList：不会被渲染、不会参与物理、不会同步给服务器。
-        val c = EntityOtherPlayerMP(world, GameProfile(UUID.randomUUID(), "DangoFreecam"))
+        val c = EntityOtherPlayerMP(world, GameProfile(UUID.randomUUID(), "FancyFreecam"))
         c.setPositionAndRotation(player.posX, player.posY, player.posZ, player.rotationYaw, player.rotationPitch)
         // 逐字段复制，保证 EntityRenderer 的镜头高度 / 朝向和玩家完全一致，切换瞬间零跳变。
         c.posX = player.posX; c.posY = player.posY; c.posZ = player.posZ
@@ -182,7 +182,7 @@ class FreecamScreen(
 
     private fun drawBadge() {
         val text = I18n.text("Freecam · WASD/Space/Shift to move · Mouse to look · Tab/Esc to return")
-        val hud = DangoClient.gfx.hud
+        val hud = FancyClient.gfx.hud
         hud.begin()
         val w = mc.fontRenderer.getStringWidth(text) + 8
         val h = mc.fontRenderer.FONT_HEIGHT + 6
@@ -220,7 +220,7 @@ class FreecamScreen(
 
     private fun dispatchMusicHotkey(code: Int) {
         try {
-            DangoMusic.instance.moduleManager.get(NeteaseMusicModule::class.java).handleHotkey(code)
+            FancyMusic.instance.moduleManager.get(NeteaseMusicModule::class.java).handleHotkey(code)
         } catch (_: Exception) {
         }
     }

@@ -156,7 +156,7 @@ internal class ArtistPage(private val screen: MusicScreen) {
     }
 
     private fun note(area: LayoutBounds, text: String) {
-        ui.itemAnim(0) { ui.text(text, area.x + 12f, area.y + 8f, 12f, Theme.TEXT_TERTIARY) }
+        ui.itemAnim(0) { ui.text(text, area.x + 12f, area.y + 8f, 12f, ui.colors.tertiary) }
     }
 
     // ---------------------------------------------------------------- 主题色
@@ -211,12 +211,12 @@ internal class ArtistPage(private val screen: MusicScreen) {
         val ctx = ui.ctx
         val a = accent
         // 卡片本身用中性的玻璃（不按头像染色，免得整块偏色）；主题色只用在头像的光和"歌手"标签上
-        ctx.drawGlass(hero, HERO_GLASS)
+        ui.panel(hero, HERO_GLASS)
 
         // 返回
         val bb = LayoutBounds(hero.x + 14f, hero.y + 14f, 28f, 28f)
-        ctx.drawShape(bb, ShapeStyle(if (ui.hover(bb)) Theme.CARD_HOVER else Color(1f, 1f, 1f, 0.07f), 14f))
-        ui.icon("◀", bb.x + 13.5f, bb.y + 14f, 10f, Theme.TEXT_PRIMARY)
+        ctx.drawShape(bb, ShapeStyle(if (ui.hover(bb)) ui.colors.hover else Color(1f, 1f, 1f, 0.07f), 14f))
+        ui.icon("◀", bb.x + 13.5f, bb.y + 14f, 10f, ui.colors.text)
         ui.hits += bb to { screen.goBack() }
 
         // 头像：后面一团主题色的光，外面一圈细边
@@ -246,7 +246,7 @@ internal class ArtistPage(private val screen: MusicScreen) {
         val name = ui.trim(info?.name?.takeIf { it.isNotEmpty() } ?: ref.name, maxW, nameSize, Theme.FONT_DISPLAY)
         cy += 30f
         ui.text(name, tx + 1f, cy + 3f, nameSize, Color(0f, 0f, 0f, 0.35f), Theme.FONT_DISPLAY)
-        ui.text(name, tx, cy, nameSize, Theme.TEXT_PRIMARY, Theme.FONT_DISPLAY)
+        ui.text(name, tx, cy, nameSize, ui.colors.text, Theme.FONT_DISPLAY)
         cy += nameSize + 10f
 
         when {
@@ -256,7 +256,7 @@ internal class ArtistPage(private val screen: MusicScreen) {
                 ui.hits += LayoutBounds(tx, cy - 3f, ui.width(msg, 11f, Theme.FONT_SEMIBOLD), 18f) to { Library.retryArtist(ref.source, ref.name, id) }
             }
             info == null -> {
-                ui.text(I18n.text(if (id == null) "Finding artist..." else "Loading..."), tx, cy, 11f, Theme.TEXT_SECONDARY, Theme.FONT_SEMIBOLD)
+                ui.text(I18n.text(if (id == null) "Finding artist..." else "Loading..."), tx, cy, 11f, ui.colors.secondary, Theme.FONT_SEMIBOLD)
                 ui.progressBar(LayoutBounds(tx, cy + 20f, 180f, 3f), null)
             }
             else -> {
@@ -264,9 +264,9 @@ internal class ArtistPage(private val screen: MusicScreen) {
                 if (!compact && info.brief.isNotBlank()) {
                     val room = ((hero.bottom - 22f - 32f - 10f - cy) / 17f).toInt().coerceIn(0, 2)
                     val lines = ui.wrap2(info.brief.replace('\n', ' '), min(maxW, 560f), 12f).take(room)
-                    lines.forEachIndexed { i, line -> ui.text(line, tx, cy + i * 17f, 12f, Theme.TEXT_SECONDARY) }
+                    lines.forEachIndexed { i, line -> ui.text(line, tx, cy + i * 17f, 12f, ui.colors.secondary) }
                 } else if (!showStats) {
-                    ui.text(I18n.format("%d songs · %d albums", info.songCount, info.albumCount), tx, cy, 11f, Theme.TEXT_SECONDARY, Theme.FONT_SEMIBOLD)
+                    ui.text(I18n.format("%d songs · %d albums", info.songCount, info.albumCount), tx, cy, 11f, ui.colors.secondary, Theme.FONT_SEMIBOLD)
                 }
                 drawButtons(hero, tx, info)
             }
@@ -287,11 +287,11 @@ internal class ArtistPage(private val screen: MusicScreen) {
                 ctx.drawShape(tb, ShapeStyle(Color(1f, 1f, 1f, 0.08f), 14f, shadow = ShadowStyle(Color(0f, 0f, 0f, 0.18f), 6f, Vec2(0f, -2f), outside = true)))
                 val num = value.toString()
                 val ny = tb.y + (th - 17f) / 2f - 1f
-                ui.text(num, tb.x + 16f, ny, 17f, Theme.TEXT_PRIMARY, Theme.FONT_DISPLAY)
+                ui.text(num, tb.x + 16f, ny, 17f, ui.colors.text, Theme.FONT_DISPLAY)
                 val lx = tb.x + 24f + ui.width(num, 17f, Theme.FONT_DISPLAY)
                 // 英文标签全大写（和参考的样式一样），中文不受影响
                 val caps = label.uppercase(java.util.Locale.ROOT)
-                ui.text(ui.trim(caps, tb.right - lx - 10f, 9.5f, Theme.FONT_SEMIBOLD), lx, ny + 6.5f, 9.5f, Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
+                ui.text(ui.trim(caps, tb.right - lx - 10f, 9.5f, Theme.FONT_SEMIBOLD), lx, ny + 6.5f, 9.5f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
             }
         }
     }
@@ -304,10 +304,10 @@ internal class ArtistPage(private val screen: MusicScreen) {
         ui.ctx.drawShape(b, ShapeStyle(fill, 10f, 1f, border))
         var lx = b.x + 10f
         if (glyph != null) {
-            ui.icon(glyph, lx + 4f, b.y + 10f, 10f, Theme.TEXT_PRIMARY)
+            ui.icon(glyph, lx + 4f, b.y + 10f, 10f, ui.colors.text)
             lx += 14f
         }
-        ui.text(label, lx, b.y + 6f, 10f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+        ui.text(label, lx, b.y + 6f, 10f, ui.colors.text, Theme.FONT_SEMIBOLD)
         return b.right + 6f
     }
 
@@ -323,8 +323,8 @@ internal class ArtistPage(private val screen: MusicScreen) {
         val shuffle = I18n.text("Shuffle")
         val sb = LayoutBounds(pb.right + 10f, by, ui.width(shuffle, 12f, Theme.FONT_SEMIBOLD) + 52f, 32f)
         ui.ctx.drawShape(sb, ShapeStyle(if (ui.hover(sb)) Color(1f, 1f, 1f, 0.12f) else Color(1f, 1f, 1f, 0.07f), 16f, 1f, Color(1f, 1f, 1f, 0.09f)))
-        ui.icon("⇄", sb.x + 20f, sb.y + 16f, 12f, Theme.TEXT_PRIMARY)
-        ui.text(shuffle, sb.x + 32f, sb.y + 16f - 12f * 0.39f - 0.5f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+        ui.icon("⇄", sb.x + 20f, sb.y + 16f, 12f, ui.colors.text)
+        ui.text(shuffle, sb.x + 32f, sb.y + 16f - 12f * 0.39f - 0.5f, 12f, ui.colors.text, Theme.FONT_SEMIBOLD)
         ui.hits += sb to { MusicPlayer.playQueue(songs, songs.indices.random(), null) }
     }
 
@@ -342,7 +342,7 @@ internal class ArtistPage(private val screen: MusicScreen) {
             ui.width(label, 12f, Theme.FONT_SEMIBOLD) + 28f + (if (count != null) ui.width(count.toString(), 10f, Theme.FONT_SEMIBOLD) + 6f else 0f)
         })
         val bar = LayoutBounds(page.x + (page.width - tabW * tabs.size - 8f) / 2f, y, tabW * tabs.size + 8f, 32f)
-        ui.card(bar, Theme.CARD, 11f)
+        ui.card(bar, ui.colors.card, 11f)
         if (pillSnap) {
             tabPill.x = tab.toFloat()
             tabPill.v = 0f
@@ -351,7 +351,7 @@ internal class ArtistPage(private val screen: MusicScreen) {
         val p = tabPill.tick(tab.toFloat())
         tabs.indices.forEach { i ->
             val b = LayoutBounds(bar.x + 4f + i * tabW, bar.y + 4f, tabW, 24f)
-            if (i != tab && ui.hover(b)) ui.card(b, Theme.CARD_HOVER, 8f)
+            if (i != tab && ui.hover(b)) ui.card(b, ui.colors.hover, 8f)
         }
         val stretch = min(18f, abs(tabPill.v) * 6f)
         val px = bar.x + 4f + p.coerceIn(-0.06f, tabs.size - 0.94f) * tabW - (if (tabPill.v > 0f) stretch else 0f)
@@ -359,7 +359,7 @@ internal class ArtistPage(private val screen: MusicScreen) {
         tabs.forEachIndexed { i, (label, count) ->
             val b = LayoutBounds(bar.x + 4f + i * tabW, bar.y + 4f, tabW, 24f)
             val on = (1f - abs(p - i)).coerceIn(0f, 1f)
-            val color = mixColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, on)
+            val color = mixColor(ui.colors.secondary, ui.colors.text, on)
             val lw = ui.width(label, 12f, Theme.FONT_SEMIBOLD)
             val ct = count?.toString()
             val cw = if (ct != null) ui.width(ct, 10f, Theme.FONT_SEMIBOLD) + 6f else 0f
@@ -395,7 +395,7 @@ internal class ArtistPage(private val screen: MusicScreen) {
         val last = min(wrapped.size - 1, ((aboutPos + content.height) / lineH).toInt() + 1)
         ui.itemAnim(0) {
             for (i in first..last) {
-                ui.text(wrapped[i], content.x + 12f, content.y + 6f + i * lineH - aboutPos, size, Theme.TEXT_SECONDARY)
+                ui.text(wrapped[i], content.x + 12f, content.y + 6f + i * lineH - aboutPos, size, ui.colors.secondary)
             }
         }
         ui.endClip()
@@ -468,7 +468,7 @@ internal fun drawArtistLinks(
         val w = ui.width(shown, size)
         val b = LayoutBounds(cx, y - 2f, w, size + 5f)
         val hov = ui.hover(b) && (clip == null || clip.contains(ui.mx, ui.my))
-        ui.text(shown, cx, y, size, if (hov) Theme.TEXT_PRIMARY else color)
+        ui.text(shown, cx, y, size, if (hov) ui.colors.text else color)
         val id = t.artistIds.getOrNull(i).orEmpty()
         ui.hits += (if (clip != null) b.intersect(clip) else b) to { screen.openArtist(ArtistRef(t.source, id, name)) }
         cx += w

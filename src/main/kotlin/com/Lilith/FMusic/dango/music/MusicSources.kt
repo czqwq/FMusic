@@ -65,7 +65,7 @@ object MusicSources {
         override fun recommend(): List<NeteasePlaylist> {
             // 登录了就在最前面放"每日推荐""私人 FM"（拿不到不影响下面的推荐歌单）
             val personal = try { NeteaseApi.personalCards() } catch (e: Exception) {
-                com.Lilith.FMusic.dango.DangoLogger.warn("NetEase daily recommend failed: {}", e.toString())
+                com.Lilith.FMusic.dango.FancyLogger.warn("NetEase daily recommend failed: {}", e.toString())
                 emptyList()
             }
             return personal + NeteaseApi.recommendPlaylists()

@@ -1,11 +1,11 @@
 package com.Lilith.FMusic.dango.module.impls.music
 
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.event.EventHandler
 import com.Lilith.FMusic.dango.events.TickEvent
 import com.Lilith.FMusic.dango.events.HudRenderEvent
 import com.Lilith.FMusic.dango.events.WorldRenderEndEvent
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.i18n.I18n
 import com.Lilith.FMusic.dango.module.Category
 import com.Lilith.FMusic.dango.module.Module
@@ -17,6 +17,7 @@ import com.Lilith.FMusic.dango.module.values.ModuleValue
 import com.Lilith.FMusic.dango.music.AudioQuality
 import com.Lilith.FMusic.dango.music.EnvironmentAudio
 import com.Lilith.FMusic.dango.music.NeteaseQuality
+import com.Lilith.FMusic.dango.music.PlayerAppearance
 import com.Lilith.FMusic.dango.music.ResumeStore
 import com.Lilith.FMusic.dango.music.RoomAcoustics
 import com.Lilith.FMusic.dango.music.MusicPlayer
@@ -52,8 +53,12 @@ class NeteaseMusicModule : Module() {
     @ModuleValue("Volume", "Playback volume")
     private val volume = FloatValue(0f, 1f, 0.2f, 2)
 
-    @ModuleValue("Liquid glass background", "Use the liquid glass background in the Dango player; off uses a solid gray background")
-    internal val liquidGlassBackground = BooleanValue(true)
+    @ModuleValue("Player appearance", "Change the player layout and background")
+    private val playerAppearance = IntValue(0, PlayerAppearance.entries.lastIndex, PlayerAppearance.MODERN.ordinal)
+
+    internal var appearance: PlayerAppearance
+        get() = PlayerAppearance.entries[playerAppearance.value]
+        set(value) = playerAppearance.setValue(value.ordinal)
 
     @ModuleValue("Audio quality", "Audio quality for QQ Music and Kugou; switching reloads the current song")
     // 默认高音质：和加音质设置之前的行为一致（优先 320 kbps），标准档才是显式选的 128k。
@@ -117,7 +122,7 @@ class NeteaseMusicModule : Module() {
 
     fun applyLanguage() {
         if (language.value < 0) {
-            val gameLanguage = DangoMusic.instance.platform.languageCode ?: return
+            val gameLanguage = FancyMusic.instance.platform.languageCode ?: return
             language.setValue(I18n.defaultLanguage(gameLanguage))
         }
         I18n.language = language.value
@@ -174,7 +179,7 @@ class NeteaseMusicModule : Module() {
     @ModuleValue("Show sound rays", "Debug: draw the rays used to measure the room, and its numbers")
     private val envRays = BooleanValue(false)
 
-    @ModuleValue("Show other players", "When Dango isn't playing, show the song from another app on Windows (Spotify, Apple Music…) with lyrics")
+    @ModuleValue("Show other players", "When ${FancyMusic.NAME} isn't playing, show the song from another app on Windows (Spotify, Apple Music…) with lyrics")
     private val systemMedia = BooleanValue(false)
 
     @ModuleValue("Other player lyrics offset", "Other apps report their progress a little late; positive moves lyrics later, negative earlier")
@@ -242,7 +247,7 @@ class NeteaseMusicModule : Module() {
         try {
             Runtime.getRuntime().addShutdownHook(Thread({
                 try { MusicPlayer.saveResumeNow() } catch (_: Throwable) {}
-            }, "Dango-ResumeSave"))
+            }, "FancyMusic-ResumeSave"))
         } catch (_: Throwable) {
         }
     }
@@ -257,7 +262,7 @@ class NeteaseMusicModule : Module() {
         val track = session.tracks[session.index]
         // 恢复的歌可能来自另一个音源：侧栏、歌单缓存都跟着切过去
         selectSource(track.source)
-        com.Lilith.FMusic.dango.DangoLogger.info("Resumed last session: {} ({} ms)", track.name, session.positionMs)
+        com.Lilith.FMusic.dango.FancyLogger.info("Resumed last session: {} ({} ms)", track.name, session.positionMs)
     }
 
     fun setVolume(v: Float) {
@@ -324,7 +329,7 @@ class NeteaseMusicModule : Module() {
     }
 
     private fun lyrics(): LyricsModule? = try {
-        DangoMusic.instance.moduleManager.get(LyricsModule::class.java)
+        FancyMusic.instance.moduleManager.get(LyricsModule::class.java)
     } catch (_: Exception) {
         null
     }
@@ -341,7 +346,7 @@ class NeteaseMusicModule : Module() {
         if (!RoomAcoustics.debugRays) return
         val segments = RoomAcoustics.rays
         if (segments.isEmpty()) return
-        val gfx = DangoClient.gfx
+        val gfx = FancyClient.gfx
         gfx.guarded {
             val world = gfx.world
             val pen = gfx.text
@@ -413,8 +418,8 @@ class NeteaseMusicModule : Module() {
             "Decay %.2fs  early %.0fms".format(room.decaySeconds, room.earlyDelayMs),
             "Absorption %.2f  pan %+.2f".format(room.absorption, room.pan),
         )
-        DangoClient.gfx.guarded {
-            val hud = DangoClient.gfx.hud
+        FancyClient.gfx.guarded {
+            val hud = FancyClient.gfx.hud
             hud.begin()
             lines.forEachIndexed { n, line -> hud.text(line, 4f, 60f + n * 10f, 0xFFFFFFFF.toInt(), true) }
             hud.end()
@@ -430,8 +435,8 @@ class NeteaseMusicModule : Module() {
         val peer = com.Lilith.FMusic.dango.rooms.ListeningClient.view?.target
             ?.takeIf { !it.room && MusicPlayer.listening && nearbyNotice.get() && (!hidden || nearbyWithF1.get()) }
         if (!connected && queue.isEmpty() && peer == null) return
-        val gfx = DangoClient.gfx
-        val platform = DangoClient.platform
+        val gfx = FancyClient.gfx
+        val platform = FancyClient.platform
         val width = platform.windowWidth / platform.guiScale.coerceAtLeast(1)
         val panel = (width - 16).coerceIn(0, 195)
         if (panel < 40) return
@@ -465,14 +470,14 @@ class NeteaseMusicModule : Module() {
         applyLanguage()
         MusicSources.selected = MusicSource.values()[musicSource.value]
         com.Lilith.FMusic.dango.music.MusicCache.configure(cacheDirectory.value)
-        DangoMusic.instance.platform.syncKeyBindings(keyBindings)
+        FancyMusic.instance.platform.syncKeyBindings(keyBindings)
         UpdateChecker.tick(checkUpdates.get())
         // 别的播放器：开关变了才启动 / 关掉后台读取
         SystemMedia.enabled = enabled && systemMedia.get()
         SystemMedia.offsetMs = systemMediaOffset.value.toLong()
         // 放歌时（包括显示着的别的播放器在放）原版背景音乐让路；停了、暂停了，原版照常放
         try {
-            DangoMusic.instance.platform.holdVanillaMusic(enabled && MusicPlayer.shownState == MusicPlayer.State.PLAYING)
+            FancyMusic.instance.platform.holdVanillaMusic(enabled && MusicPlayer.shownState == MusicPlayer.State.PLAYING)
         } catch (_: Throwable) {}
         if (!enabled) return
         // 歌词模块一直开着（显示与否由 3D lyrics 控制）；等配置读回之后再检查
@@ -500,11 +505,11 @@ class NeteaseMusicModule : Module() {
         EnvironmentAudio.rain = envRain.get()
         EnvironmentAudio.strength = envStrength.value
         // 房间回声：只在放歌时测（要发射线读方块）
-        RoomAcoustics.tick(DangoMusic.instance.platform, envOn && MusicPlayer.state == MusicPlayer.State.PLAYING)
+        RoomAcoustics.tick(FancyMusic.instance.platform, envOn && MusicPlayer.state == MusicPlayer.State.PLAYING)
         // 采样玩家周围的环境（闭塞度 / 水下 / 天空 / 下雨）要读几十上百次方块，
         // 每次 tick 都算一遍纯属浪费——环境音效关着的时候干脆不采样，
         // 传 null 进去让 EnvironmentAudio 把目标值归零（process() 随后会直接早退）。
-        EnvironmentAudio.update(if (envOn) try { DangoMusic.instance.platform.environment } catch (_: Exception) { null } else null, RoomAcoustics.room)
+        EnvironmentAudio.update(if (envOn) try { FancyMusic.instance.platform.environment } catch (_: Exception) { null } else null, RoomAcoustics.room)
 
         // 续播：等配置读回、模块启用后尝试恢复一次；已经在放歌就不覆盖
         if (!resumeAttempted && tickCount > 10) {
@@ -517,7 +522,7 @@ class NeteaseMusicModule : Module() {
         }
 
         // 打开键额外支持主菜单；其他播放快捷键仍只在世界内响应。
-        val platform = DangoMusic.instance.platform
+        val platform = FancyMusic.instance.platform
         val inGame = platform.inGame
         val down = try { platform.isKeyDown(openKey.value) } catch (_: Exception) { false }
         val open = down && !wasDown && (inGame || platform.inMainMenu)

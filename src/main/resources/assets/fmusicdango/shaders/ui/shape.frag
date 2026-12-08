@@ -3,6 +3,7 @@
 uniform vec4 u_Bounds;// x y width height
 uniform float u_Radius;
 uniform vec4 u_FillColor;
+uniform vec4 u_BottomColor;
 
 uniform float u_BorderWidth;
 uniform vec4 u_BorderColor;
@@ -30,7 +31,9 @@ void main() {
     float aa = fwidth(fillDist);
     float fillAlpha = 1.0 - smoothstep(-aa, 0.0, fillDist);
 
-    vec4 shapeColor = u_FillColor * fillAlpha;
+    vec4 fill = mix(u_FillColor, u_BottomColor, clamp(local.y / max(u_Bounds.w, 1.0), 0.0, 1.0));
+    vec4 fillColor = vec4(fill.rgb * fill.a, fill.a);
+    vec4 shapeColor = fillColor * fillAlpha;
     // 形状（含边框）外缘的距离：光晕只画外面时用
     float shapeDist = fillDist;
 
@@ -42,8 +45,8 @@ void main() {
 
         shapeDist = outerDist;
         float outerAlpha = 1.0 - smoothstep(-aa, 0.0, outerDist);
-        vec4 rawColor = mix(u_BorderColor, u_FillColor, fillAlpha);
-        shapeColor = rawColor * outerAlpha;
+        vec4 borderColor = vec4(u_BorderColor.rgb * u_BorderColor.a, u_BorderColor.a);
+        shapeColor = mix(borderColor, fillColor, fillAlpha) * outerAlpha;
     }
 
     vec4 shadowColor = vec4(0.0);
@@ -61,5 +64,6 @@ void main() {
     }
 
     vec4 color = shapeColor + shadowColor * (1.0 - shapeColor.a);
-    gl_FragColor = vec4(color.rgb, color.a * u_Opacity);
+    // The canvas uses straight-alpha blending.
+    gl_FragColor = vec4(color.rgb / max(color.a, 0.00001), color.a * u_Opacity);
 }

@@ -2,7 +2,8 @@ package com.Lilith.FMusic.dango.music
 
 import com.Lilith.FMusic.dango.i18n.I18n
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 import com.Lilith.FMusic.dango.musicui.ArtistPage
 import com.Lilith.FMusic.dango.musicui.ArtistRef
@@ -17,6 +18,7 @@ import com.Lilith.FMusic.dango.musicui.LoginDialog
 import com.Lilith.FMusic.dango.musicui.Page
 import com.Lilith.FMusic.dango.musicui.PageSnapshot
 import com.Lilith.FMusic.dango.musicui.PlayerBar
+import com.Lilith.FMusic.dango.musicui.PlayerPalette
 import com.Lilith.FMusic.dango.musicui.RED
 import com.Lilith.FMusic.dango.musicui.ScreenState
 import com.Lilith.FMusic.dango.musicui.SettingsPage
@@ -29,14 +31,15 @@ import com.Lilith.FMusic.dango.ui.LayoutBounds
 import com.Lilith.FMusic.dango.ui.ShapeStyle
 import com.Lilith.FMusic.dango.ui.Theme
 import com.Lilith.FMusic.dango.utils.Color
+import java.awt.image.BufferedImage
 
 import kotlin.math.min
 
 /**
- * 内置网易云播放器界面（液态玻璃风格，排版参考 MuoniumPlayer）。
+ * 内置播放器界面。
  * 这个类只是"外壳"：打开 / 关闭、每帧的准备工作、页面切换、把鼠标键盘分发给各部分。
  * 它不依赖任何 Minecraft 版本：各版本的平台层用一个很薄的游戏界面类把事件转发进来
- * （[opened] / [render] / [mouseClicked] / [keyTyped] …），鼠标和窗口大小从 [DangoClient.platform] 读。
+ * （[opened] / [render] / [mouseClicked] / [keyTyped] …），鼠标和窗口大小从 [FancyClient.platform] 读。
  * 具体的东西在 musicui 包里：
  *   [Sidebar] 左侧栏 · [PlayerBar] 底部播放栏 · [LoginDialog] 扫码登录
  *   [GridPage] 主页 / 排行榜歌单墙 · [TracksPage] 歌单 / 搜索 / 队列 · [ArtistPage] 歌手页 · [SettingsPage] 设置
@@ -50,11 +53,26 @@ class MusicScreen(
     private val closeScreen: () -> Unit,
     internal val openPointSong: () -> Unit,
 ) {
-    private val platform get() = DangoClient.platform
+    private val platform get() = FancyClient.platform
 
     internal val ui = Ui()
-    internal var captureSample: com.Lilith.FMusic.dango.debug.DangoCaptureSample? = null
+    internal var captureSample: com.Lilith.FMusic.dango.debug.FancyCaptureSample? = null
     internal fun captureCredentialStorage() = settings.captureCredentialStorage()
+    internal fun captureAppearanceSettings() = settings.captureAppearanceSettings()
+    internal fun captureChooseAppearance(mode: PlayerAppearance) {
+        val box = settings.captureAppearanceButtons.getValue(mode)
+        val x = ui.mx
+        val y = ui.my
+        try {
+            ui.mx = (box.x + box.width / 2f).toInt()
+            ui.my = (box.y + box.height / 2f).toInt()
+            mouseClicked(0)
+        } finally {
+            ui.mx = x
+            ui.my = y
+        }
+        check(module.appearance == mode) { "Appearance control did not select ${mode.label}" }
+    }
     internal fun captureAudioDropdown(mode: Int, english: Boolean, device: Boolean) = settings.captureAudioDropdown(mode, english, device)
     internal fun restoreAudioCapture() = settings.restoreAudioCapture()
     internal var openDebug: (() -> Unit)? = null
@@ -62,6 +80,11 @@ class MusicScreen(
     internal val settingsDebugAction: (() -> Unit)?
         get() = openDebug.takeIf { debugKeyProgress == DEBUG_KEYS.size && ScreenState.page == Page.SETTINGS }
     private var appleConnection = ""
+    private var renderedAppearance: PlayerAppearance? = null
+    private var paletteCover: BufferedImage? = null
+    private var coverTone: Color? = null
+    private var lastFavoriteTracks: List<NeteaseTrack>? = null
+    private var lastFavoriteCoverTrack: NeteaseTrack? = null
     internal val sidebar = Sidebar(this)
     internal val tracks = TracksPage(this)
     internal val login = LoginDialog(this)
@@ -97,7 +120,7 @@ class MusicScreen(
         if (closingAt != 0L) return // 关闭期间的窗口尺寸变化不重新播放入场。
         closed = false
         openKeyHeld = platform.isKeyDown(module.openKey.value)
-        if (ScreenState.context == null) ScreenState.context = DangoClient.gfx.newCanvas()
+        if (ScreenState.context == null) ScreenState.context = FancyClient.gfx.newCanvas()
         openedAt = System.currentTimeMillis()
         if (captureSample != null) return
         Library.ensureSource()
@@ -105,6 +128,7 @@ class MusicScreen(
         if (Library.playlists.isEmpty()) Library.reloadPlaylists()
         else if (Library.stale) Library.softRefresh()
         Library.loadRecommend()
+        if (module.appearance == PlayerAppearance.MODERN && ScreenState.page == Page.HOME) Library.loadCharts()
     }
 
     private fun close() {
@@ -148,6 +172,7 @@ class MusicScreen(
         songMenu.close()
         comments.close()
         tracks.clearFilter()
+        sidebar.menuOpen = false
         setPage(p)
         ScreenState.backPage = null
         ScreenState.trail.clear()
@@ -155,7 +180,12 @@ class MusicScreen(
         tracks.resetScroll()
         grid.resetScroll()
         when (p) {
-            Page.HOME -> Library.loadRecommend()
+            Page.HOME -> {
+                if (captureSample?.modern == null) {
+                    Library.loadRecommend()
+                    if (module.appearance == PlayerAppearance.MODERN) Library.loadCharts()
+                }
+            }
             Page.CHARTS -> Library.loadCharts()
             Page.QUEUE -> if (ScreenState.coverView) tracks.focusCurrentInCoverflow()
             else -> {}
@@ -197,6 +227,7 @@ class MusicScreen(
             return
         }
         blurTextFields()
+        sidebar.menuOpen = false
         songMenu.close()
         pushTrail()
         ScreenState.backPage = null
@@ -256,7 +287,7 @@ class MusicScreen(
         tracks.resetScroll()
         tracks.resetCoverflow()
         // 自己的歌单可能在手机上改过：有缓存也先显示缓存，同时后台重拉
-        Library.loadTracks(p.id, refresh = p.owned && Library.tracks(p.id) != null)
+        if (captureSample?.modern == null) Library.loadTracks(p.id, refresh = p.owned && Library.tracks(p.id) != null)
     }
 
     internal fun doSearch() {
@@ -304,7 +335,18 @@ class MusicScreen(
     /** 每帧调用 */
     @JvmOverloads
     fun render(menuBackdropReady: Boolean = false) {
-        val glass = module.liquidGlassBackground.get()
+        val appearance = module.appearance
+        val glass = appearance == PlayerAppearance.GLASS
+        ui.colors = when {
+            appearance != PlayerAppearance.MODERN -> PlayerPalette.CLASSIC
+            ScreenState.page == Page.LYRICS -> PlayerPalette.DARK
+            else -> PlayerPalette.LIGHT
+        }
+        if (appearance != renderedAppearance) {
+            if (renderedAppearance != null && ui.modern && captureSample == null) Library.loadCharts()
+            renderedAppearance = appearance
+            sidebar.menuOpen = false
+        }
         if (captureSample == null && MusicSources.selected == MusicSource.APPLE) {
             val connection = AppleWebPlayer.authState
             if (connection != appleConnection) {
@@ -324,17 +366,17 @@ class MusicScreen(
         ui.scale = scale
         ui.lw = platform.windowWidth / scale
         ui.lh = platform.windowHeight / scale
-        ui.mx = (platform.mouseX / scale).toInt()
-        ui.my = (platform.mouseY / scale).toInt()
+        ui.mx = if (captureSample?.modern != null) -1000 else (platform.mouseX / scale).toInt()
+        ui.my = if (captureSample?.modern != null) -1000 else (platform.mouseY / scale).toInt()
         val ctx = ui.ctx
         // 没有世界时原版不会在播放器下面重画背景。先覆盖上一帧，
         // 否则玻璃会反复采样自身，饱和度不断累积，最终变成亮粉色。
-        if (!glass || (platform.player == null && !menuBackdropReady)) {
+        if (appearance == PlayerAppearance.GRAYSCALE || (platform.player == null && !menuBackdropReady)) {
             ctx.begin(false, ui.mx, ui.my)
             try {
                 ctx.drawShape(
                     LayoutBounds(0f, 0f, platform.windowWidth.toFloat(), platform.windowHeight.toFloat()),
-                    ShapeStyle(if (glass) Color(0.075f, 0.085f, 0.11f, 1f) else Theme.SOLID_BACKGROUND),
+                    ShapeStyle(if (appearance == PlayerAppearance.GRAYSCALE) GRAYSCALE_BACKGROUND else MENU_BACKGROUND),
                 )
             } finally {
                 ctx.end()
@@ -361,7 +403,7 @@ class MusicScreen(
 
             ctx.pushScale(scale, scale, 1f)
             ctx.pushOpacity(alpha)
-            ctx.drawShape(LayoutBounds(0f, 0f, ui.lw, ui.lh), ShapeStyle(Color(0f, 0f, 0f, 0.22f)))
+            ctx.drawShape(LayoutBounds(0f, 0f, ui.lw, ui.lh), ShapeStyle(MENU_SHADE))
             drawWindow(alpha)
             // 播放栏浮在内容上面：先把内容的文字画出来，再把画好的内容截成玻璃背景，
             // 这样列表滚到播放栏下面时会模糊地透出来，而不是被整个盖住
@@ -385,6 +427,7 @@ class MusicScreen(
             ui.popup = if (songMenu.isOpen) songMenu.rect else null
             drawBar()
             ui.popup = null
+            if (ui.modern && !ui.darkPlayer) sidebar.drawSourceOverlay()
             songMenu.draw()
             ctx.popOpacity()
             ctx.popTransform()
@@ -429,10 +472,12 @@ class MusicScreen(
     private var lastMoveClick = 0L
 
     /** 默认大小：几乎铺满屏幕 */
-    private fun defaultWin() = LayoutBounds(26f, 20f, ui.lw - 52f, ui.lh - 40f)
+    private fun defaultWin() = if (ui.modern) LayoutBounds(0f, 0f, ui.lw, ui.lh)
+        else LayoutBounds(26f, 20f, ui.lw - 52f, ui.lh - 40f)
 
     /** 玩家调过的窗口（按现在的屏幕换算回来，不小于最小尺寸、不超出屏幕） */
     private fun savedWin(): LayoutBounds {
+        if (captureSample?.modern != null) return defaultWin()
         val f = module.windowFrame() ?: return defaultWin()
         return fitWin(LayoutBounds(f[0] * ui.lw, f[1] * ui.lh, f[2] * ui.lw, f[3] * ui.lh))
     }
@@ -465,7 +510,8 @@ class MusicScreen(
             top -> Grab.TOP
             bottom -> Grab.BOTTOM
             // 内容区上方那条空白（侧栏右边、页面标题上面）：拖着移动窗口
-            my <= w.y + MOVE_STRIP && mx >= w.x + 10f + 224f -> Grab.MOVE
+            my <= w.y + (if (ui.modern) 62f else MOVE_STRIP) &&
+                mx >= w.x + (if (ui.modern) 210f else 234f) -> Grab.MOVE
             else -> null
         }
     }
@@ -474,6 +520,7 @@ class MusicScreen(
     private fun beginWindowDrag(mx: Int, my: Int): Boolean {
         val g = grabAt(mx, my) ?: return false
         if (g == Grab.MOVE) {
+            if (ui.modern && ui.hits.any { it.first.contains(mx, my) }) return false
             val now = System.currentTimeMillis()
             // 双击顶部空白：恢复默认大小
             if (now - lastMoveClick < 350L) {
@@ -527,7 +574,9 @@ class MusicScreen(
     /** 鼠标移到能改大小的边 / 角上时边框微微发亮（顶部那条移动用的空白不画任何东西） */
     private fun drawWindowHints() {
         val w = winRect
-        val hover = grab ?: grabAt(ui.mx, ui.my)
+        val hover = grab ?: grabAt(ui.mx, ui.my)?.takeUnless {
+            ui.modern && it == Grab.MOVE && ui.hits.any { hit -> hit.first.contains(ui.mx, ui.my) }
+        }
         // 悬浮提示：能拖窗口大小 / 移动窗口的地方。锚点用窗口边/角的中点（固定位置，
         // 鼠标沿边移动时提示不会因为跟随鼠标而反复消失重开。
         if (hover != null && grab == null) {
@@ -547,7 +596,11 @@ class MusicScreen(
             ui.tip(LayoutBounds(ax - 1f, ay - 1f, 2f, 2f), label)
         }
         val k = edgeGlow.tick(if (hover != null && hover != Grab.MOVE) 1f else 0f).coerceIn(0f, 1f)
-        if (k > 0.01f) ui.ctx.drawShape(w, ShapeStyle(Color.TRANSPARENT, Theme.GLASS_WINDOW.radius, 1.5f, Color(1f, 1f, 1f, 0.35f * k)))
+        if (k > 0.01f) {
+            val edge = if (ui.modern) ui.colors.secondary else Color.WHITE
+            ui.ctx.drawShape(w, ShapeStyle(Color.TRANSPARENT, if (ui.modern) 0f else Theme.GLASS_WINDOW.radius,
+                1.5f, edge.copy(a = 0.35f * k)))
+        }
     }
 
     private val edgeGlow = Spring(300f, 26f)
@@ -556,6 +609,10 @@ class MusicScreen(
         val base = dragWin ?: savedWin()
         winRect = base
         val win = LayoutBounds(base.x, base.y + (1f - alpha) * 12f, base.width, base.height)
+        if (ui.modern) {
+            drawModernWindow(win)
+            return
+        }
         ui.ctx.drawGlass(win, Theme.GLASS_WINDOW)
 
         val pad = 10f
@@ -577,6 +634,83 @@ class MusicScreen(
         ui.occluder = null
         ui.popup = null
         this.barRect = barRect
+    }
+
+    private fun drawModernWindow(win: LayoutBounds) {
+        val footer = 74f
+        val bodyHeight = (win.height - footer).coerceAtLeast(0f)
+        barRect = LayoutBounds(win.x, win.y + bodyHeight, win.width, footer)
+        ui.bottomInset = 0f
+        ui.popup = if (songMenu.isOpen) songMenu.rect else bar.popupRect.takeIf { it.width > 0f }
+
+        val track = if (ui.darkPlayer) shownTrack else favoriteCoverTrack
+        val image = track?.let {
+            CoverCache.image("t:${it.key}") ?: run {
+                CoverCache.track(it)
+                null
+            }
+        }
+        if (image !== paletteCover) {
+            paletteCover = image
+            coverTone = image?.let { CoverArt.coverPalette(it).firstOrNull() }?.let { Color.fromARGB(it) }
+                ?.takeIf { maxOf(it.r, it.g, it.b) - minOf(it.r, it.g, it.b) > 0.06f }
+        }
+        val tone = coverTone
+        val base = ui.colors.background
+        if (ui.darkPlayer) {
+            val top = tone?.let { LYRICS_TOP.lerp(it, 0.10f) } ?: LYRICS_TOP
+            ui.ctx.drawShape(LayoutBounds(win.x, win.y, win.width, bodyHeight), ShapeStyle(top, bottomColor = base))
+            drawContent(LayoutBounds(win.x, win.y, win.width, bodyHeight))
+            drawClose(LayoutBounds(win.right - 46f, win.y + 18f, 28f, 28f))
+        } else {
+            val top = tone?.let { base.lerp(it, 0.21f) } ?: base
+            ui.card(LayoutBounds(win.x, win.y, win.width, bodyHeight), base, 0f)
+            if (tone != null) {
+                ui.ctx.drawShape(LayoutBounds(win.x, win.y, win.width, bodyHeight * 0.62f), ShapeStyle(top, bottomColor = base))
+            }
+            val sideW = (win.width * 0.145f).coerceIn(156f, 218f)
+            val pad = (win.width * 0.028f).coerceIn(18f, 40f)
+            val side = LayoutBounds(win.x, win.y, sideW, bodyHeight)
+            val sideTop = if (tone == null) SIDEBAR_BACKGROUND else top.lerp(SIDEBAR_BACKGROUND, 0.30f)
+            ui.ctx.drawShape(side, ShapeStyle(sideTop, bottomColor = SIDEBAR_BACKGROUND))
+            sidebar.draw(side)
+            val mainX = side.right + pad
+            val mainWidth = win.right - pad - mainX
+            sidebar.drawTopBar(LayoutBounds(mainX, win.y + 15f, mainWidth - 36f, 36f))
+            drawClose(LayoutBounds(win.right - pad - 28f, win.y + 19f, 28f, 28f))
+            if (!songMenu.isOpen) sidebar.sourcePopup?.let { ui.popup = it }
+            val topInset = 78f
+            drawContent(LayoutBounds(mainX, win.y + topInset, mainWidth, (bodyHeight - topInset).coerceAtLeast(0f)))
+        }
+        ui.popup = null
+    }
+
+    private fun drawClose(box: LayoutBounds) {
+        if (ui.hover(box)) ui.card(box, ui.colors.hover, 6f)
+        ui.icon("×", box.x + box.width / 2f, box.y + box.height / 2f, 17f, ui.colors.secondary)
+        ui.hits += box to ::close
+        ui.tip(box, I18n.text("Close"))
+    }
+
+    internal val shownTrack: NeteaseTrack? get() = captureSample?.track ?: MusicPlayer.shownTrack
+    internal val playing: Boolean get() = captureSample?.modern?.playing ?: (MusicPlayer.shownState == MusicPlayer.State.PLAYING)
+    internal val playlists: List<NeteasePlaylist> get() = captureSample?.modern?.playlists ?: Library.playlists
+    internal val homeCharts: List<NeteasePlaylist> get() = captureSample?.modern?.charts ?: Library.charts.orEmpty()
+
+    internal val favoriteCoverTrack: NeteaseTrack?
+        get() {
+            val tracks = ScreenState.opened?.takeIf { ScreenState.page == Page.PLAYLIST && it.favorite }
+                ?.let { playlistTracks(it.id) }
+            if (tracks !== lastFavoriteTracks) {
+                lastFavoriteTracks = tracks
+                lastFavoriteCoverTrack = tracks?.maxByOrNull(NeteaseTrack::playlistAddedAt)
+            }
+            return lastFavoriteCoverTrack
+        }
+
+    internal fun playlistTracks(id: Long): List<NeteaseTrack>? {
+        val catalog = captureSample?.modern
+        return if (catalog != null && catalog.favorite.id == id) catalog.favoriteTracks else Library.tracks(id)
     }
 
     /** 这一帧播放栏的位置（[drawWindow] 里算好，内容画完之后再画播放栏） */
@@ -624,7 +758,7 @@ class MusicScreen(
 
         when (s.page) {
             Page.HOME -> {
-                if (MusicSources.selected == MusicSource.APPLE || captureSample?.apple == true) {
+                if ((MusicSources.selected == MusicSource.APPLE && captureSample?.modern == null) || captureSample?.apple == true) {
                     val cards = captureSample?.takeIf { it.apple }?.appleCards
                         ?: Library.recommend ?: AppleMusicSource.shortcuts()
                     val status = if (captureSample?.apple == true) I18n.text("Catalog and personal library")
@@ -632,10 +766,11 @@ class MusicScreen(
                     grid.draw(body, "Apple Music", I18n.message(status), cards, Library.recommendLoading && cards.isEmpty())
                     return
                 }
-                val rec = Library.recommend
-                val items = if (rec.isNullOrEmpty()) Library.playlists else rec
+                val rec = captureSample?.modern?.recommendations ?: Library.recommend
+                val items = if (rec.isNullOrEmpty()) playlists else rec
                 val label = if (rec.isNullOrEmpty()) I18n.text("Your playlists") else I18n.text("Recommended playlists")
-                grid.draw(body, I18n.text("Welcome to Dango Music!"), "$label · ${items.size}", items, Library.recommendLoading && items.isEmpty())
+                if (ui.modern) grid.drawHome(body, items, rec.isNullOrEmpty(), Library.recommendLoading)
+                else grid.draw(body, I18n.text("Welcome to ${FancyMusic.NAME}!"), "$label · ${items.size}", items, Library.recommendLoading && items.isEmpty())
             }
             Page.CHARTS -> {
                 val c = Library.charts ?: emptyList()
@@ -816,13 +951,13 @@ class MusicScreen(
         if (tracks.shortcutBefore(keyCode)) return
         when {
             // 其它页面 Ctrl+F 是全网搜索
-            platform.ctrlDown && keyCode == Keys.F -> sidebar.searchFocused = true
+            platform.ctrlDown && keyCode == Keys.F && !ui.darkPlayer -> sidebar.searchFocused = true
             keyCode == Keys.SPACE -> MusicPlayer.togglePause()
             keyCode == Keys.BACK -> goBack()
             tracks.coverflowKey(keyCode) -> {}
             keyCode == Keys.RIGHT -> MusicPlayer.seek(MusicPlayer.positionMs + 5000)
             keyCode == Keys.LEFT -> MusicPlayer.seek(MusicPlayer.positionMs - 5000)
-            keyCode == Keys.ESCAPE -> close()
+            keyCode == Keys.ESCAPE -> if (ui.darkPlayer) goBack() else close()
         }
     }
 
@@ -865,3 +1000,8 @@ private const val MIN_WIN_H = 480f
 private const val EDGE_GRAB = 6f
 /** 窗口顶部多高的空白能拖着移动 */
 private const val MOVE_STRIP = 22f
+private val MENU_BACKGROUND = Color.fromHex("#13161C")
+private val GRAYSCALE_BACKGROUND = Color.fromHex("#747474")
+private val MENU_SHADE = Color(0f, 0f, 0f, 0.22f)
+private val SIDEBAR_BACKGROUND = Color.fromHex("#EDF0F3")
+private val LYRICS_TOP = Color.fromHex("#3C474B")

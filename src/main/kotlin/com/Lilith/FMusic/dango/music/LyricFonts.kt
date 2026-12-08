@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoLogger
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyLogger
+import com.Lilith.FMusic.dango.FancyMusic
 import java.io.File
 
 /**
@@ -9,7 +9,7 @@ import java.io.File
  * 只是列文件名，真正加载字体在渲染那边（CjkFont）。
  */
 object LyricFonts {
-    val folder: File get() = DangoMusic.instance.clientDir.resolve("fonts").toFile()
+    val folder: File get() = FancyMusic.instance.clientDir.resolve("fonts").toFile()
 
     private var cached = emptyList<String>()
     private var scannedAt = 0L
@@ -57,7 +57,7 @@ object LyricFonts {
             ProcessBuilder(command).start()
             true
         } catch (e: Exception) {
-            DangoLogger.warn("Could not open the fonts folder {}: {}", folder, e.toString())
+            FancyLogger.warn("Could not open the fonts folder {}: {}", folder, e.toString())
             false
         }
     }

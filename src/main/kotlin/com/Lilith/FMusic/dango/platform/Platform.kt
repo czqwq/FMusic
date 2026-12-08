@@ -12,7 +12,7 @@ interface Platform {
 
     val gameDir: Path
 
-    /** 配置、登录凭证、缓存目录（.minecraft/config/dangomusic） */
+    /** 实例配置目录（.minecraft/config/fmusic/dango） */
     val configDir: Path
 
     /** 当前登录的玩家名 */

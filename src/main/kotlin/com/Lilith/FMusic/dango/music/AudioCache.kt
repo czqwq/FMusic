@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.nio.file.AtomicMoveNotSupportedException
@@ -68,7 +68,7 @@ internal class AudioCache(
             if (e is IllegalStateException || e is java.io.EOFException) {
                 try { Files.deleteIfExists(file) } catch (_: Exception) {}
             }
-            DangoLogger.warn("Audio cache read failed: {}", e.javaClass.simpleName)
+            FancyLogger.warn("Audio cache read failed: {}", e.javaClass.simpleName)
             null
         }
     }
@@ -100,7 +100,7 @@ internal class AudioCache(
                 Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING)
             }
         } catch (e: Exception) {
-            DangoLogger.warn("Audio cache write failed: {}", e.javaClass.simpleName)
+            FancyLogger.warn("Audio cache write failed: {}", e.javaClass.simpleName)
         } finally {
             temporary?.let { try { Files.deleteIfExists(it) } catch (_: Exception) {} }
         }

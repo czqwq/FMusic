@@ -2,7 +2,7 @@ package com.Lilith.FMusic.dango.lyrics
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 
 import java.net.HttpURLConnection
 import java.net.URL
@@ -192,7 +192,7 @@ object LyricSplit {
 object LyricsProvider {
 
     private const val UA =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 DangoMusic"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 FancyMusic"
 
     /**
      * 按网易云歌曲 ID 取歌词。优先拿逐字歌词（yrc，每个字都有时间，文闪用），
@@ -217,7 +217,7 @@ object LyricsProvider {
                 if (yrcText == null) yrcText = lyricField(o, "yrc")
                 if (transText == null) transText = lyricField(o, "tlyric")
             } catch (e: Exception) {
-                DangoLogger.warn("NetEase lyric request failed: {}", e.toString())
+                FancyLogger.warn("NetEase lyric request failed: {}", e.toString())
             }
         }
         val trans = transText?.let { parseLrc(it) } ?: emptyList()
@@ -263,7 +263,7 @@ object LyricsProvider {
             }
         }
         if (run < 3) return yrc
-        DangoLogger.info("NetEase lyric: word timing drifts from {} ms, using line timing after that", cut)
+        FancyLogger.info("NetEase lyric: word timing drifts from {} ms, using line timing after that", cut)
         val out = ArrayList<LyricLine>()
         for (line in yrc) {
             if (line.timeMs >= cut) continue

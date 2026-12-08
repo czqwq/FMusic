@@ -1,4 +1,4 @@
-# Dango Music: read what other apps are playing through Windows' media controls (SMTC).
+# Fancy Music: read what other apps are playing through Windows' media controls (SMTC).
 # One JSON line on stdout whenever it changes (and every 5 s); commands come in on stdin.
 # Non-ASCII is written as \uXXXX so the console code page does not matter. Exits when stdin closes.
 $ErrorActionPreference = 'Stop'

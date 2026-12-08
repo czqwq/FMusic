@@ -42,7 +42,7 @@ internal class KugouCloud(
                     TrackLoadProgress.report(received, received)
                     return output.values.toList()
                 }
-                com.Lilith.FMusic.dango.DangoLogger.warn("Kugou cloud: missing list page={} dataObject={} zeroCount={} positiveCount={} more={}",
+                com.Lilith.FMusic.dango.FancyLogger.warn("Kugou cloud: missing list page={} dataObject={} zeroCount={} positiveCount={} more={}",
                     number, root.obj("data") != null, counts.any { it == 0L }, counts.any { it > 0L }, more)
                 throw SourceAccessException("Kugou returned incomplete cloud data. Please retry.")
             }

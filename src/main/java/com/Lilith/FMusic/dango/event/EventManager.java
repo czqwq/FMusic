@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.event;
 
-import com.Lilith.FMusic.dango.DangoLogger;
+import com.Lilith.FMusic.dango.FancyLogger;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -23,13 +23,13 @@ public class EventManager {
 
             Parameter[] parameters = method.getParameters();
             if (parameters.length != 1) {
-                DangoLogger.warn("@EventHandler method must have exactly one parameter -> {}", listener.getClass().getName());
+                FancyLogger.warn("@EventHandler method must have exactly one parameter -> {}", listener.getClass().getName());
                 continue;
             }
             Parameter parameter = parameters[0];
             Class<?> type = parameter.getType();
             if (!Event.class.isAssignableFrom(type)) {
-                DangoLogger.warn("@EventHandler method parameter must be an Event -> {}", listener.getClass().getName());
+                FancyLogger.warn("@EventHandler method parameter must be an Event -> {}", listener.getClass().getName());
                 continue;
             }
             @SuppressWarnings("unchecked")
@@ -45,10 +45,10 @@ public class EventManager {
                         Integer.compare(b.config.priority(), a.config.priority())
                 );
             } catch (IllegalAccessException e) {
-                DangoLogger.warn("Failed to create MethodHandle for method: {} -> {}", method.getName(), e.getMessage());
+                FancyLogger.warn("Failed to create MethodHandle for method: {} -> {}", method.getName(), e.getMessage());
             }
         }
-        DangoLogger.info("Listener registered successfully -> {}", listener.getClass().getName());
+        FancyLogger.info("Listener registered successfully -> {}", listener.getClass().getName());
     }
 
     public void callEvent(Event event) {

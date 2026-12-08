@@ -1,8 +1,8 @@
 package com.Lilith.FMusic.dango.mc1710
 
-import com.Lilith.FMusic.dango.DangoClient
-import com.Lilith.FMusic.dango.DangoLogger
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyClient
+import com.Lilith.FMusic.dango.FancyLogger
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.events.HudRenderEvent
 import com.Lilith.FMusic.dango.events.TickEvent
 import com.Lilith.FMusic.dango.events.WorldRenderEndEvent
@@ -39,7 +39,7 @@ class ForgeBridge {
         fun register() {
             val bridge = ForgeBridge()
             ListeningClient.init()
-            DangoDebugCapture.registerIfEnabled()
+            FancyDebugCapture.registerIfEnabled()
             MinecraftForge.EVENT_BUS.register(bridge)
             if (FMLCommonHandler.instance().bus() !== MinecraftForge.EVENT_BUS) {
                 FMLCommonHandler.instance().bus().register(bridge)
@@ -50,7 +50,7 @@ class ForgeBridge {
     @SubscribeEvent
     fun onMenuDraw(e: GuiScreenEvent.DrawScreenEvent.Post) {
         if (LegacyPlatform.inMainMenu) {
-            DangoClient.renderMainMenuNowPlaying()
+            FancyClient.renderMainMenuNowPlaying()
         }
     }
 
@@ -61,23 +61,23 @@ class ForgeBridge {
         try {
             LegacyGl.init()
         } catch (t: Throwable) {
-            DangoLogger.error("Dango Music GL init failed: {}", t)
+            FancyLogger.error("Fancy Music GL init failed: {}", t)
         }
-        // 和 FMusic 那边的播放器互让：轮询本播放器是否刚开播（见 DangoAudioArbiter 的说明）
-        DangoMusic.callEvent(TickEvent)
+        // 和 FMusic 那边的播放器互让：轮询本播放器是否刚开播（见 FancyAudioArbiter 的说明）
+        FancyMusic.callEvent(TickEvent)
         ListeningClient.tick()
-        DangoAudioArbiter.tick()
+        FancyAudioArbiter.tick()
         CockpitLyricsScreen.tick()
     }
 
     @SubscribeEvent
     fun onRenderWorldLast(e: RenderWorldLastEvent) {
-        DangoMusic.callEvent(WorldRenderEndEvent(e.partialTicks))
+        FancyMusic.callEvent(WorldRenderEndEvent(e.partialTicks))
     }
 
     @SubscribeEvent
     fun onOverlay(e: RenderGameOverlayEvent.Pre) {
-        if (e.type == RenderGameOverlayEvent.ElementType.HELMET) DangoMusic.callEvent(HudRenderEvent)
+        if (e.type == RenderGameOverlayEvent.ElementType.HELMET) FancyMusic.callEvent(HudRenderEvent)
     }
 
     @SubscribeEvent
@@ -85,7 +85,7 @@ class ForgeBridge {
         if (e.phase != ForgeTickEvent.Phase.END) return
         val mc = net.minecraft.client.Minecraft.getMinecraft()
         if (!mc.gameSettings.hideGUI || mc.theWorld == null || mc.currentScreen != null) return
-        val modules = DangoMusic.instance.moduleManager
+        val modules = FancyMusic.instance.moduleManager
         val lyrics = modules.get(LyricsModule::class.java)
         if (lyrics.lyricsWithF1.get()) lyrics.renderCockpit()
         val island = modules.get(DynamicIslandModule::class.java)

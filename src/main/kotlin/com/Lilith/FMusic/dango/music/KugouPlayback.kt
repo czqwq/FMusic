@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonObject
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import java.io.IOException
 import java.math.BigInteger
 import java.security.MessageDigest
@@ -36,7 +36,7 @@ internal class KugouPlayback @JvmOverloads constructor(
             } catch (e: Exception) {
                 if (e is CancellationException || e is SourceAccessException) throw e
                 if (e !is IOException && e !is IllegalStateException) throw e
-                DangoLogger.warn("Kugou playback stage={} outcome=request-error type={}", level.key, e.javaClass.simpleName)
+                FancyLogger.warn("Kugou playback stage={} outcome=request-error type={}", level.key, e.javaClass.simpleName)
                 break@appLoop
             }
             checked(root, level.key)
@@ -53,7 +53,7 @@ internal class KugouPlayback @JvmOverloads constructor(
 
     private fun checked(root: JsonObject, stage: String) {
         val code = root.number("error_code").takeIf { it != 0L } ?: root.number("err_code").takeIf { it != 0L } ?: root.number("errcode")
-        DangoLogger.info("Kugou playback stage={} status={} code={}", stage, root.number("status"), code)
+        FancyLogger.info("Kugou playback stage={} status={} code={}", stage, root.number("status"), code)
         if (code == 30020L) throw SourceAccessException("Kugou requires additional security verification. Please try again later.")
     }
 

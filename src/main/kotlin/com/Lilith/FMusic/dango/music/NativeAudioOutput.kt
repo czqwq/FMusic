@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.audio.OpenAlWorker
 import com.Lilith.FMusic.dango.audio.JniAudio
 import java.io.BufferedInputStream
@@ -37,7 +37,7 @@ internal object NativeAudioDevices {
         }
     }
     private val executor = Executors.newSingleThreadExecutor { task ->
-        Thread(task, "Dango-OutputDevices").apply { isDaemon = true }
+        Thread(task, "FancyMusic-OutputDevices").apply { isDaemon = true }
     }
     val available: Boolean by lazy {
         JniAudioLibrary.available || (System.getProperty("os.name", "").startsWith("Windows") && runCatching {
@@ -59,7 +59,7 @@ internal object NativeAudioDevices {
                     check(mode != MusicPlayer.OUTPUT_ASIO && mode != MusicPlayer.OUTPUT_NATIVE) { "Native audio output unavailable" }
                     val process = launch(mode, listOf("list"))
                     try {
-                        val read = Executors.newSingleThreadExecutor { task -> Thread(task, "Dango-OutputProbe").apply { isDaemon = true } }
+                        val read = Executors.newSingleThreadExecutor { task -> Thread(task, "FancyMusic-OutputProbe").apply { isDaemon = true } }
                         try {
                             read.submit<Snapshot> {
                                 val input = DataInputStream(BufferedInputStream(process.inputStream))
@@ -75,7 +75,7 @@ internal object NativeAudioDevices {
                     } finally { process.destroyForcibly() }
                     }
                 } catch (failure: Throwable) {
-                    DangoLogger.warn("{} device enumeration failed: {}", backendLabel(mode), failure.toString())
+                    FancyLogger.warn("{} device enumeration failed: {}", backendLabel(mode), failure.toString())
                     Snapshot(loading = false, error = if (mode == MusicPlayer.OUTPUT_NATIVE) "Native audio output unavailable"
                         else if (mode == MusicPlayer.OUTPUT_ASIO) "ASIO requires the native audio library"
                         else if (available) "Native audio output unavailable"
@@ -157,7 +157,7 @@ internal class NativeAudioOutput private constructor(private val process: Proces
                     position = input.readLong()
                     val next = StreamStatus(input.readInt(), input.readInt(), input.readLong())
                     if (next.underruns > status.underruns) {
-                        DangoLogger.warn("Native audio buffer underrun (total={}): decoder did not refill the audio queue in time", next.underruns)
+                        FancyLogger.warn("Native audio buffer underrun (total={}): decoder did not refill the audio queue in time", next.underruns)
                     }
                     status = next
                     replies.offer(Reply(position))
@@ -168,7 +168,7 @@ internal class NativeAudioOutput private constructor(private val process: Proces
                     replies.offer(Reply(failure = failure.toString()))
                 }
             }
-        }, "Dango-NativeAudioStatus").apply { isDaemon = true; start() }
+        }, "FancyMusic-NativeAudioStatus").apply { isDaemon = true; start() }
         try {
             output.writeUTF(device)
             output.flush()

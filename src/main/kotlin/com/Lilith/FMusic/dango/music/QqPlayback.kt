@@ -3,7 +3,7 @@ package com.Lilith.FMusic.dango.music
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import java.net.CookieManager
 import java.net.URI
 import java.net.URL
@@ -79,7 +79,7 @@ internal class QqPlayback(private val transport: (JsonObject, NativeAccount?) ->
             add("req_0",JsonObject().apply { addProperty("module",module); addProperty("method",method); add("param",params) })
         }
         val root = try { transport(request,account) } catch (_: Exception) {
-            DangoLogger.warn("QQ Music playback phase={} outcome=network-error",phase)
+            FancyLogger.warn("QQ Music playback phase={} outcome=network-error",phase)
             return Reply(-3,null)
         }
         val block = root.obj("req_0")
@@ -91,7 +91,7 @@ internal class QqPlayback(private val transport: (JsonObject, NativeAccount?) ->
         }
         val data = block?.obj("data")
         // Only protocol phase, numeric result codes and availability: no credentials or URLs.
-        DangoLogger.info("QQ Music playback phase={} code={} media-result={}",phase,code,
+        FancyLogger.info("QQ Music playback phase={} code={} media-result={}",phase,code,
             data?.array("midurlinfo")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.number("result") ?: -1L)
         return Reply(code,data)
     }

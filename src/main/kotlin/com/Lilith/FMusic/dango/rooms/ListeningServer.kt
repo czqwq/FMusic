@@ -284,8 +284,9 @@ object ListeningServer {
         audio(player, now)?.let { ListenTarget(peer(player), it, gain, room) }
 
     private class RoomCommand : CommandBase() {
-        override fun getCommandName() = "dangomusic"
-        override fun getCommandUsage(sender: ICommandSender) = "/dangomusic <list|create|join|leave|invite|accept|decline|kick|transfer>"
+        override fun getCommandName() = "fancymusic"
+        override fun getCommandAliases() = listOf("dangomusic")
+        override fun getCommandUsage(sender: ICommandSender) = "fmusic.listening.usage"
         override fun getRequiredPermissionLevel() = 0
         override fun processCommand(sender: ICommandSender, args: Array<String>) {
             val entity = sender as? EntityPlayerMP

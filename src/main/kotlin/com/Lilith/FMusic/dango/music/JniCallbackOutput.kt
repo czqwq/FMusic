@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.audio.JniAudio
 import java.io.File
 import java.nio.ByteBuffer
@@ -40,7 +40,7 @@ internal object JniAudioLibrary {
             check(JniAudio.version() == 1) { "Native audio ABI mismatch" }
             true
         }.getOrElse {
-            DangoLogger.warn("Native callback audio is unavailable: {}", it.toString())
+            FancyLogger.warn("Native callback audio is unavailable: {}", it.toString())
             false
         }
     }

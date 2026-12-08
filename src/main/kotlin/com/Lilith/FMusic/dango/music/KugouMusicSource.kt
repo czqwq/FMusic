@@ -81,7 +81,7 @@ object KugouMusicSource : MusicSourceApi {
         if (account != null) {
             // 登录了还拿不到（新接口偶尔把能放的歌标成不可用）：最后再试一次旧的手机接口
             return accountUrl(track, account, quality, active) ?: guestUrl(track, active)?.also {
-                com.Lilith.FMusic.dango.DangoLogger.info("Kugou: logged-in URL unavailable, using the mobile fallback")
+                com.Lilith.FMusic.dango.FancyLogger.info("Kugou: logged-in URL unavailable, using the mobile fallback")
             }
         }
         return guestUrl(track, active)
@@ -106,10 +106,10 @@ object KugouMusicSource : MusicSourceApi {
                 else if (kind == "ogg" && unsupported.isEmpty()) unsupported = "Unrecognized Ogg audio encoding."
                 else if (track.cloud && kind in setOf("mp4", "riff", "unknown"))
                     unsupported = "This cloud audio format is not supported. Only MP3, Ogg Vorbis and FLAC are supported."
-                com.Lilith.FMusic.dango.DangoLogger.warn("Kugou audio rejected: format={}", kind)
+                com.Lilith.FMusic.dango.FancyLogger.warn("Kugou audio rejected: format={}", kind)
                 return false
             }
-            com.Lilith.FMusic.dango.DangoLogger.info("Kugou audio accepted: format={}", Mp3Probe.kind(bytes))
+            com.Lilith.FMusic.dango.FancyLogger.info("Kugou audio accepted: format={}", Mp3Probe.kind(bytes))
             loaded[info.url] = bytes
             return true
         }

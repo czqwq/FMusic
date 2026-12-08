@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.mc1710
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.font.CjkFont
 import com.Lilith.FMusic.dango.gfx.CjkRun
 import com.Lilith.FMusic.dango.gfx.Gfx
@@ -109,7 +109,7 @@ object LegacyGfx : Gfx {
             snap = GlStateSnapshot()
         } catch (t: Throwable) {
             if (snapshotFailureLogged.compareAndSet(false, true)) {
-                DangoLogger.warn("Dango state snapshot failed, drawing without state guard: {}", t.toString())
+                FancyLogger.warn("Music UI state snapshot failed, drawing without state guard: {}", t.toString())
             }
         }
         GL20.glUseProgram(0)
@@ -117,14 +117,14 @@ object LegacyGfx : Gfx {
             block()
         } catch (t: Throwable) {
             if (drawFailureLogged.compareAndSet(false, true)) {
-                DangoLogger.warn("Dango draw failed: {}", t.toString())
+                FancyLogger.warn("Music UI drawing failed: {}", t.toString())
             }
         } finally {
             try {
                 snap?.restore()
             } catch (t: Throwable) {
                 if (restoreFailureLogged.compareAndSet(false, true)) {
-                    DangoLogger.warn("Dango state restore failed: {}", t.toString())
+                    FancyLogger.warn("Music UI state restore failed: {}", t.toString())
                 }
             }
         }

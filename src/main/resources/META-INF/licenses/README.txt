@@ -1,4 +1,4 @@
-Dango Music is licensed under the GNU General Public License v3.0 (see LICENSE in the source repository).
+Fancy Music is FMusic's built-in player, adapted from DangoMusic (https://github.com/Sorihiko/DangoMusic), which is licensed under GPL-3.0.
 
 Queue reordering, settings search, the output limiter, Apple Music integration, wall folds and free camera
 are adapted from DangoMusic Community Edition,

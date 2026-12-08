@@ -45,12 +45,12 @@ internal class AddPanel(private val ui: Ui) {
         val k = 1f + pressA.tick(0f) * 0.14f + h * 0.04f
         if (h > 0.01f) {
             val d = b.scaled(k)
-            ui.ctx.drawShape(d, ShapeStyle(Theme.CARD_HOVER.copy(a = Theme.CARD_HOVER.a * h), d.height / 2f))
+            ui.ctx.drawShape(d, ShapeStyle(ui.colors.hover.copy(a = ui.colors.hover.a * h), d.height / 2f))
         }
         // 图标：圆角方框里一个 +，方框上面再一道短横线（像一摞歌单）。线条对齐屏幕像素，全屏也不发虚
         val cx = ui.snap(b.x + b.width / 2f)
         val cy = ui.snap(b.y + b.height / 2f)
-        val c = Theme.TEXT_SECONDARY
+        val c = ui.colors.secondary
         val lineW = ui.snapLength(1.8f * k)
         val boxW = ui.snapLength(13f * k)
         val boxH = ui.snapLength(11f * k)
@@ -93,28 +93,28 @@ internal class AddPanel(private val ui: Ui) {
         val p = LayoutBounds(left, bar.y - 10f - h + (1f - a) * 10f, w, h)
         panelRect = p
         ctx.pushOpacity(a)
-        ctx.drawGlass(p, ADD_GLASS)
+        ui.panel(p, ADD_GLASS)
         val x0 = p.x + 16f
         val x1 = p.right - 16f
-        ui.text(I18n.text("Add to playlist"), x0, p.y + 14f, 13f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
-        track?.let { ui.text(ui.trim(it.name, x1 - x0, 10f, Theme.FONT_SEMIBOLD), x0, p.y + 32f, 10f, Theme.TEXT_SECONDARY, Theme.FONT_SEMIBOLD) }
+        ui.text(I18n.text("Add to playlist"), x0, p.y + 14f, 13f, ui.colors.text, Theme.FONT_SEMIBOLD)
+        track?.let { ui.text(ui.trim(it.name, x1 - x0, 10f, Theme.FONT_SEMIBOLD), x0, p.y + 32f, 10f, ui.colors.secondary, Theme.FONT_SEMIBOLD) }
 
         listRect = LayoutBounds(p.x + 6f, p.y + 52f, w - 12f, shown * rowH)
         when {
-            lists == null -> ui.text(I18n.text("Loading playlists…"), x0, listRect.y + 9f, 11f, Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
-            lists.isEmpty() -> ui.text(I18n.text("No playlists of your own yet"), x0, listRect.y + 9f, 11f, Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
+            lists == null -> ui.text(I18n.text("Loading playlists…"), x0, listRect.y + 9f, 11f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
+            lists.isEmpty() -> ui.text(I18n.text("No playlists of your own yet"), x0, listRect.y + 9f, 11f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
             else -> {
                 scroll = scroll.coerceIn(0, max(0, lists.size - MAX_ROWS))
                 val busy = Library.adding
                 for (i in 0 until shown) {
                     val pl = lists.getOrNull(scroll + i) ?: break
                     val r = LayoutBounds(listRect.x, listRect.y + i * rowH, listRect.width, rowH - 2f)
-                    if (!busy && ui.hover(r)) ui.card(r, Theme.CARD_HOVER, 8f)
+                    if (!busy && ui.hover(r)) ui.card(r, ui.colors.hover, 8f)
                     val count = pl.trackCount.toString()
                     val cw = ui.width(count, 10f, Theme.FONT_SEMIBOLD)
                     ui.text(ui.trim(pl.name, r.width - 24f - cw, 12f, Theme.FONT_SEMIBOLD), r.x + 10f, r.y + r.height / 2f - 12f * 0.39f - 0.5f, 12f,
-                        if (busy) Theme.TEXT_TERTIARY else Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
-                    ui.text(count, r.right - 10f - cw, r.y + r.height / 2f - 10f * 0.39f - 0.5f, 10f, Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
+                        if (busy) ui.colors.tertiary else ui.colors.text, Theme.FONT_SEMIBOLD)
+                    ui.text(count, r.right - 10f - cw, r.y + r.height / 2f - 10f * 0.39f - 0.5f, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
                     if (!busy && track != null) ui.hits += r to {
                         Library.addToPlaylist(pl, track)
                         open = false
@@ -125,7 +125,7 @@ internal class AddPanel(private val ui: Ui) {
                     val trackH = listRect.height
                     val thumbH = max(16f, trackH * MAX_ROWS / lists.size)
                     val y = listRect.y + (trackH - thumbH) * scroll / (lists.size - MAX_ROWS).toFloat()
-                    ui.card(LayoutBounds(p.right - 5f, y, 2.5f, thumbH), Theme.TEXT_TERTIARY, 1.25f)
+                    ui.card(LayoutBounds(p.right - 5f, y, 2.5f, thumbH), ui.colors.tertiary, 1.25f)
                 }
             }
         }

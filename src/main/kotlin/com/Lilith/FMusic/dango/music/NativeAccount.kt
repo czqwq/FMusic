@@ -3,7 +3,7 @@ package com.Lilith.FMusic.dango.music
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyMusic
 import java.net.CookieManager
 import java.net.CookiePolicy
 import java.net.HttpCookie
@@ -35,9 +35,9 @@ object NativeAccounts {
     private val lock = Any()
     private val profileAttempts = ConcurrentHashMap<MusicSource, NativeAccount>()
     private val profileWorker = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "DangoMusic-account-profile").apply { isDaemon = true }
+        Thread(runnable, "FancyMusic-account-profile").apply { isDaemon = true }
     }
-    private fun path(source: MusicSource) = DangoMusic.instance.credentials.path("${source.key}_session.json")
+    private fun path(source: MusicSource) = FancyMusic.instance.credentials.path("${source.key}_session.json")
 
     fun get(source: MusicSource): NativeAccount? = load(source)?.also(::renewIfDue)
 
@@ -132,7 +132,7 @@ object NativeAccounts {
                 val renewed = QqAppSession().renew(account) ?: return@execute
                 synchronized(lock) { if (accounts[account.source] === account) save(renewed) }
             } catch (e: Exception) {
-                com.Lilith.FMusic.dango.DangoLogger.warn("QQ Music login renewal failed: {}", e.javaClass.simpleName)
+                com.Lilith.FMusic.dango.FancyLogger.warn("QQ Music login renewal failed: {}", e.javaClass.simpleName)
             }
         }
     }

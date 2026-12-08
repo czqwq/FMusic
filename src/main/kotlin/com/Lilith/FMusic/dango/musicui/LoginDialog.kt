@@ -2,7 +2,7 @@ package com.Lilith.FMusic.dango.musicui
 
 import com.Lilith.FMusic.dango.i18n.I18n
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.gfx.Texture
 import com.Lilith.FMusic.dango.music.MusicScreen
 import com.Lilith.FMusic.dango.music.NeteaseLogin
@@ -55,9 +55,9 @@ internal class LoginDialog(private val screen: MusicScreen) {
         val img = image ?: return
         val version = if (native) NativeLogin.qrVersion else NeteaseLogin.qrVersion
         if (version == qrUploaded && uploadedProvider == provider) return
-        val textures = DangoClient.gfx.textures
+        val textures = FancyClient.gfx.textures
         qrLoc?.let { textures.delete(it) }
-        qrLoc = textures.upload("dango_qr", img)
+        qrLoc = textures.upload("fancy_qr", img)
         qrUploaded = version
         uploadedProvider = provider
     }
@@ -65,9 +65,9 @@ internal class LoginDialog(private val screen: MusicScreen) {
     private fun uploadLite() {
         val img = NativeLogin.liteImage ?: return
         if (NativeLogin.liteVersion == liteUploaded) return
-        val textures = DangoClient.gfx.textures
+        val textures = FancyClient.gfx.textures
         liteLoc?.let { textures.delete(it) }
-        liteLoc = textures.upload("dango_qr_lite", img)
+        liteLoc = textures.upload("fancy_qr_lite", img)
         liteUploaded = NativeLogin.liteVersion
     }
 
@@ -90,13 +90,13 @@ internal class LoginDialog(private val screen: MusicScreen) {
         val w = 300f
         val h = 372f
         val box = LayoutBounds((ui.lw - w) / 2f, (ui.lh - h) / 2f, w, h)
-        ctx.drawGlass(box, Theme.GLASS_WINDOW)
+        ui.panel(box, Theme.GLASS_WINDOW)
 
         val title = if (native) I18n.text("Log in") + " · " + I18n.text(provider.label) else I18n.text("Log in to NetEase")
-        ui.text(title, box.x + 20f, box.y + 20f, 18f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+        ui.text(title, box.x + 20f, box.y + 20f, 18f, ui.colors.text, Theme.FONT_SEMIBOLD)
         val closeB = LayoutBounds(box.right - 38f, box.y + 14f, 24f, 24f)
-        ctx.drawShape(closeB, ShapeStyle(if (ui.hover(closeB)) Theme.CARD_HOVER else Theme.CARD, 12f))
-        ui.text("x", closeB.x + 8.5f, closeB.y + 7f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+        ctx.drawShape(closeB, ShapeStyle(if (ui.hover(closeB)) ui.colors.hover else ui.colors.card, 12f))
+        ui.text("x", closeB.x + 8.5f, closeB.y + 7f, 12f, ui.colors.text, Theme.FONT_MEDIUM)
         hits += closeB to { close() }
         ui.tip(closeB, I18n.text("Close"))
 
@@ -132,7 +132,7 @@ internal class LoginDialog(private val screen: MusicScreen) {
         val msgColor = when (state) {
             NeteaseLogin.State.SCANNED -> Theme.GREEN
             NeteaseLogin.State.ERROR, NeteaseLogin.State.EXPIRED -> RED
-            else -> Theme.TEXT_PRIMARY
+            else -> ui.colors.text
         }
         val detail = if (native && state == NeteaseLogin.State.ERROR && NativeLogin.message.isNotEmpty()) I18n.message(NativeLogin.message) else msg
         val lines = ui.wrap2(detail, w - 24f, 12f)
@@ -145,7 +145,7 @@ internal class LoginDialog(private val screen: MusicScreen) {
             val bw = ui.width(label, 12f, Theme.FONT_MEDIUM) + 28f
             val b = LayoutBounds(box.x + (w - bw) / 2f, qrBox.bottom + 48f, bw, 28f)
             ctx.drawShape(b, ShapeStyle(RED, 14f))
-            ui.text(label, b.x + 14f, b.y + 9f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+            ui.text(label, b.x + 14f, b.y + 9f, 12f, ui.colors.text, Theme.FONT_MEDIUM)
             hits += b to { if (native) NativeLogin.start(provider) else NeteaseLogin.start() }
             ui.tip(b, I18n.text("Refresh QR"))
         }
@@ -159,11 +159,11 @@ internal class LoginDialog(private val screen: MusicScreen) {
         val w = 520f
         val h = 392f
         val box = LayoutBounds((ui.lw - w) / 2f, (ui.lh - h) / 2f, w, h)
-        ctx.drawGlass(box, Theme.GLASS_WINDOW)
-        ui.text(I18n.text("Log in") + " · " + I18n.text(provider.label), box.x + 20f, box.y + 20f, 18f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+        ui.panel(box, Theme.GLASS_WINDOW)
+        ui.text(I18n.text("Log in") + " · " + I18n.text(provider.label), box.x + 20f, box.y + 20f, 18f, ui.colors.text, Theme.FONT_SEMIBOLD)
         val closeB = LayoutBounds(box.right - 38f, box.y + 14f, 24f, 24f)
-        ctx.drawShape(closeB, ShapeStyle(if (ui.hover(closeB)) Theme.CARD_HOVER else Theme.CARD, 12f))
-        ui.text("x", closeB.x + 8.5f, closeB.y + 7f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+        ctx.drawShape(closeB, ShapeStyle(if (ui.hover(closeB)) ui.colors.hover else ui.colors.card, 12f))
+        ui.text("x", closeB.x + 8.5f, closeB.y + 7f, 12f, ui.colors.text, Theme.FONT_MEDIUM)
         hits += closeB to { close() }
         ui.tip(closeB, I18n.text("Close"))
 
@@ -184,10 +184,10 @@ internal class LoginDialog(private val screen: MusicScreen) {
                 ui.text(t, qrBox.x + (qs - ui.width(t, 13f)) / 2f, qrBox.y + qs / 2f - 6f, 13f, Color(0.33f, 0.33f, 0.33f, 1f))
             }
             val title = I18n.text(label)
-            ui.text(title, x + (qs - ui.width(title, 13f, Theme.FONT_MEDIUM)) / 2f, qrBox.bottom + 20f, 13f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+            ui.text(title, x + (qs - ui.width(title, 13f, Theme.FONT_MEDIUM)) / 2f, qrBox.bottom + 20f, 13f, ui.colors.text, Theme.FONT_MEDIUM)
             val sub = I18n.text(if (slotState == NeteaseLogin.State.SCANNED) "已扫码，请在手机上确认登录" else note)
             if (sub.isNotEmpty()) ui.text(sub, x + (qs - ui.width(sub, 11f)) / 2f, qrBox.bottom + 38f, 11f,
-                if (slotState == NeteaseLogin.State.SCANNED) Theme.GREEN else Theme.TEXT_SECONDARY)
+                if (slotState == NeteaseLogin.State.SCANNED) Theme.GREEN else ui.colors.secondary)
         }
         slot(left, qrLoc, image, state, "Scan with the Kugou Music app", "")
         slot(left + qs + gap, liteLoc, NativeLogin.liteImage, lite, "Scan with Kugou Lite", "Free VIP claimed for you every day")
@@ -204,7 +204,7 @@ internal class LoginDialog(private val screen: MusicScreen) {
             val bw = ui.width(label, 12f, Theme.FONT_MEDIUM) + 28f
             val b = LayoutBounds(box.x + (w - bw) / 2f, box.bottom - 44f, bw, 28f)
             ctx.drawShape(b, ShapeStyle(RED, 14f))
-            ui.text(label, b.x + 14f, b.y + 9f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+            ui.text(label, b.x + 14f, b.y + 9f, 12f, ui.colors.text, Theme.FONT_MEDIUM)
             hits += b to { NativeLogin.start(provider) }
             ui.tip(b, I18n.text("Refresh QR"))
         }

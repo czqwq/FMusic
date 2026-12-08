@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.module.impls.music
 
-import com.Lilith.FMusic.dango.DangoClient
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyClient
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.event.EventHandler
 import com.Lilith.FMusic.dango.events.HudRenderEvent
 import com.Lilith.FMusic.dango.events.WorldRenderEndEvent
@@ -263,7 +263,7 @@ class LyricsModule : Module() {
     private var sideTrackAt = 0L
     private var sideAccent = CoverArt.DEFAULT_ACCENT
     private var sidePalette = emptyList<Int>()
-    private val fetcher = Executors.newSingleThreadExecutor { r -> Thread(r, "Dango-Lyrics").apply { isDaemon = true } }
+    private val fetcher = Executors.newSingleThreadExecutor { r -> Thread(r, "FancyMusic-Lyrics").apply { isDaemon = true } }
 
     private object NotFound
     private val cache = ConcurrentHashMap<String, Any>()     // key -> Lyrics 或 NotFound
@@ -403,10 +403,10 @@ class LyricsModule : Module() {
 
     /** 主菜单复用简洁的 Now playing，不启动世界歌词或修改 HUD 开关。 */
     fun renderMainMenu() {
-        if (!DangoClient.platform.inMainMenu) return
+        if (!FancyClient.platform.inMainMenu) return
         val s = nowPlaying() ?: return
         s.track.coverUrl.takeIf { it.isNotEmpty() }?.let { cover.requestUrl(s.key, it) }
-        DangoClient.gfx.guarded {
+        FancyClient.gfx.guarded {
             cover.upload()
             drawNowPlaying(s, null)
         }
@@ -423,12 +423,12 @@ class LyricsModule : Module() {
         Dance.offsetMs = danceOffset.value
         Dance.auto = danceAuto.get()
         Dance.tap = danceTap.get()
-        val platform = DangoClient.platform
+        val platform = FancyClient.platform
         Dance.tapTick(platform.inGame && platform.isMouseDown(0), platform.inGame)
         if (!enabled) return
         rainbowPhase = ((System.nanoTime() / 1_000_000_000.0 * rainbowSpeed.value) % 1.0).toFloat()
         // 歌词字体：选了就换（同一个文件不会重复加载）
-        DangoClient.gfx.text.lyricFont(if (smoothFont.get()) LyricFonts.file(lyricFont.value) else null)
+        FancyClient.gfx.text.lyricFont(if (smoothFont.get()) LyricFonts.file(lyricFont.value) else null)
         updateClock()
         val s = current
         // 小柱子的颜色取自封面，所以只开 Now playing 也要加载封面
@@ -472,7 +472,7 @@ class LyricsModule : Module() {
 
         if (worldMode.get() && !textFlash.get()) keepOnScreen()
 
-        val gfx = DangoClient.gfx
+        val gfx = FancyClient.gfx
         val deepGlow = gfx.glow
         gfx.guarded {
             val songNow = songPos.toLong()
@@ -526,7 +526,7 @@ class LyricsModule : Module() {
     fun renderHud(e: HudRenderEvent) {
         if (!enabled) return
         val s = current
-        DangoClient.gfx.guarded {
+        FancyClient.gfx.guarded {
             if (nowPlaying.get() && s != null && !songCardCovers()) drawNowPlaying(s, currentKey?.let { lyricsFor(it) })
             Dance.tapStatus()?.let { drawTapStatus(it) }
         }
@@ -553,8 +553,8 @@ class LyricsModule : Module() {
         val position = MusicPlayer.shownPositionMs
         val index = if (interaction == null) lyrics.activeIndexAt(position) else lyrics.indexAt(position)
         if (interaction == null && (index < 0 || MusicPlayer.shownState != MusicPlayer.State.PLAYING)) return
-        val gfx = DangoClient.gfx
-        val platform = DangoClient.platform
+        val gfx = FancyClient.gfx
+        val platform = FancyClient.platform
         val width = platform.windowWidth / platform.guiScale.coerceAtLeast(1)
         val height = platform.windowHeight / platform.guiScale.coerceAtLeast(1)
         val boxWidth = (width / 2).coerceAtMost(190)
@@ -620,14 +620,14 @@ class LyricsModule : Module() {
             val position = MusicPlayer.shownPositionMs
             SideLyrics.Frame(it.key, it.name, it.artists.joinToString(" / "), lyrics?.lines.orEmpty(),
                 lyrics?.indexAt(position) ?: -1, position, sideAccent, sidePalette,
-                MusicPlayer.beatPulse(position), cockpit.get() && cockpitStyle.value == 1 && !DangoClient.platform.chatOpen)
+                MusicPlayer.beatPulse(position), cockpit.get() && cockpitStyle.value == 1 && !FancyClient.platform.chatOpen)
         }
         if (track == null) {
             sideTrackKey = ""
             sideAccent = CoverArt.DEFAULT_ACCENT
             sidePalette = emptyList()
         }
-        DangoClient.gfx.guarded {
+        FancyClient.gfx.guarded {
             side.draw(frame, SideLyrics.Settings(cockpitSide.value == 1, cockpitGlass.get(),
                 cockpitInertia.get(), translation.get(), cockpitColors.value, cockpitColor.value, cockpitTint.value))
         }
@@ -638,7 +638,7 @@ class LyricsModule : Module() {
         val index = lyrics.activeIndexAt(pos)
         val line = active ?: return
         if (index < 0) return
-        val gfx = DangoClient.gfx
+        val gfx = FancyClient.gfx
         val world = gfx.world
         world.begin()
         world.push(line.x - world.cameraX, line.y - world.cameraY, line.z - world.cameraZ,
@@ -657,10 +657,10 @@ class LyricsModule : Module() {
 
     /** 对拍时准星下面显示点到第几下 / 点出来的 BPM */
     private fun drawTapStatus(text: String) {
-        val platform = DangoClient.platform
+        val platform = FancyClient.platform
         val scale = platform.guiScale.coerceAtLeast(1)
-        val w = DangoClient.gfx.text.pixelWidth(text)
-        val hud = DangoClient.gfx.hud
+        val w = FancyClient.gfx.text.pixelWidth(text)
+        val hud = FancyClient.gfx.hud
         hud.begin()
         hud.text(text, platform.windowWidth / scale / 2f - w / 2f, platform.windowHeight / scale / 2f + 10f, 0xFFFFFFFF.toInt(), true)
         hud.end()
@@ -738,7 +738,7 @@ class LyricsModule : Module() {
         val reveal = min((chars * 55L).coerceAtLeast(250L), (lineDur * 0.6).toLong())
 
         val tr = if (translation.get()) line.translation?.let { wrap(it, TRANSLATION_WRAP) } ?: emptyList() else emptyList()
-        val player = DangoClient.platform.player
+        val player = FancyClient.platform.player
         if (player == null) return Floating(lines, startMs, reveal, 0.0, 0.0, 0.0, 0f, 0f, ct).also { it.translation = tr }
         val yaw = player.yaw + (random.nextFloat() * 2f - 1f) * spread.value
         val d = distance.value.toDouble()
@@ -831,10 +831,10 @@ class LyricsModule : Module() {
     private val lyricSize = 10f
 
     private fun strW(s: String): Float =
-        if (smoothFont.get()) DangoClient.gfx.text.smoothWidth(s, lyricSize, CjkStyle.LYRIC) else DangoClient.gfx.text.pixelWidth(s)
+        if (smoothFont.get()) FancyClient.gfx.text.smoothWidth(s, lyricSize, CjkStyle.LYRIC) else FancyClient.gfx.text.pixelWidth(s)
 
     private fun charW(c: Char): Float =
-        if (smoothFont.get()) DangoClient.gfx.text.smoothWidth(c.toString(), lyricSize, CjkStyle.LYRIC) else DangoClient.gfx.text.pixelCharWidth(c)
+        if (smoothFont.get()) FancyClient.gfx.text.smoothWidth(c.toString(), lyricSize, CjkStyle.LYRIC) else FancyClient.gfx.text.pixelCharWidth(c)
 
     /** 只在晚上发光时：天黑（含下雨天变暗）慢慢亮起来，天亮慢慢灭掉。返回 0..1 */
     private var nightLevel = -1f
@@ -842,7 +842,7 @@ class LyricsModule : Module() {
 
     private fun nightGlow(): Float {
         val target = if (!glowNightOnly.get()) 1f else {
-            val dark = DangoClient.platform.skyDarken
+            val dark = FancyClient.platform.skyDarken
             if (dark == null || dark >= NIGHT_SKY_DARKEN) 1f else 0f
         }
         val now = System.nanoTime()
@@ -884,7 +884,7 @@ class LyricsModule : Module() {
         val sc = (if (wig) 1f + hashRand(g.k, frame, 4, seed) * 0.12f * amt else 1f) * g.pop
         val cx = g.x + charW(g.c) / 2f
         val cy = g.y + 3.5f
-        val pen = DangoClient.gfx.text
+        val pen = FancyClient.gfx.text
         pen.push()
         pen.translate(cx + dx, cy + dy)
         pen.rotate(rot)
@@ -896,7 +896,7 @@ class LyricsModule : Module() {
 
     /** 画一个字：y 是字的顶部（和 MC 字体一样） */
     private fun drawGlyph(c: Char, x: Float, y: Float, rgb: Int, a: Float, smooth: Boolean, shadow: Boolean) {
-        val pen = DangoClient.gfx.text
+        val pen = FancyClient.gfx.text
         if (smooth) {
             val r = (rgb shr 16 and 255) / 255f
             val g = (rgb shr 8 and 255) / 255f
@@ -958,13 +958,13 @@ class LyricsModule : Module() {
         }
         if (glyphs.isEmpty()) return
 
-        if (smooth) DangoClient.gfx.text.beginSmooth()
+        if (smooth) FancyClient.gfx.text.beginSmooth()
 
         val seed = lines.hashCode()
         val frame = System.currentTimeMillis() * wiggleFps.value.coerceAtLeast(1) / 1000L
         for (g in glyphs) withWiggle(g, seed, frame) { drawGlyph(g.c, g.x, g.y, g.rgb, g.a, smooth, !glowPass) }
 
-        if (smooth) DangoClient.gfx.text.endSmooth()
+        if (smooth) FancyClient.gfx.text.endSmooth()
     }
 
     /**
@@ -974,7 +974,7 @@ class LyricsModule : Module() {
     private fun drawTranslation(lines: List<String>, elapsedMs: Long, revealMs: Long, alphaMul: Float, top: Float, scale: Float) {
         if (lines.isEmpty() || !translation.get()) return
         val smooth = smoothFont.get()
-        val pen = DangoClient.gfx.text
+        val pen = FancyClient.gfx.text
         val lineH = 11f
         val animate = translationAnimation.get()
         val wig = translationWiggle.get()
@@ -1047,7 +1047,7 @@ class LyricsModule : Module() {
 
     /** 整行画（翻译用，不需要逐字动画） */
     private fun drawLine(text: String, x: Float, y: Float, rgb: Int, a: Float, smooth: Boolean, shadow: Boolean) {
-        val pen = DangoClient.gfx.text
+        val pen = FancyClient.gfx.text
         if (smooth) {
             val r = (rgb shr 16 and 255) / 255f
             val g = (rgb shr 8 and 255) / 255f
@@ -1104,9 +1104,9 @@ class LyricsModule : Module() {
             lastCamX = Double.NaN
             return
         }
-        val platform = DangoClient.platform
+        val platform = FancyClient.platform
         if (platform.player == null) return
-        val world = DangoClient.gfx.world
+        val world = FancyClient.gfx.world
         val view = world.cameraAngles()
         if (!view.yaw.isFinite() || !view.pitch.isFinite()) return
 
@@ -1231,7 +1231,7 @@ class LyricsModule : Module() {
     }
 
     private fun drawWorld(partialTicks: Float, songNow: Long, lyrics: Lyrics?, beat: Float) {
-        val world = DangoClient.gfx.world
+        val world = FancyClient.gfx.world
         world.begin()
 
         fun draw(f: Floating, alphaMul: Float, lift: Float) {
@@ -1295,13 +1295,13 @@ class LyricsModule : Module() {
      */
     /** 歌曲卡片 HUD 正在显示内置播放器的歌时，就不再画左上角的信息，免得重复 */
     private fun songCardCovers(): Boolean = try {
-        DangoMusic.instance.moduleManager.get(SongCardModule::class.java).showing
+        FancyMusic.instance.moduleManager.get(SongCardModule::class.java).showing
     } catch (_: Exception) {
         false
     }
 
     private fun drawNowPlaying(s: NowPlaying, lyrics: Lyrics?) {
-        val hud = DangoClient.gfx.hud
+        val hud = FancyClient.gfx.hud
         hud.begin()
         val x = 6
         val y = 6

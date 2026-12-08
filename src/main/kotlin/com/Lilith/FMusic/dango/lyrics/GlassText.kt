@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.lyrics
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.gfx.GlassTextPass
 import com.Lilith.FMusic.dango.gfx.GlassTextStyle
 import com.Lilith.FMusic.dango.gfx.GlassTextView
@@ -148,7 +148,7 @@ void main() {
         if (failed) return false
         if (!GLContext.getCapabilities().OpenGL30) {
             failed = true
-            DangoLogger.warn("Glass text: OpenGL 3.0 not available, side lyrics fall back to plain text")
+            FancyLogger.warn("Glass text: OpenGL 3.0 not available, side lyrics fall back to plain text")
             return false
         }
         if (progComp != 0) return true
@@ -159,14 +159,14 @@ void main() {
             progComp = program(COMPOSITE)
             true
         } catch (e: Throwable) {
-            DangoLogger.warn("Glass text disabled: {}", e.toString())
+            FancyLogger.warn("Glass text disabled: {}", e.toString())
             failed = true
             false
         }
     }
 
     private fun disable(reason: Throwable) {
-        if (!failed) DangoLogger.warn("Glass text disabled after error: {}", reason.toString())
+        if (!failed) FancyLogger.warn("Glass text disabled after error: {}", reason.toString())
         failed = true
     }
 
@@ -333,7 +333,7 @@ void main() {
             try {
                 backdrop.capture(frost = false)
             } catch (t: Throwable) {
-                DangoLogger.warn("Glass text backdrop failed, drawing solid text instead: {}", t.toString())
+                FancyLogger.warn("Glass text backdrop failed, drawing solid text instead: {}", t.toString())
                 backdropFailed = true
                 solid = true
             }

@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.musicui
 
-import com.Lilith.FMusic.dango.DangoClient
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyClient
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.i18n.I18n
 import com.Lilith.FMusic.dango.module.Module
 import com.Lilith.FMusic.dango.module.impls.music.DynamicIslandModule
@@ -28,6 +28,7 @@ import com.Lilith.FMusic.dango.ui.ShapeStyle
 import com.Lilith.FMusic.dango.ui.Theme
 import com.Lilith.FMusic.dango.update.UpdateChecker
 import com.Lilith.FMusic.dango.utils.Color
+import com.Lilith.FMusic.dango.music.PlayerAppearance
 
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -39,7 +40,7 @@ import kotlin.math.roundToInt
 internal class SettingsPage(private val screen: MusicScreen, private val module: NeteaseMusicModule) {
     private val ui = screen.ui
 
-    private enum class Ctl { TOGGLE, SLIDER, KEY, LANGUAGE, COLOR, FONT, CHOICE, AUDIO_MODE, AUDIO_DEVICE, CACHE }
+    private enum class Ctl { TOGGLE, SLIDER, KEY, LANGUAGE, APPEARANCE, COLOR, FONT, CHOICE, AUDIO_MODE, AUDIO_DEVICE, CACHE }
 
     /** scale：显示值 = 实际值 × scale（百分比的选项是 100），手动输入时按显示值换算回去 */
     private class Row(
@@ -77,6 +78,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     private val audioDeviceSetting: TextValue by lazy { fieldsOf(module).getValue("audioDevice").second as TextValue }
     private var captureAudioMode: Int? = null
     private var captureLanguage: Int? = null
+    val captureAppearanceButtons = mutableMapOf<PlayerAppearance, LayoutBounds>()
     private val shownAudioMode: Int get() = captureAudioMode ?: audioModeSetting.value
     private val tabLabels = listOf("Lyrics", "Music & HUD")
     private var searchText = ""
@@ -150,10 +152,10 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         pos = ui.approach(pos, target, 70f)
         // 滑条：按住拖动
         if (dragValue != null) {
-            if (DangoClient.platform.isMouseDown(0)) applyDrag() else dragValue = null
+            if (FancyClient.platform.isMouseDown(0)) applyDrag() else dragValue = null
         }
         if (pickerDrag != 0) {
-            if (DangoClient.platform.isMouseDown(0)) dragPicker() else pickerDrag = 0
+            if (FancyClient.platform.isMouseDown(0)) dragPicker() else pickerDrag = 0
         }
     }
 
@@ -177,7 +179,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             audioDropdownScroll = (audioDropdownScroll + (if (wheel > 0) -52f else 52f)).coerceIn(0f, maxDropdownScroll)
             return
         }
-        target = (target + (if (wheel > 0) -60f else 60f) * (if (DangoClient.platform.ctrlDown) 4f else 1f)).coerceIn(0f, maxScroll)
+        target = (target + (if (wheel > 0) -60f else 60f) * (if (FancyClient.platform.ctrlDown) 4f else 1f)).coerceIn(0f, maxScroll)
     }
 
     fun stopDrag() {
@@ -264,7 +266,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     private fun percent(v: Any): String = "${((v as FloatValue).value * 100f).roundToInt()}%"
 
     private fun buildSettings(): List<List<Group>> {
-        val mm = DangoMusic.instance.moduleManager
+        val mm = FancyMusic.instance.moduleManager
 
         /** 一个模块的设置；take(...) 按名字取出若干行，剩下的最后放进 "Other" */
         class Src(val m: Module, val deps: Map<String, String> = emptyMap(), val fmts: Map<String, (Any) -> String> = emptyMap()) {
@@ -275,6 +277,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
                 val ctl = when {
                     k == "cacheDirectory" -> Ctl.CACHE
                     k == "language" -> Ctl.LANGUAGE
+                    k == "playerAppearance" -> Ctl.APPEARANCE
                     k == "lyricFont" -> Ctl.FONT
                     k == "audioOutput" -> Ctl.AUDIO_MODE
                     k == "audioDevice" -> Ctl.AUDIO_DEVICE
@@ -354,7 +357,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val otherPlayers = player.take(listOf("systemMedia", "systemMediaOffset"))
             .takeIf { com.Lilith.FMusic.dango.music.SystemMedia.supported }
         val music = listOf(
-            Group("Player", "Playback", player.m, false, player.take(listOf("volume", "normalize", "audioQuality", "neteaseQuality", "audioOutput", "audioDevice", "liquidGlassBackground", "language"))),
+            Group("Player", "Playback", player.m, false, player.take(listOf("playerAppearance", "volume", "normalize", "audioQuality", "neteaseQuality", "audioOutput", "audioDevice", "language"))),
             Group("Playback continuity", "Resume, prefetch and buffering", player.m, false, player.take(listOf("resumeSession", "prefetchNext", "audioBuffer"))),
             Group("Audio cache", "Disk storage", player.m, false, cacheSettings),
             Group("Credential storage", "Login data", player.m, false, player.take(listOf("credentialsInConfig"))),
@@ -377,8 +380,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     fun draw(page: LayoutBounds) {
         ui.headerAnim {
-            ui.text(I18n.text("Settings"), page.x, page.y, 22f, Theme.TEXT_PRIMARY, Theme.FONT_DISPLAY)
-            ui.text(I18n.text("Changes apply instantly and are saved automatically"), page.x, page.y + 30f, 11f, Theme.TEXT_SECONDARY, Theme.FONT_SEMIBOLD)
+            ui.text(I18n.text("Settings"), page.x, page.y, 22f, ui.colors.text, Theme.FONT_DISPLAY)
+            ui.text(I18n.text("Changes apply instantly and are saved automatically"), page.x, page.y + 30f, 11f, ui.colors.secondary, Theme.FONT_SEMIBOLD)
             drawTabs(page)
         }
 
@@ -390,18 +393,18 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             if (separateDebugRow) top + 36f else top, 96f, 30f)
         val searchRight = if (openDebug != null && !separateDebugRow) debug.x else export.x
         drawSearch(LayoutBounds(page.x, top, searchRight - page.x - 10f, 30f))
-        ui.card(export, if (ui.hover(export)) Theme.CARD_HOVER else Theme.CARD, 8f)
+        ui.card(export, if (ui.hover(export)) ui.colors.hover else ui.colors.card, 8f)
         val label = I18n.text("Export settings")
-        ui.text(label, export.x + (export.width - ui.width(label, 11f)) / 2f, export.y + 9f, 11f, Theme.TEXT_PRIMARY)
+        ui.text(label, export.x + (export.width - ui.width(label, 11f)) / 2f, export.y + 9f, 11f, ui.colors.text)
         ui.hits += export to {
-            val path = runCatching { DangoMusic.instance.configManager.exportSettings() }.getOrNull()
-            if (path != null) DangoClient.platform.clipboard = path.toAbsolutePath().toString()
+            val path = runCatching { FancyMusic.instance.configManager.exportSettings() }.getOrNull()
+            if (path != null) FancyClient.platform.clipboard = path.toAbsolutePath().toString()
             Library.showTemporaryStatus(I18n.text(if (path != null) "Export saved and path copied" else "Could not export settings"), 4000)
         }
         openDebug?.let { open ->
-            ui.card(debug, if (ui.hover(debug)) Theme.CARD_HOVER else Theme.CARD, 8f)
+            ui.card(debug, if (ui.hover(debug)) ui.colors.hover else ui.colors.card, 8f)
             val title = I18n.text("Debug mode")
-            ui.text(title, debug.x + (debug.width - ui.width(title, 11f)) / 2f, debug.y + 9f, 11f, Theme.TEXT_PRIMARY)
+            ui.text(title, debug.x + (debug.width - ui.width(title, 11f)) / 2f, debug.y + 9f, 11f, ui.colors.text)
             ui.hits += debug to { commitEdit(); stopDrag(); open() }
         }
         top += if (separateDebugRow) 76f else 40f
@@ -428,7 +431,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         if (searching) {
             tabFrom = -1
             if (groups.isEmpty()) {
-                ui.text(I18n.text("No matching settings"), view.x + 12f, view.y + 14f, 12f, Theme.TEXT_SECONDARY)
+                ui.text(I18n.text("No matching settings"), view.x + 12f, view.y + 14f, 12f, ui.colors.secondary)
             } else {
                 drawTab(groups, view, pos, animate = false)
             }
@@ -464,7 +467,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     private fun drawSearch(bounds: LayoutBounds) {
         searchRect = bounds
-        ui.card(bounds, if (searchFocused) Theme.CARD_HOVER else Theme.CARD, 12f)
+        ui.card(bounds, if (searchFocused) ui.colors.hover else ui.colors.card, 12f)
         if (searchFocused) {
             ui.ctx.drawShape(bounds, ShapeStyle(Color(0f, 0f, 0f, 0f), 12f, 1f, RED))
         }
@@ -477,11 +480,11 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         if (searchSelected && !placeholder) {
             ui.card(LayoutBounds(textX - 2f, bounds.y + 6f, ui.width(visible, 11f) + 4f, 18f), RED.copy(a = 0.45f), 4f)
         }
-        ui.text(visible, textX, bounds.y + 9f, 11f, if (placeholder) Theme.TEXT_SECONDARY else Theme.TEXT_PRIMARY)
+        ui.text(visible, textX, bounds.y + 9f, 11f, if (placeholder) ui.colors.secondary else ui.colors.text)
         if (!placeholder) {
             val clear = LayoutBounds(bounds.right - 30f, bounds.y + 4f, 22f, 22f)
-            if (ui.hover(clear)) ui.card(clear, Theme.CARD_HOVER, 8f)
-            ui.icon("×", clear.x + 11f, clear.y + 11f, 12f, Theme.TEXT_SECONDARY)
+            if (ui.hover(clear)) ui.card(clear, ui.colors.hover, 8f)
+            ui.icon("×", clear.x + 11f, clear.y + 11f, 12f, ui.colors.secondary)
             ui.hits += clear to { updateSearch(""); focusSearch() }
         }
         ui.hits += bounds to { focusSearch() }
@@ -504,6 +507,10 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     internal fun captureCredentialStorage() {
         updateSearch(I18n.text("Store cookies in game config"))
+    }
+
+    internal fun captureAppearanceSettings() {
+        updateSearch(I18n.text("Player appearance"))
     }
 
     internal fun captureAudioDropdown(mode: Int, english: Boolean, device: Boolean) {
@@ -641,7 +648,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         px = px.coerceIn(view.x, view.right - w - 8f)
         py = py.coerceIn(view.y, max(view.y, view.bottom - h))
         val panel = LayoutBounds(px, py, w, h)
-        ctx.drawShape(panel, ShapeStyle(Color(0.11f, 0.11f, 0.13f, 0.98f), 12f, 1f, Color(1f, 1f, 1f, 0.14f)))
+        ctx.drawShape(panel, ShapeStyle(if (ui.modern) ui.colors.panel else Color(0.11f, 0.11f, 0.13f, 0.98f),
+            12f, 1f, if (ui.modern) ui.colors.line else Color(1f, 1f, 1f, 0.14f)))
         val hits = ArrayList<Hit>()
         val x = px + 12f
         val iw = w - 24f
@@ -650,10 +658,10 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         // 预览 + 十六进制（点一下可以直接输入）+ 恢复默认
         ctx.drawShape(LayoutBounds(x, y, 28f, 28f), ShapeStyle(rgb(v.value), 8f, 1f, Color(1f, 1f, 1f, 0.35f)))
         val hexBox = LayoutBounds(x + 36f, y + 2f, 86f, 24f)
-        ui.card(hexBox, if (hexEditing) Theme.CARD_HOVER else Theme.CARD, 6f)
+        ui.card(hexBox, if (hexEditing) ui.colors.hover else ui.colors.card, 6f)
         if (hexEditing) ctx.drawShape(hexBox, ShapeStyle(Color(0f, 0f, 0f, 0f), 6f, 1f, RED))
         val hexShown = if (hexEditing) "#" + hexText + (if (caretVisible()) "|" else "") else v.hex()
-        ui.text(hexShown, hexBox.x + 8f, hexBox.y + 12f - 11f * 0.39f - 0.5f, 11f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+        ui.text(hexShown, hexBox.x + 8f, hexBox.y + 12f - 11f * 0.39f - 0.5f, 11f, ui.colors.text, Theme.FONT_SEMIBOLD)
         hits += hexBox to {
             if (!hexEditing) {
                 hexEditing = true
@@ -662,8 +670,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         }
         val reset = I18n.text("Reset")
         val resetBox = LayoutBounds(px + w - 12f - ui.width(reset, 11f, Theme.FONT_MEDIUM) - 16f, y + 2f, ui.width(reset, 11f, Theme.FONT_MEDIUM) + 16f, 24f)
-        ui.card(resetBox, if (ui.hover(resetBox)) Theme.CARD_HOVER else Theme.CARD, 6f)
-        ui.text(reset, resetBox.x + 8f, resetBox.y + 12f - 11f * 0.39f - 0.5f, 11f, Theme.TEXT_SECONDARY, Theme.FONT_MEDIUM)
+        ui.card(resetBox, if (ui.hover(resetBox)) ui.colors.hover else ui.colors.card, 6f)
+        ui.text(reset, resetBox.x + 8f, resetBox.y + 12f - 11f * 0.39f - 0.5f, 11f, ui.colors.secondary, Theme.FONT_MEDIUM)
         hits += resetBox to {
             v.reset()
             setPick(v.value)
@@ -704,7 +712,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         presets.forEachIndexed { i, c ->
             val sb = LayoutBounds(x + i * (iw - 18f) / (presets.size - 1), y, 18f, 18f)
             val sel = v.value == c
-            if (sel) ctx.drawShape(sb.expand(3f, 3f), ShapeStyle(Color(0f, 0f, 0f, 0f), 12f, 1.5f, Theme.TEXT_PRIMARY))
+            if (sel) ctx.drawShape(sb.expand(3f, 3f), ShapeStyle(Color(0f, 0f, 0f, 0f), 12f, 1.5f, ui.colors.text))
             ctx.drawShape(sb, ShapeStyle(rgb(c), 9f, 1f, Color(1f, 1f, 1f, 0.25f)))
             hits += sb.expand(3f, 3f) to {
                 v.setValue(c)
@@ -768,14 +776,14 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     private fun drawUpdate(b: LayoutBounds, info: UpdateChecker.Info) {
         ui.card(b, RED.copy(a = 0.16f), 12f)
         val label = I18n.text("New version available: ") + info.version
-        ui.text(label, b.x + 14f, b.y + 9f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+        ui.text(label, b.x + 14f, b.y + 9f, 12f, ui.colors.text, Theme.FONT_SEMIBOLD)
         val current = UpdateChecker.currentVersion
-        if (current.isNotEmpty()) ui.text(I18n.text("You have ") + current, b.x + 14f, b.y + 25f, 10f, Theme.TEXT_SECONDARY)
+        if (current.isNotEmpty()) ui.text(I18n.text("You have ") + current, b.x + 14f, b.y + 25f, 10f, ui.colors.secondary)
         val copied = System.currentTimeMillis() - copiedAt < 1500
         val text = if (copied) I18n.text("Copied") else I18n.text("Copy download link")
         val w = ui.width(text, 12f, Theme.FONT_SEMIBOLD) + 30f
         ui.pill(LayoutBounds(b.right - w - 8f, b.y + 6f, w, 28f), Color(1f, 1f, 1f, 0.14f), text) {
-            DangoClient.platform.clipboard = info.download
+            FancyClient.platform.clipboard = info.download
             copiedAt = System.currentTimeMillis()
         }
     }
@@ -785,11 +793,11 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val names = tabLabels.map(I18n::text)
         val tabW = 104f
         val bar = LayoutBounds(page.right - tabW * names.size - 8f, page.y + 2f, tabW * names.size + 8f, 32f)
-        ui.card(bar, Theme.CARD, 11f)
+        ui.card(bar, ui.colors.card, 11f)
         val p = tabPill.tick(ScreenState.settingsTab.toFloat())
         names.forEachIndexed { i, _ ->
             val b = LayoutBounds(bar.x + 4f + i * tabW, bar.y + 4f, tabW, 24f)
-            if (i != ScreenState.settingsTab && ui.hover(b)) ui.card(b, Theme.CARD_HOVER, 8f)
+            if (i != ScreenState.settingsTab && ui.hover(b)) ui.card(b, ui.colors.hover, 8f)
         }
         val stretch = kotlin.math.min(18f, kotlin.math.abs(tabPill.v) * 6f)
         val px = bar.x + 4f + p.coerceIn(-0.06f, names.size - 0.94f) * tabW - (if (tabPill.v > 0f) stretch else 0f)
@@ -799,7 +807,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             val on = (1f - kotlin.math.abs(p - i)).coerceIn(0f, 1f)
             val w = ui.width(n, 12f, Theme.FONT_SEMIBOLD)
             ui.text(n, b.x + (b.width - w) / 2f, b.y + 12f - 12f * 0.39f - 0.5f, 12f,
-                mixColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, on), Theme.FONT_SEMIBOLD)
+                mixColor(ui.colors.secondary, ui.colors.text, on), Theme.FONT_SEMIBOLD)
             ui.hits += b to {
                 clearSearch()
                 if (ScreenState.settingsTab != i) {
@@ -818,12 +826,12 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     private fun drawGroup(b: LayoutBounds, g: Group, clip: LayoutBounds, rowH: Float, headH: Float) {
         val ctx = ui.ctx
-        ctx.drawShape(b, ShapeStyle(Color(1f, 1f, 1f, 0.05f), 14f))
+        ctx.drawShape(b, ShapeStyle(if (ui.modern) ui.colors.panel else Color(1f, 1f, 1f, 0.05f), 14f))
         val x = b.x + 14f
         val iw = b.width - 28f
         val title = I18n.text(g.title)
-        ui.text(title, x, b.y + 13f, 13f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
-        ui.text(I18n.text(g.sub), x + ui.width(title, 13f, Theme.FONT_SEMIBOLD) + 8f, b.y + 14.5f, 10f, Theme.TEXT_TERTIARY)
+        ui.text(title, x, b.y + 13f, 13f, ui.colors.text, Theme.FONT_SEMIBOLD)
+        ui.text(I18n.text(g.sub), x + ui.width(title, 13f, Theme.FONT_SEMIBOLD) + 8f, b.y + 14.5f, 10f, ui.colors.tertiary)
         if (g.toggle) {
             val m = g.owner
             val toggle = LayoutBounds(b.right - 14f - 34f, b.y + 9f, 34f, 20f)
@@ -833,7 +841,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         var y = b.y + headH
         val moduleOff = !g.owner.enabled
         for (r in g.rows) {
-            ctx.drawShape(LayoutBounds(x, y, iw, 1f), ShapeStyle(Color(1f, 1f, 1f, 0.06f)))
+            ctx.drawShape(LayoutBounds(x, y, iw, 1f), ShapeStyle(ui.colors.line))
             // 依赖的开关 / 整个模块关掉时变暗：渐变过去，不是一下子变
             val dim = moduleOff || (r.dep != null && !r.dep.get())
             val target = if (dim) 0.4f else 1f
@@ -851,10 +859,10 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         MusicCache.refresh()
         val status = MusicCache.status
         val value = r.value as TextValue
-        ui.text(I18n.text("Cache directory"), b.x, b.y + 8f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+        ui.text(I18n.text("Cache directory"), b.x, b.y + 8f, 12f, ui.colors.text, Theme.FONT_MEDIUM)
         val input = LayoutBounds(b.x, b.y + 26f, b.width, 26f)
         val editing = editRow === r
-        ui.card(input, if (editing || ui.hover(input)) Theme.CARD_HOVER else Theme.CARD, 6f)
+        ui.card(input, if (editing || ui.hover(input)) ui.colors.hover else ui.colors.card, 6f)
         if (editing) {
             editRect = input
             ui.ctx.drawShape(input, ShapeStyle(Color(0f, 0f, 0f, 0f), 6f, 1f, RED))
@@ -862,10 +870,10 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         var path = if (editing) editText + if (!cacheTextSelected && caretVisible()) "|" else "" else numberText(r)
         if (editing) while (path.isNotEmpty() && ui.width(path, 10f) > input.width - 14f) path = path.drop(1)
         if (editing && cacheTextSelected) ui.card(LayoutBounds(input.x + 5f, input.y + 4f, (ui.width(path, 10f) + 4f).coerceAtMost(input.width - 10f), 18f), RED.copy(a = 0.3f), 3f)
-        ui.text(ui.trim(path, input.width - 14f, 10f), input.x + 7f, input.y + 8f, 10f, Theme.TEXT_PRIMARY)
+        ui.text(ui.trim(path, input.width - 14f, 10f), input.x + 7f, input.y + 8f, 10f, ui.colors.text)
         ui.hits += input.intersect(clip) to { startEdit(r); cacheTextSelected = false }
         if (!editing) ui.tip(input, I18n.text("Click to edit"))
-        ui.text(ui.trim(I18n.text("Relative to game directory · Enter save"), b.width, 9.5f), b.x, b.y + 59f, 9.5f, Theme.TEXT_TERTIARY)
+        ui.text(ui.trim(I18n.text("Relative to game directory · Enter save"), b.width, 9.5f), b.x, b.y + 59f, 9.5f, ui.colors.tertiary)
         val usage = status.bytes?.let { bytes ->
             val size = when {
                 bytes >= 1024L * 1024 * 1024 -> "%.2f GiB".format(bytes / (1024.0 * 1024 * 1024))
@@ -875,14 +883,14 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             }
             I18n.text("Disk usage: ") + size + " · " + status.files + I18n.text(" files")
         } ?: I18n.text("Calculating cache size...")
-        ui.text(ui.trim(usage, b.width, 11f), b.x, b.y + 79f, 11f, Theme.TEXT_SECONDARY)
+        ui.text(ui.trim(usage, b.width, 11f), b.x, b.y + 79f, 11f, ui.colors.secondary)
         val confirming = clearCacheDirectory == status.directory && System.currentTimeMillis() < clearCacheUntil
         fun button(x: Float, text: String, enabled: Boolean, tip: String, action: () -> Unit) {
             val box = LayoutBounds(x, b.y + 99f, (b.width - 8f) / 2f, 25f)
-            ui.card(box, if (enabled && ui.hover(box)) Theme.CARD_HOVER else Theme.CARD, 6f)
+            ui.card(box, if (enabled && ui.hover(box)) ui.colors.hover else ui.colors.card, 6f)
             val label = ui.trim(I18n.text(text), box.width - 12f, 10.5f)
             ui.text(label, box.x + (box.width - ui.width(label, 10.5f)) / 2f, box.y + 8f, 10.5f,
-                if (enabled) Theme.TEXT_PRIMARY else Theme.TEXT_TERTIARY)
+                if (enabled) ui.colors.text else ui.colors.tertiary)
             ui.tip(box, I18n.text(tip))
             if (enabled) ui.hits += box.intersect(clip) to action
         }
@@ -908,8 +916,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             }
         }
         val message = if (confirming) "Click again to delete cached audio" else status.message
-        if (message.isNotEmpty()) ui.text(ui.trim(I18n.text(message), b.width, 10f), b.x, b.y + 132f, 10f, Theme.TEXT_SECONDARY)
-        ui.text(ui.trim(I18n.text("Changing directory does not move existing cache"), b.width, 9.5f), b.x, b.y + 152f, 9.5f, Theme.TEXT_TERTIARY)
+        if (message.isNotEmpty()) ui.text(ui.trim(I18n.text(message), b.width, 10f), b.x, b.y + 132f, 10f, ui.colors.secondary)
+        ui.text(ui.trim(I18n.text("Changing directory does not move existing cache"), b.width, 9.5f), b.x, b.y + 152f, 9.5f, ui.colors.tertiary)
     }
 
     private fun drawRow(b: LayoutBounds, r: Row, clip: LayoutBounds) {
@@ -923,6 +931,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             Ctl.SLIDER -> 166f
             Ctl.KEY -> 130f
             Ctl.LANGUAGE -> 142f
+            Ctl.APPEARANCE -> 202f
             Ctl.COLOR -> 92f
             Ctl.FONT -> 166f
             Ctl.CHOICE -> 144f
@@ -930,11 +939,11 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             Ctl.CACHE -> 0f
         }
         val textW = b.width - ctlW - 14f
-        ui.text(ui.trim(I18n.text(r.label), textW, 12f, Theme.FONT_MEDIUM), b.x, b.y + 8f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
-        if (r.desc.isNotEmpty()) ui.text(ui.trim(I18n.text(r.desc), textW, 9.5f), b.x, b.y + 24f, 9.5f, Theme.TEXT_TERTIARY)
+        ui.text(ui.trim(I18n.text(r.label), textW, 12f, Theme.FONT_MEDIUM), b.x, b.y + 8f, 12f, ui.colors.text, Theme.FONT_MEDIUM)
+        if (r.desc.isNotEmpty()) ui.text(ui.trim(I18n.text(r.desc), textW, 9.5f), b.x, b.y + 24f, 9.5f, ui.colors.tertiary)
         val credentialRow = r.key == "credentialsInConfig"
         if (credentialRow) {
-            val storage = DangoMusic.instance.credentials
+            val storage = FancyMusic.instance.credentials
             ui.text(I18n.text("Potential cookie leakage risk"), b.x, b.y + 40f, 10f, RED, Theme.FONT_SEMIBOLD)
             val message = if (storage.migrationFailed) "Credential migration incomplete"
                 else if (storage.inConfig) "Active: game config" else "Active: user directory"
@@ -942,10 +951,10 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             val copyWidth = ui.width(copyLabel, 9.5f) + 10f
             val copy = LayoutBounds(b.right - copyWidth, b.y + 51f, copyWidth, 18f)
             ui.text(ui.trim(I18n.text(message), copy.x - b.x - 6f, 9.5f), b.x, b.y + 55f,
-                9.5f, if (storage.migrationFailed) RED else Theme.TEXT_SECONDARY)
-            ui.card(copy, if (ui.hover(copy)) Theme.CARD_HOVER else Theme.CARD, 5f)
-            ui.text(copyLabel, copy.x + 5f, copy.y + 5f, 9.5f, Theme.TEXT_PRIMARY)
-            ui.hits += copy.intersect(clip) to { DangoClient.platform.clipboard = storage.directory.toString() }
+                9.5f, if (storage.migrationFailed) RED else ui.colors.secondary)
+            ui.card(copy, if (ui.hover(copy)) ui.colors.hover else ui.colors.card, 5f)
+            ui.text(copyLabel, copy.x + 5f, copy.y + 5f, 9.5f, ui.colors.text)
+            ui.hits += copy.intersect(clip) to { FancyClient.platform.clipboard = storage.directory.toString() }
         }
         val cy = b.y + if (credentialRow) 20f else b.height / 2f
         val cx = b.right - ctlW
@@ -955,7 +964,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
                 val toggle = LayoutBounds(cx, cy - 10f, 34f, 20f)
                 ui.toggleSwitch(toggle, v.get(), clip, key = v) {
                     v.toggle()
-                    if (credentialRow) DangoMusic.instance.configManager.saveIfChanged()
+                    if (credentialRow) FancyMusic.instance.configManager.saveIfChanged()
                 }
                 ui.tip(toggle.expand(4f, 4f), if (r.desc.isNotEmpty()) I18n.text(r.desc) else I18n.text(r.label))
             }
@@ -967,9 +976,9 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
                 val v = r.value as ColorValue
                 val open = picker === v
                 val box = LayoutBounds(cx - 4f, cy - 13f, 96f, 26f)
-                if (open || ui.hover(box)) ui.card(box, Theme.CARD_HOVER, 7f)
+                if (open || ui.hover(box)) ui.card(box, ui.colors.hover, 7f)
                 ui.ctx.drawShape(LayoutBounds(cx, cy - 9f, 18f, 18f), ShapeStyle(rgb(v.value), 6f, 1f, Color(1f, 1f, 1f, 0.35f)))
-                ui.text(v.hex(), cx + 26f, cy - 11f * 0.39f - 0.5f, 11f, if (open) Theme.TEXT_PRIMARY else Theme.TEXT_SECONDARY, Theme.FONT_SEMIBOLD)
+                ui.text(v.hex(), cx + 26f, cy - 11f * 0.39f - 0.5f, 11f, if (open) ui.colors.text else ui.colors.secondary, Theme.FONT_SEMIBOLD)
                 if (open) pickerAnchor = b
                 val hit = box.intersect(clip)
                 pickerHits += hit
@@ -978,6 +987,27 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             }
             Ctl.FONT -> drawFontPicker(r.value as FontChoice, clip, cx, cy)
             Ctl.AUDIO_MODE, Ctl.AUDIO_DEVICE -> Unit
+            Ctl.APPEARANCE -> {
+                val modes = PlayerAppearance.entries
+                val gap = 4f
+                val width = (ctlW - gap * (modes.size - 1)) / modes.size
+                for (mode in modes) {
+                    val box = LayoutBounds(cx + mode.ordinal * (width + gap), cy - 12f, width, 24f)
+                    val selected = module.appearance == mode
+                    val fill = when {
+                        selected -> RED
+                        ui.hover(box) -> ui.colors.hover
+                        else -> ui.colors.card
+                    }
+                    ui.card(box, fill, 6f)
+                    val label = I18n.text(mode.label)
+                    ui.text(label, box.x + (width - ui.width(label, 10.5f, Theme.FONT_MEDIUM)) / 2f, box.y + 7f,
+                        10.5f, if (selected) Color.WHITE else ui.colors.text, Theme.FONT_MEDIUM)
+                    val hit = box.intersect(clip)
+                    if (screen.captureSample?.modern != null) captureAppearanceButtons[mode] = hit
+                    ui.hits += hit to { module.appearance = mode }
+                }
+            }
             Ctl.CHOICE -> {
                 val v = r.value as IntValue
                 val labels = choiceLabels.getValue(r.key)
@@ -991,13 +1021,13 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
                 val sel = langPill.getOrPut(v) { Spring(320f, 24f, v.value.coerceAtLeast(0).toFloat()) }.tick(v.value.coerceAtLeast(0).toFloat())
                 listOf("English", "中文").forEachIndexed { i, _ ->
                     val button = LayoutBounds(cx + i * 74f, cy - 12f, 68f, 24f)
-                    ui.card(button, if (ui.hover(button) && v.value != i) Theme.CARD_HOVER else Theme.CARD, 7f)
+                    ui.card(button, if (ui.hover(button) && v.value != i) ui.colors.hover else ui.colors.card, 7f)
                 }
                 if (v.value >= 0) ui.card(LayoutBounds(cx + sel * 74f, cy - 12f, 68f, 24f), RED, 7f)
                 listOf("English", "中文").forEachIndexed { i, label ->
                     val button = LayoutBounds(cx + i * 74f, cy - 12f, 68f, 24f)
                     ui.text(label, button.x + (button.width - ui.width(label, 11f, Theme.FONT_MEDIUM)) / 2f,
-                        cy - 11f * 0.39f - 0.5f, 11f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+                        cy - 11f * 0.39f - 0.5f, 11f, if (v.value == i) Color.WHITE else ui.colors.text, Theme.FONT_MEDIUM)
                     ui.hits += button.intersect(clip) to {
                         v.setValue(i)
                         module.applyLanguage()
@@ -1012,7 +1042,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         Ctl.AUDIO_MODE -> listOf(
             AudioDropdownOption(I18n.text("Auto"), "0"),
             AudioDropdownOption(I18n.text("Java Sound"), "1"),
-            AudioDropdownOption(I18n.text("Game audio (OpenAL)"), "2", DangoMusic.instance.platform.hasGameAudio),
+            AudioDropdownOption(I18n.text("Game audio (OpenAL)"), "2", FancyMusic.instance.platform.hasGameAudio),
             AudioDropdownOption(I18n.text("DirectSound"), "3", JniAudioLibrary.windows),
             AudioDropdownOption(I18n.text("WASAPI"), "4", JniAudioLibrary.windows),
             AudioDropdownOption(I18n.text("ASIO"), "5", JniAudioLibrary.windows),
@@ -1057,25 +1087,25 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     private fun drawAudioSelector(b: LayoutBounds, r: Row, clip: LayoutBounds) {
         val label = I18n.text(r.label)
-        ui.text(ui.trim(label, b.width, 12f, Theme.FONT_MEDIUM), b.x, b.y + 6f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+        ui.text(ui.trim(label, b.width, 12f, Theme.FONT_MEDIUM), b.x, b.y + 6f, 12f, ui.colors.text, Theme.FONT_MEDIUM)
         val box = LayoutBounds(b.x, b.y + 24f, b.width, 27f)
-        if (r.ctl == Ctl.AUDIO_DEVICE && shownAudioMode == 2 && DangoMusic.instance.platform.hasGameAudio) {
-            ui.card(box, Theme.CARD, 8f)
+        if (r.ctl == Ctl.AUDIO_DEVICE && shownAudioMode == 2 && FancyMusic.instance.platform.hasGameAudio) {
+            ui.card(box, ui.colors.card, 8f)
             val message = I18n.text("Uses Minecraft's selected sound device")
-            ui.text(ui.trim(message, box.width - 18f, 10.5f), box.x + 9f, box.y + 8f, 10.5f, Theme.TEXT_SECONDARY)
+            ui.text(ui.trim(message, box.width - 18f, 10.5f), box.x + 9f, box.y + 8f, 10.5f, ui.colors.secondary)
             ui.tip(box, I18n.text(r.desc))
             return
         }
         val isOpen = openAudioDropdown == r.key
-        ui.card(box, if (isOpen || ui.hover(box)) Theme.CARD_HOVER else Theme.CARD, 8f)
+        ui.card(box, if (isOpen || ui.hover(box)) ui.colors.hover else ui.colors.card, 8f)
         val options = audioSelectorOptions(r)
         val selectedValue = audioSelectorValue(r)
         val selectedLabel = options.firstOrNull { it.value == selectedValue }?.label
             ?: if (r.ctl == Ctl.AUDIO_DEVICE && selectedValue.isNotEmpty()) I18n.text("Saved device unavailable")
             else I18n.text("Unavailable")
         ui.text(ui.trim(selectedLabel, box.width - 38f, 11f, Theme.FONT_MEDIUM), box.x + 10f, box.y + 8f,
-            11f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
-        ui.text(if (isOpen) "⌃" else "⌄", box.right - 15f, box.y + 7f, 13f, Theme.TEXT_SECONDARY)
+            11f, ui.colors.text, Theme.FONT_MEDIUM)
+        ui.text(if (isOpen) "⌃" else "⌄", box.right - 15f, box.y + 7f, 13f, ui.colors.secondary)
         ui.tip(box, I18n.text(r.desc))
         val hit = box.intersect(clip)
         ui.hits += hit to {
@@ -1118,7 +1148,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val maxDropdownScroll = max(0f, totalHeight - list.height)
         audioDropdownScroll = audioDropdownScroll.coerceIn(0f, maxDropdownScroll)
 
-        ui.ctx.drawShape(panel, ShapeStyle(Color(0.11f, 0.12f, 0.14f, 1f), 10f, 1f, Color(1f, 1f, 1f, 0.12f)))
+        ui.ctx.drawShape(panel, ShapeStyle(if (ui.modern) ui.colors.panel else Color(0.11f, 0.12f, 0.14f, 1f),
+            10f, 1f, if (ui.modern) ui.colors.line else Color(1f, 1f, 1f, 0.12f)))
         val hits = ArrayList<Hit>()
         ui.beginClip(list)
         options.forEachIndexed { index, option ->
@@ -1126,9 +1157,11 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             if (item.bottom < list.y || item.y > list.bottom) return@forEachIndexed
             val selected = option.value == audioDropdownValue && option.enabled
             if (selected || ui.hover(item)) {
-                ui.card(item, if (selected) Color(1f, 1f, 1f, 0.10f) else Theme.CARD_HOVER, 6f)
+                val fill = if (selected && ui.modern) RED.copy(a = 0.12f)
+                    else if (selected) Color(1f, 1f, 1f, 0.10f) else ui.colors.hover
+                ui.card(item, fill, 6f)
             }
-            val textColor = if (option.enabled) Theme.TEXT_PRIMARY else Theme.TEXT_TERTIARY
+            val textColor = if (option.enabled) ui.colors.text else ui.colors.tertiary
             val shown = ui.trim(option.label, item.width - 26f, 10.5f, Theme.FONT_MEDIUM)
             ui.text(shown, item.x + 9f, item.y + 8f, 10.5f, textColor, Theme.FONT_MEDIUM)
             hits += item.intersect(list) to {
@@ -1172,12 +1205,12 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val prev = LayoutBounds(cx, cy - 11f, 22f, 22f)
         val next = LayoutBounds(cx + 122f, cy - 11f, 22f, 22f)
         for ((button, glyph, delta) in listOf(Triple(prev, "◀", -1), Triple(next, "▶", 1))) {
-            ui.card(button, if (ui.hover(button)) Theme.CARD_HOVER else Theme.CARD, 6f)
-            ui.icon(glyph, button.x + 11f, cy, 8f, if (enabled) Theme.TEXT_PRIMARY else Theme.TEXT_TERTIARY)
+            ui.card(button, if (ui.hover(button)) ui.colors.hover else ui.colors.card, 6f)
+            ui.icon(glyph, button.x + 11f, cy, 8f, if (enabled) ui.colors.text else ui.colors.tertiary)
             ui.hits += button.intersect(clip) to { step(delta) }
         }
         val shown = ui.trim(label, 94f, 11f, Theme.FONT_MEDIUM)
-        ui.text(shown, cx + 72f - ui.width(shown, 11f, Theme.FONT_MEDIUM) / 2f, cy - 11f * 0.39f - 0.5f, 11f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+        ui.text(shown, cx + 72f - ui.width(shown, 11f, Theme.FONT_MEDIUM) / 2f, cy - 11f * 0.39f - 0.5f, 11f, ui.colors.text, Theme.FONT_MEDIUM)
     }
 
     /** 歌词字体这一行的值：字体文件名 + 平滑字体开关 */
@@ -1205,7 +1238,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         }
         // 文件夹图标：一个小标签 + 一个圆角方块
         val folder = LayoutBounds(cx, cy - 11f, 18f, 22f)
-        val tint = if (ui.hover(folder)) Theme.TEXT_PRIMARY else Theme.TEXT_SECONDARY
+        val tint = if (ui.hover(folder)) ui.colors.text else ui.colors.secondary
         ui.card(LayoutBounds(folder.x + 2f, cy - 5f, 6f, 3f), tint, 1f)
         ui.card(LayoutBounds(folder.x + 2f, cy - 3f, 14f, 9f), tint, 2f)
         ui.hits += folder.intersect(clip) to {
@@ -1226,7 +1259,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         }.coerceIn(0f, 1f)
         val active = dragValue === r.value
         if (active) dragTrack = track
-        ctx.drawShape(track, ShapeStyle(Theme.TRACK, 2f))
+        ctx.drawShape(track, ShapeStyle(ui.colors.track, 2f))
         ctx.drawShape(LayoutBounds(track.x, track.y, track.width * p, track.height), ShapeStyle(RED, 2f))
         val k = if (active || ui.hover(track.expand(6f, 10f))) 14f else 11f
         ctx.drawShape(LayoutBounds(track.x + track.width * p - k / 2f, cy - k / 2f, k, k), ShapeStyle(Color(1f, 1f, 1f, 1f), k / 2f))
@@ -1234,18 +1267,18 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val vb = LayoutBounds(b.right - 46f, cy - 10f, 46f, 20f)
         if (editRow === r) {
             editRect = vb
-            ui.card(vb, Theme.CARD_HOVER, 6f)
+            ui.card(vb, ui.colors.hover, 6f)
             ctx.drawShape(vb, ShapeStyle(Color(0f, 0f, 0f, 0f), 6f, 1f, RED))
             val caret = if (caretVisible()) "|" else ""
             val et = editText + caret
-            ui.text(et, vb.right - 6f - ui.width(et, 11f, Theme.FONT_SEMIBOLD), cy - 11f * 0.39f - 0.5f, 11f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+            ui.text(et, vb.right - 6f - ui.width(et, 11f, Theme.FONT_SEMIBOLD), cy - 11f * 0.39f - 0.5f, 11f, ui.colors.text, Theme.FONT_SEMIBOLD)
         } else {
             val s = r.fmt(r.value)
             val sw = ui.width(s, 11f, Theme.FONT_SEMIBOLD)
             val hot = ui.hover(vb)
-            if (hot) ui.card(LayoutBounds(b.right - sw - 6f, cy - 10f, sw + 6f, 20f), Theme.CARD_HOVER, 6f)
+            if (hot) ui.card(LayoutBounds(b.right - sw - 6f, cy - 10f, sw + 6f, 20f), ui.colors.hover, 6f)
             ui.text(s, b.right - sw - (if (hot) 3f else 0f), cy - 11f * 0.39f - 0.5f, 11f,
-                if (active) RED else if (hot) Theme.TEXT_PRIMARY else Theme.TEXT_SECONDARY, Theme.FONT_SEMIBOLD)
+                if (active) RED else if (hot) ui.colors.text else ui.colors.secondary, Theme.FONT_SEMIBOLD)
         }
         ui.hits += vb.intersect(clip) to { startEdit(r) }
         ui.hits += track.expand(8f, 12f).intersect(clip) to {
@@ -1262,7 +1295,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     private fun drawKeyButton(v: IntValue, clip: LayoutBounds, cx: Float, cy: Float) {
         val kb = LayoutBounds(cx, cy - 12f, 72f, 24f)
         val binding = bindingKey === v
-        ui.card(kb, if (binding) RED.copy(a = 0.22f) else if (ui.hover(kb)) Theme.CARD_HOVER else Theme.CARD, 7f)
+        ui.card(kb, if (binding) RED.copy(a = 0.22f) else if (ui.hover(kb)) ui.colors.hover else ui.colors.card, 7f)
         if (binding) ui.ctx.drawShape(kb, ShapeStyle(Color(0f, 0f, 0f, 0f), 7f, 1f, RED))
         val name = when {
             binding -> I18n.text("Press a key")
@@ -1271,17 +1304,17 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         }
         val s = ui.trim(name, kb.width - 10f, 11f, Theme.FONT_SEMIBOLD)
         ui.text(s, kb.x + (kb.width - ui.width(s, 11f, Theme.FONT_SEMIBOLD)) / 2f, cy - 11f * 0.39f - 0.5f, 11f,
-            if (binding) RED else if (v.value == 0) Theme.TEXT_TERTIARY else Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+            if (binding) RED else if (v.value == 0) ui.colors.tertiary else ui.colors.text, Theme.FONT_SEMIBOLD)
         val hb = kb.intersect(clip)
         keyButtons += hb
         ui.hits += hb to { bindingKey = if (bindingKey === v) null else v }
         ui.tip(kb, I18n.text("Click, then press a key · Backspace clears"))
 
         val reset = LayoutBounds(kb.right + 6f, kb.y, 52f, kb.height)
-        ui.card(reset, if (ui.hover(reset)) Theme.CARD_HOVER else Theme.CARD, 7f)
+        ui.card(reset, if (ui.hover(reset)) ui.colors.hover else ui.colors.card, 7f)
         val label = I18n.text("Reset")
         ui.text(label, reset.x + (reset.width - ui.width(label, 11f, Theme.FONT_MEDIUM)) / 2f,
-            cy - 11f * 0.39f - 0.5f, 11f, Theme.TEXT_SECONDARY, Theme.FONT_MEDIUM)
+            cy - 11f * 0.39f - 0.5f, 11f, ui.colors.secondary, Theme.FONT_MEDIUM)
         val resetHit: Hit = reset.intersect(clip) to {
             bindingKey = null
             module.resetKeyBinding(v)
@@ -1314,7 +1347,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     /** 正在输入数值或录快捷键时的按键；返回 true 表示按键被吃掉了 */
     fun keyTyped(typedChar: Char, keyCode: Int): Boolean {
-        val platform = DangoClient.platform
+        val platform = FancyClient.platform
         val ctrl = platform.ctrlDown
         if (ScreenState.page == Page.SETTINGS && bindingKey == null && ctrl && keyCode == Keys.F) {
             commitEdit()
@@ -1329,7 +1362,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
                 keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> applyHex()
                 keyCode == Keys.ESCAPE -> hexEditing = false
                 keyCode == Keys.BACK -> if (hexText.isNotEmpty()) hexText = hexText.dropLast(1)
-                DangoClient.platform.ctrlDown && keyCode == Keys.A -> hexText = ""
+                FancyClient.platform.ctrlDown && keyCode == Keys.A -> hexText = ""
                 (typedChar.isDigit() || typedChar.lowercaseChar() in 'a'..'f') && hexText.length < 6 -> hexText += typedChar.uppercaseChar()
             }
             return true
@@ -1347,13 +1380,13 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
                     editText = if (cacheTextSelected) "" else if (keyCode == Keys.BACK) editText.dropLast(1) else editText
                     cacheTextSelected = false
                 }
-                DangoClient.platform.ctrlDown && keyCode == Keys.A -> cacheTextSelected = true
-                DangoClient.platform.ctrlDown && keyCode == Keys.C -> DangoClient.platform.clipboard = editText
-                DangoClient.platform.ctrlDown && keyCode == Keys.V -> {
-                    editText = ((if (cacheTextSelected) "" else editText) + DangoClient.platform.clipboard.filter { it >= ' ' && it != '\u007f' }).take(4096)
+                FancyClient.platform.ctrlDown && keyCode == Keys.A -> cacheTextSelected = true
+                FancyClient.platform.ctrlDown && keyCode == Keys.C -> FancyClient.platform.clipboard = editText
+                FancyClient.platform.ctrlDown && keyCode == Keys.V -> {
+                    editText = ((if (cacheTextSelected) "" else editText) + FancyClient.platform.clipboard.filter { it >= ' ' && it != '\u007f' }).take(4096)
                     cacheTextSelected = false
                 }
-                !DangoClient.platform.ctrlDown && typedChar >= ' ' && typedChar != '\u007f' && (cacheTextSelected || editText.length < 4096) -> {
+                !FancyClient.platform.ctrlDown && typedChar >= ' ' && typedChar != '\u007f' && (cacheTextSelected || editText.length < 4096) -> {
                     editText = (if (cacheTextSelected) "" else editText) + typedChar
                     cacheTextSelected = false
                 }
@@ -1365,7 +1398,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
                 keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> commitEdit()
                 keyCode == Keys.ESCAPE -> editRow = null
                 keyCode == Keys.BACK -> if (editText.isNotEmpty()) editText = editText.dropLast(1)
-                DangoClient.platform.ctrlDown && keyCode == Keys.A -> editText = ""
+                FancyClient.platform.ctrlDown && keyCode == Keys.A -> editText = ""
                 (typedChar.isDigit() || typedChar == '.' || typedChar == ',' || typedChar == '-') && editText.length < 10 ->
                     editText += typedChar
             }

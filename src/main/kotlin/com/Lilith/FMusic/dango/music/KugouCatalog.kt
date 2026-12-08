@@ -37,7 +37,7 @@ internal class KugouCatalog(
                 refs[id] = Ref("personal",local,account.userId, row.number("type") == 0L && !isLiked, isLiked)
                 if (isLiked) liked += id
                 val entry = NeteasePlaylist(id,cleanSourceText(row.text("name")),row.number("count").toInt(),
-                    image(row.text("pic")), row.number("type") == 0L)
+                    image(row.text("pic")), row.number("type") == 0L, favorite = isLiked)
                 if (output.put(id,entry) == null) added++
             }
             val total = data.number("list_count")+data.number("collect_count")

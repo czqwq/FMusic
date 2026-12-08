@@ -47,7 +47,7 @@ internal class QqCatalog(private val call: (String, String, JsonObject, NativeAc
         if (own.none { it.id == likedId }) {
             val id = MusicSources.stableId(MusicSource.QQ, "liked:${account.userId}")
             refs[id] = Ref(0, false, 201, account.userId)
-            own.add(0, NeteasePlaylist(id, "我喜欢", 0, "", true))
+            own.add(0, NeteasePlaylist(id, "我喜欢", 0, "", true, favorite = true))
         }
         val favorites = mutableListOf<NeteasePlaylist>()
         val orderedOwn = own.sortedBy { if (it.id == likedId) 0 else 1 }
@@ -81,7 +81,7 @@ internal class QqCatalog(private val call: (String, String, JsonObject, NativeAc
         val cover = data.obj("cover")
         return NeteasePlaylist(id, cleanSourceText(data.text("title").ifEmpty { data.text("dirName").ifEmpty { data.text("name").ifEmpty { if (liked) "我喜欢" else "QQ Music" } } }),
             data.number("song_cnt").takeIf { it > 0 }?.toInt() ?: (if (data.has("songNum")) data.number("songNum") else data.number("songnum")).toInt(),
-            data.text("picurl").ifEmpty { data.text("picUrl").ifEmpty { data.text("logo").ifEmpty { cover?.text("default_url").orEmpty().ifEmpty { cover?.text("medium_url").orEmpty().ifEmpty { data.text("bigpicUrl") } } } } }, owned)
+            data.text("picurl").ifEmpty { data.text("picUrl").ifEmpty { data.text("logo").ifEmpty { cover?.text("default_url").orEmpty().ifEmpty { cover?.text("medium_url").orEmpty().ifEmpty { data.text("bigpicUrl") } } } } }, owned, favorite = liked)
     }
 
     /** 自己建的歌单（不含"我喜欢"，dirId 201） */

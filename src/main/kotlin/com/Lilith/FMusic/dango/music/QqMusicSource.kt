@@ -77,7 +77,7 @@ object QqMusicSource : MusicSourceApi {
         if (!root.has("code") || root.number("code") != 0L || block == null || !block.has("code") || block.number("code") != 0L ||
             (data != null && data.has("code") && data.number("code") != 0L)) {
             // 只记接口名和错误码，不记账号 / 歌曲信息
-            com.Lilith.FMusic.dango.DangoLogger.warn("QQ Music request failed: {}.{} code={} req={} data={} login={}", module, method,
+            com.Lilith.FMusic.dango.FancyLogger.warn("QQ Music request failed: {}.{} code={} req={} data={} login={}", module, method,
                 root.number("code"), block?.number("code") ?: -1, data?.number("code") ?: -1, account != null)
             throw SourceAccessException("QQ Music request failed. Please retry or log in again.")
         }

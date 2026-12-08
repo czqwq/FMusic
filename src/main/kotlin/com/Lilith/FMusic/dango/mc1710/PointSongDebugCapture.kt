@@ -6,8 +6,8 @@ import com.Lilith.FMusic.client.pointsong.PointSongAudio
 import com.Lilith.FMusic.client.pointsong.PointSongScreen
 import com.Lilith.FMusic.client.pointsong.PointSongSettings
 import com.Lilith.FMusic.client.pointsong.PointSongState
-import com.Lilith.FMusic.dango.DangoMusic
-import com.Lilith.FMusic.dango.debug.DangoCaptureSample
+import com.Lilith.FMusic.dango.FancyMusic
+import com.Lilith.FMusic.dango.debug.FancyCaptureSample
 import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 import com.Lilith.FMusic.dango.music.AudioDecoder
 import com.Lilith.FMusic.dango.music.CatalogSearchResult
@@ -15,6 +15,7 @@ import com.Lilith.FMusic.dango.music.MusicPlayer
 import com.Lilith.FMusic.dango.music.MusicSource
 import com.Lilith.FMusic.dango.music.MusicSources
 import com.Lilith.FMusic.dango.music.NeteaseTrack
+import com.Lilith.FMusic.dango.music.PlayerAppearance
 import com.Lilith.FMusic.dango.musicui.Page
 import com.Lilith.FMusic.network.PointSongQuality
 import com.Lilith.FMusic.server.core.FMusic
@@ -50,7 +51,7 @@ internal class PointSongDebugCapture(private val destination: Path) {
     private var pendingShot: String? = null
     private var finished = false
     private lateinit var screen: PointSongScreen
-    private lateinit var dango: LegacyMusicScreen
+    private lateinit var playerScreen: LegacyMusicScreen
     private lateinit var fixtures: Path
     private lateinit var codecChecks: CompletableFuture<List<String>>
     private var http: HttpServer? = null
@@ -60,9 +61,10 @@ internal class PointSongDebugCapture(private val destination: Path) {
         NeteaseTrack(index.toLong(), names.getOrElse(index - 1) { "Harbour sessions, track $index" },
             listOf(listOf("Lumen Field", "Mellow Current", "Nocturne Express")[(index - 1) % 3]), 45_000L, "")
     }
-    private val module get() = DangoMusic.instance.moduleManager.get(NeteaseMusicModule::class.java)
+    private val module get() = FancyMusic.instance.moduleManager.get(NeteaseMusicModule::class.java)
     private var originalVolume = 0f
     private var originalSource = MusicSource.NETEASE
+    private var originalAppearance: PlayerAppearance? = null
 
     @SubscribeEvent
     fun tick(event: TickEvent.ClientTickEvent) {
@@ -82,6 +84,7 @@ internal class PointSongDebugCapture(private val destination: Path) {
                     startFixtureServer()
                     originalVolume = MusicPlayer.volume
                     originalSource = MusicSources.selected
+                    originalAppearance = module.appearance
                     PointSongSettings.update(save = false) { it.copy(liquidGlass = true, quality = PointSongQuality.SERVER) }
                     val settings = WorldSettings(921L, WorldSettings.GameType.CREATIVE, false, false, WorldType.FLAT)
                     mc.launchIntegratedServer("debug-${destination.fileName}", "FMusic point-song capture", settings)
@@ -134,7 +137,7 @@ internal class PointSongDebugCapture(private val destination: Path) {
                     screen.captureClick("Volume")
                     check(PointSongSettings.values.volume in 47..52 && MusicPlayer.volume == originalVolume)
                     screen.captureClick("Grey")
-                    check(!PointSongSettings.values.liquidGlass && module.liquidGlassBackground.get())
+                    check(!PointSongSettings.values.liquidGlass && module.appearance == originalAppearance)
                     pass("PREFERENCES_ISOLATION", "point-song volume and background changed independently")
                     pendingShot = "settings-grey"
                 }
@@ -148,27 +151,28 @@ internal class PointSongDebugCapture(private val destination: Path) {
                     if (PointSongAudio.activeOutput != "Game OpenAL" || !FMusicCore.isPlay()) return
                     pass("OUTPUT_SWITCH", "switched an active FMusic song to Game OpenAL")
                     if (PointSongState.snapshot.position < 500) error("Playback did not retain its server position")
-                    dango = LegacyMusicScreen().also { it.capture(DangoCaptureSample()) }
-                    mc.displayGuiScreen(dango)
-                    dango.capturePage(Page.SETTINGS)
-                    pendingShot = "dango-glass"
+                    playerScreen = LegacyMusicScreen().also { it.capture(FancyCaptureSample()) }
+                    mc.displayGuiScreen(playerScreen)
+                    module.appearance = PlayerAppearance.GLASS
+                    playerScreen.capturePage(Page.SETTINGS)
+                    pendingShot = "fancy-glass"
                 }
                 13 -> {
-                    module.liquidGlassBackground.set(false)
+                    module.appearance = PlayerAppearance.GRAYSCALE
                     check(!PointSongSettings.values.liquidGlass)
-                    pendingShot = "dango-grey"
+                    pendingShot = "fancy-grey"
                 }
                 14 -> {
                     if (!codecChecks.isDone) return
-                    dango.captureOpenPointSong()
+                    playerScreen.captureOpenPointSong()
                     check(mc.currentScreen is PointSongScreen)
                     (mc.currentScreen as PointSongScreen).captureSearch("", CatalogSearchResult(emptyList()))
-                    pendingShot = "dango-link"
+                    pendingShot = "fancy-link"
                 }
                 15 -> {
                     (mc.currentScreen as PointSongScreen).captureClick("‹")
-                    check(mc.currentScreen === dango)
-                    pass("DANGO_LINK", "Dango opens the FMusic screen and the back button returns")
+                    check(mc.currentScreen === playerScreen)
+                    pass("FANCY_LINK", "Fancy Music opens the FMusic screen and the back button returns")
                     codecChecks.join().forEach { pass("DECODER", it) }
                     finish(mc)
                     return
@@ -284,7 +288,7 @@ internal class PointSongDebugCapture(private val destination: Path) {
     private fun pass(name: String, detail: String) { report += "$name\tPASS\t$detail" }
 
     private fun fail(mc: Minecraft, e: Exception) {
-        com.Lilith.FMusic.dango.DangoLogger.error("Point-song capture failed at stage {}", stage, e)
+        com.Lilith.FMusic.dango.FancyLogger.error("Point-song capture failed at stage {}", stage, e)
         report += "STAGE_$stage\tFAIL\t${e.message}"
         finish(mc)
     }
@@ -292,6 +296,7 @@ internal class PointSongDebugCapture(private val destination: Path) {
     private fun finish(mc: Minecraft) {
         finished = true
         http?.stop(0)
+        originalAppearance?.let { module.appearance = it }
         try {
             Files.write(destination.resolve("capture.tsv"), report, Charsets.UTF_8)
         } finally {

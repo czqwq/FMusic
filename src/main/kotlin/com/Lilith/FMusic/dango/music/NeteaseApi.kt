@@ -2,8 +2,8 @@ package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.Lilith.FMusic.dango.DangoLogger
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyLogger
+import com.Lilith.FMusic.dango.FancyMusic
 
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -12,13 +12,14 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 
-class NeteasePlaylist(
+class NeteasePlaylist @JvmOverloads constructor(
     val id: Long,
     val name: String,
     val trackCount: Int,
     val coverUrl: String,
     /** 自己创建的（含"我喜欢的音乐"）还是收藏别人的 */
     val owned: Boolean,
+    val favorite: Boolean = false,
 )
 
 /** 一条网易云歌曲评论（只带界面上要显示的字段） */
@@ -56,7 +57,7 @@ object NeteaseApi {
     private const val UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 
-    private val cookieFile: File get() = DangoMusic.instance.credentials.path("netease_cookie.txt").toFile()
+    private val cookieFile: File get() = FancyMusic.instance.credentials.path("netease_cookie.txt").toFile()
 
     @Volatile var nickname: String = ""
         private set
@@ -95,7 +96,7 @@ object NeteaseApi {
             f.parentFile.mkdirs()
             f.writeText(cookie, StandardCharsets.UTF_8)
         } catch (e: Exception) {
-            DangoLogger.warn("Save NetEase cookie failed: {}", e.toString())
+            FancyLogger.warn("Save NetEase cookie failed: {}", e.toString())
         }
         resetUser()
     }
@@ -142,7 +143,7 @@ object NeteaseApi {
                     return id
                 }
             } catch (e: Exception) {
-                DangoLogger.warn("NetEase account lookup failed: {}", e.toString())
+                FancyLogger.warn("NetEase account lookup failed: {}", e.toString())
             }
         }
         // 网易云客户端本地记录（不需要登录 cookie）
@@ -177,6 +178,7 @@ object NeteaseApi {
                 trackCount = p.get("trackCount")?.asInt ?: 0,
                 coverUrl = p.get("coverImgUrl")?.asString ?: "",
                 owned = creator?.get("userId")?.asLong == uid,
+                favorite = creator?.get("userId")?.asLong == uid && p.get("specialType")?.asInt == 5,
             )
         }
     }
@@ -211,7 +213,7 @@ object NeteaseApi {
             200 -> true
             502 -> false
             else -> {
-                DangoLogger.warn("NetEase playlist add failed: code {}", codeOf(o))
+                FancyLogger.warn("NetEase playlist add failed: code {}", codeOf(o))
                 throw SourceAccessException("NetEase Cloud Music could not add the song. Please retry.")
             }
         }
@@ -222,13 +224,24 @@ object NeteaseApi {
         // 详情只要前 200 首的完整信息：回包小、来得快，界面能马上先显示；剩下的按 ID 分批补
         val o = getJson("https://music.163.com/api/v6/playlist/detail?id=$playlistId&n=200&s=0") ?: return emptyList()
         val pl = o.get("playlist") as? JsonObject ?: return emptyList()
-        val known = LinkedHashMap<Long, NeteaseTrack>()
-        pl.getAsJsonArray("tracks")?.forEach { el ->
-            if (el.isJsonObject) NeteaseTrack.parse(el.asJsonObject)?.let { known[it.id] = it }
+        val addedAt = HashMap<Long, Long>()
+        val playlistIds = pl.getAsJsonArray("trackIds")?.mapNotNull { el ->
+            val item = el.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val id = item.get("id")?.asLong ?: return@mapNotNull null
+            val time = item.number("at")
+            if (time > 0L) addedAt[id] = time
+            id
         }
-        val ids = pl.getAsJsonArray("trackIds")?.mapNotNull { el ->
-            if (el.isJsonObject) el.asJsonObject.get("id")?.asLong else null
-        } ?: known.keys.toList()
+        val known = LinkedHashMap<Long, NeteaseTrack>()
+        fun rememberTrack(raw: JsonObject) {
+            val track = NeteaseTrack.parse(raw) ?: return
+            track.playlistAddedAt = addedAt[track.id] ?: 0L
+            known[track.id] = track
+        }
+        pl.getAsJsonArray("tracks")?.forEach { el ->
+            if (el.isJsonObject) rememberTrack(el.asJsonObject)
+        }
+        val ids = playlistIds ?: known.keys.toList()
 
         val missing = ids.filter { it !in known }
         TrackLoadProgress.report(ids.size - missing.size, ids.size)
@@ -244,7 +257,7 @@ object NeteaseApi {
             try {
                 val res = getJson("https://music.163.com/api/song/detail?ids=" + enc(batch.joinToString(",", "[", "]")))
                 res?.getAsJsonArray("songs")?.forEach { el ->
-                    if (el.isJsonObject) NeteaseTrack.parse(el.asJsonObject)?.let { known[it.id] = it }
+                    if (el.isJsonObject) rememberTrack(el.asJsonObject)
                 }
             } catch (_: Exception) {
             }
@@ -354,7 +367,7 @@ object NeteaseApi {
         val root = JsonParser().parse(res.first)
         val o = if (root.isJsonObject) root.asJsonObject else return null
         if (o.get("code")?.takeIf { it.isJsonPrimitive }?.asInt != 200) {
-            DangoLogger.warn("NetEase {} failed: code {}", url.substringAfter("/weapi/").substringBefore('?'), codeOf(o))
+            FancyLogger.warn("NetEase {} failed: code {}", url.substringAfter("/weapi/").substringBefore('?'), codeOf(o))
             return null
         }
         return o
@@ -504,7 +517,7 @@ object NeteaseApi {
 
         // 三个接口都没拿到结果：都正常返回只是没歌 → 没有结果；否则显示失败原因
         val error = errors.joinToString(", ")
-        if (error.isNotEmpty()) DangoLogger.warn("NetEase search failed: {}", error)
+        if (error.isNotEmpty()) FancyLogger.warn("NetEase search failed: {}", error)
         return CatalogSearchResult(emptyList(), error)
     }
 
@@ -539,7 +552,7 @@ object NeteaseApi {
                 try {
                     info = cloudDetails(listOf(track.cloudId.takeIf { it > 0 } ?: track.id))
                         .firstOrNull { it.id == track.id || it.cloudId == track.id || (track.cloudId > 0 && it.cloudId == track.cloudId) } ?: track
-                } catch (_: Exception) { DangoLogger.warn("NetEase cloud detail lookup failed") }
+                } catch (_: Exception) { FancyLogger.warn("NetEase cloud detail lookup failed") }
             }
             val upload = info.cloudId.takeIf { it > 0 } ?: info.id
             val aliases = listOf(info.id, upload).distinct()
@@ -581,7 +594,7 @@ object NeteaseApi {
         val alt = if (rcmd != null && rcmd.isJsonObject) rcmd.asJsonObject.get("songId")?.takeIf { it.isJsonPrimitive }?.asString?.toLongOrNull() else null
         alt?.takeIf { st < 0 && it > 0 && it != id }
     } catch (e: Exception) {
-        DangoLogger.warn("NetEase alternative version lookup failed: {}", e.toString())
+        FancyLogger.warn("NetEase alternative version lookup failed: {}", e.toString())
         null
     }
 
@@ -674,7 +687,7 @@ object NeteaseApi {
         // 网易云偶尔直接把连接断掉（Connection reset）：等一下再试一次，大多就好了
         if (!(e.message ?: "").contains("reset", ignoreCase = true)) throw e
         if (!active()) throw java.util.concurrent.CancellationException()
-        DangoLogger.warn("NetEase connection reset, retrying once")
+        FancyLogger.warn("NetEase connection reset, retrying once")
         Thread.sleep(400)
         requestOnce(url, accept, maxBytes, authenticated, active)
     }
@@ -844,7 +857,7 @@ object NeteaseApi {
             response = NeteaseLogin.weapi("https://music.163.com$path", body.toString(), cookieHeader())
             if (response != null && response.first.isNotBlank()) break
             if (attempt == 0) {
-                DangoLogger.warn("NetEase comment request returned an empty response, retrying")
+                FancyLogger.warn("NetEase comment request returned an empty response, retrying")
                 Thread.sleep(250)
             }
         }
@@ -859,7 +872,7 @@ object NeteaseApi {
             400L -> throw SourceAccessException("The comment was rejected. Check its length and content.")
             502L -> throw SourceAccessException("The comment contains blocked words.")
             else -> {
-                DangoLogger.warn("NetEase comment failed: code={} message={}", code, o.text("message").ifEmpty { o.text("msg") })
+                FancyLogger.warn("NetEase comment failed: code={} message={}", code, o.text("message").ifEmpty { o.text("msg") })
                 throw SourceAccessException("Could not send the comment. Please retry.")
             }
         }

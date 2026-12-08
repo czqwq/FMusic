@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonObject
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import java.net.CookieManager
 import java.net.CookiePolicy
 import java.net.URI
@@ -58,7 +58,7 @@ internal class QqAppSession(
                     pause(); confirmed = verify(converted, active)
                 }
                 if (confirmed.code == 0L) {
-                    DangoLogger.info("QQ Music App session renewable={}", converted.account.renewal != null)
+                    FancyLogger.info("QQ Music App session renewable={}", converted.account.renewal != null)
                     return converted.accountWithProfile(confirmed.data)
                 }
             }
@@ -71,7 +71,7 @@ internal class QqAppSession(
             pause(); first = verify(original, active)
         }
         if (first.code == 0L) {
-            DangoLogger.info("QQ Music App session renewable=false")
+            FancyLogger.info("QQ Music App session renewable=false")
             return original.accountWithProfile(first.data)
         }
         reject(if (exchanged.code != 0L && exchanged.code !in retry) exchanged.code else first.code)
@@ -104,7 +104,7 @@ internal class QqAppSession(
         val fields = QqRenewal.renewed(data, account.renewal) ?: return null
         val confirmed = verify(renewed, { true })
         if (confirmed.code != 0L) return null
-        DangoLogger.info("QQ Music login renewed")
+        FancyLogger.info("QQ Music login renewed")
         return NativeAccount(account.source, account.userId, account.nickname, account.token, account.deviceId, renewed.account.cookies,
             renewed.account.loginType, account.avatarUrl, renewal = fields)
     }
@@ -138,7 +138,7 @@ internal class QqAppSession(
     private fun call(phase: String, request: JsonObject, cookies: CookieManager, active: () -> Boolean): Reply {
         ensureActive(active)
         val response = try { transport(request, cookies) } catch (_: Exception) {
-            DangoLogger.warn("QQ Music App session phase={} outcome=network-error", phase)
+            FancyLogger.warn("QQ Music App session phase={} outcome=network-error", phase)
             throw SourceAccessException("Phone confirmed. The desktop login could not be verified. Please retry.")
         }
         ensureActive(active)
@@ -150,7 +150,7 @@ internal class QqAppSession(
             else -> block.number("code")
         }
         // Phase and numeric codes only: never log a cookie, body, identity, ticket or key.
-        DangoLogger.info("QQ Music App session phase={} code={}", phase, code)
+        FancyLogger.info("QQ Music App session phase={} code={}", phase, code)
         return Reply(code, block?.get("data")?.takeIf { it.isJsonObject }?.asJsonObject)
     }
 

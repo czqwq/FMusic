@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.mc1710
 
-import com.Lilith.FMusic.dango.DangoClient
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyClient
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.font.FontManager
 import com.Lilith.FMusic.dango.font.UiFont
 import com.Lilith.FMusic.dango.shader.ShaderManager
@@ -19,7 +19,7 @@ lateinit var mc: Minecraft
 
 /** 1.8.9 平台层自己的 GL 资源：着色器和菜单字体（第一次游戏 tick 时初始化） */
 object LegacyGl {
-    val shaderManager by lazy { ShaderManager(DangoMusic.instance.eventManager) }
+    val shaderManager by lazy { ShaderManager(FancyMusic.instance.eventManager) }
     val fontManager = FontManager()
 
     private val fontCache = mutableMapOf<String, UiFont>()
@@ -57,10 +57,10 @@ object LegacyGl {
  * 启动入口。原来由上游自己的 `DangoMusicMod`（1.8.9 的 @Mod 类）调用，
  * 移植后由 FMusic 的 `com.Lilith.FMusic.ClientProxy#preInit` 在客户端 preInit 阶段调用。
  */
-object LegacyDango {
+object LegacyFancyMusic {
     @JvmStatic
     fun start() {
         mc = Minecraft.getMinecraft()
-        DangoClient.start(LegacyPlatform, LegacyGfx)
+        FancyClient.start(LegacyPlatform, LegacyGfx)
     }
 }

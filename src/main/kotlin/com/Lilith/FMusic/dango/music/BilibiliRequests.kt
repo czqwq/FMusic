@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.server.bili.bilibili.BilibiliLiveClient
 import com.Lilith.FMusic.server.bili.bilibili.CookieStore
 import com.Lilith.FMusic.server.bili.config.PluginSettings
@@ -15,7 +15,7 @@ internal object BilibiliRequests {
     data class Result(val keyword: String, val viewer: String, val tracks: List<NeteaseTrack>)
 
     private val search = ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(8),
-        { task -> Thread(task, "Dango-Bilibili-Search").apply { isDaemon = true } }, ThreadPoolExecutor.DiscardPolicy())
+        { task -> Thread(task, "FancyMusic-Bilibili-Search").apply { isDaemon = true } }, ThreadPoolExecutor.DiscardPolicy())
     private val entries = mutableListOf<Request>()
     private val candidates = mutableListOf<Result>()
     private val viewers = LinkedHashMap<Long, Long>()
@@ -33,7 +33,7 @@ internal object BilibiliRequests {
     val state get() = client?.state() ?: BilibiliLiveClient.State.STOPPED
     val error get() = client?.lastError().orEmpty()
     val connectedRoom get() = client?.realRoomId()?.takeIf { it > 0L }
-    val cookiePath get() = DangoMusic.instance.credentials.path("bilibili/cookie.json")
+    val cookiePath get() = FancyMusic.instance.credentials.path("bilibili/cookie.json")
 
     fun connect(roomId: Long) = synchronized(connectionLock) {
         if (roomId <= 0L) return@synchronized
@@ -46,7 +46,7 @@ internal object BilibiliRequests {
         val token = epoch
         val settings = PluginSettings.forClient(roomId)
         val directory = try {
-            DangoMusic.instance.credentials.path("bilibili/device.properties")
+            FancyMusic.instance.credentials.path("bilibili/device.properties")
             cookiePath.parent
         } catch (_: java.io.IOException) {
             status = "Unable to open credential storage"

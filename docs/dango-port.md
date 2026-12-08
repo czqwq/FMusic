@@ -1,4 +1,4 @@
-# DangoMusic 客户端播放器移植说明
+# Fancy Music 客户端播放器适配说明
 
 本模组（FMusic）内置的「液态玻璃播放器」及其配套的 3D 歌词、Song card、灵动岛、
 联网扫码登录、环境音效等，全部移植自 [DangoMusic](https://github.com/Sorihiko/DangoMusic)（作者 Sorihiko，GPL-3.0）。
@@ -87,9 +87,9 @@ FMusic 自带的那份 jlayer 是**魔改移植**（`client/core/player/decoder/
 （会被 relocate 到 `com.Lilith.FMusic.shadow.javazoom`，与自带那份零冲突）。上游自己也是 shade jlayer 的，
 所以这反而是最「原封不动」的选择。
 
-### 3.3 Ogg Vorbis：`DangoVorbis` 放进我们自己的 jorbis 包
+### 3.3 Ogg Vorbis：`FancyVorbis` 放进我们自己的 jorbis 包
 
-`DangoVorbis` 需要访问 `VorbisFile` 里 package-private 的 `vd` / `decode_ready`，
+`FancyVorbis` 需要访问 `VorbisFile` 里 package-private 的 `vd` / `decode_ready`，
 所以它被放进 `com.Lilith.FMusic.client.core.player.decoder.ogg.jcraft.jorbis`（与我们那份 jorbis 移植同包），
 而不是单独一个包。逻辑一字未改。
 
@@ -97,35 +97,35 @@ FLAC 用上游自带的 `FlacReader`（自包含，无外部依赖）。
 
 ### 3.4 两套播放系统并存
 
-按需求，DangoMusic 播放器与 FMusic 原有的服务端点歌系统**完全独立、双轨运行**：
+按需求，Fancy Music 播放器与 FMusic 原有的服务端点歌系统**完全独立、双轨运行**：
 
-- DangoMusic 侧：客户端直连音源、自己的账号与歌单、Java Sound 出声。
+- Fancy Music 侧：客户端直连音源、自己的账号与歌单、Java Sound 出声。
 - FMusic 侧：服务端点歌 / 投票 / B 站弹幕，客户端 OpenAL 流播服务端推送的地址。
 
-两个系统**同时只允许一个出声**，由 `mc1710/DangoAudioArbiter.kt` 仲裁。
+两个系统**同时只允许一个出声**，由 `mc1710/FancyAudioArbiter.kt` 仲裁。
 
 **两边"让路"的方式必须不同，这是本移植里最容易做错的一处：**
 
 | | 让路方式 | 为什么 |
 |---|---|---|
 | 点歌（服务端） | **只静音，不暂停不停止** | 点歌和服务端同步（服务端按歌曲时长推进，歌词/KTV 由服务端推送）。本地一旦暂停/关掉流，位置就和服务器上其他人错开，恢复时歌词和进度对不上；而且 `closePlayer()` 会把播放任务直接销毁，服务端也不会重推，等于"这首歌没了" |
-| DangoMusic（纯客户端） | **暂停** | 它不需要和任何人同步，暂停保留进度，恢复时从原处接着放 |
+| Fancy Music（纯客户端） | **暂停** | 它不需要和任何人同步，暂停保留进度，恢复时从原处接着放 |
 
 具体做法：`FMusicPlayer#setMuted()` 只把 OpenAL 源的增益压到 0（并绕过原来 5% 的音量下限），
 流照常按实时推进；`FMusicCore#setMuted()` 是给仲裁器用的公开入口。
-这样 DangoMusic 一停下来，取消静音听到的就是**此刻的正确位置**，歌词和服务器上其他人始终一致。
+这样 Fancy Music 一停下来，取消静音听到的就是**此刻的正确位置**，歌词和服务器上其他人始终一致。
 
-极性：**DangoMusic 绝对优先，点歌永不反抢。**
+极性：**Fancy Music 绝对优先，点歌永不反抢。**
 
-1. DangoMusic 在出声 → 点歌静音（继续流式，保持与服务器同步）；
-2. DangoMusic 不出声（暂停 / 停止 / 放完）→ 点歌取消静音，听到的是此刻的正确位置；
-3. 服务端推来新歌**不会**暂停 DangoMusic（原来那条「对称让位」已按要求去掉）；
-   而且 DangoMusic 出声期间点歌一进来就是静音的，不会先漏出一两声。
+1. Fancy Music 在出声 → 点歌静音（继续流式，保持与服务器同步）；
+2. Fancy Music 不出声（暂停 / 停止 / 放完）→ 点歌取消静音，听到的是此刻的正确位置；
+3. 服务端推来新歌**不会**暂停 Fancy Music（原来那条「对称让位」已按要求去掉）；
+   而且 Fancy Music 出声期间点歌一进来就是静音的，不会先漏出一两声。
 
 判断是纯电平的（只看 `MusicPlayer.state`），没有边沿逻辑，所以不存在两个方向互相触发的可能。
 `mutedByUs` 只用来区分「静音是仲裁器做的」还是「用户自己调的音量」，避免还原时覆盖用户设置。
 
-副作用：DangoMusic 播放期间点歌仍在下载/流式（只是听不见），这是「保持同步」的必然代价。
+副作用：Fancy Music 播放期间点歌仍在下载/流式（只是听不见），这是「保持同步」的必然代价。
 
 ### 3.5 HUD 并存
 
@@ -159,7 +159,7 @@ FMusic 原有 HUD（歌词 / KTV / 封面 / 进度条）与新移植的 Song car
   没有 `glow/*.frag`、没有 `outline/base.vert`。也就是说这三个是**本模组单方面新增、且从未接线的遗留文件**
   （真正的辉光是 `lyrics/DeepGlow.kt` 里的内联 GLSL + 自建 FBO），所以不注册。
   源码与 `.frag` 暂时保留不删；将来若要启用，需先补上 `outline/base.vert` 并真正接线。
-- **互斥仲裁完全收在移植层里**：`DangoAudioArbiter.tick()` 同时轮询两边的「是否正在出声」，
+- **互斥仲裁完全收在移植层里**：`FancyAudioArbiter.tick()` 同时轮询两边的「是否正在出声」，
   靠状态跳变识别「刚开播」，因此**不需要改 FMusic 原有的 `FMusicPlayer` / `FMusicCore` 播放路径**。
   唯一对我们老代码的改动是给 `FMusicCore` 加了一个公开的 `hardStop()`（内部就是原来的私有
   `stopPlaying()`），避免用 STOP 指令时「结尾附近优雅收尾」导致两首歌短暂叠音。
@@ -227,7 +227,7 @@ FMusic 原有 HUD（歌词 / KTV / 封面 / 进度条）与新移植的 Song car
 | 播放进度从哪来 | `MusicPlayer.positionMs` 读 `line?.positionMicros` | 读解码线程采样的 `positionMicrosAt` + 渲染线程插值 | 本模组早先为了不让渲染线程和阻塞的 `write()` 抢锁，已经把「问声卡」从渲染线程挪走了（见 §6 第 5 条）。`anchor()` / `songAt()` 的写法与上游一字不差，只是喂给它的声卡时间来自插值 |
 | ps1 资源路径 | `/assets/dangomusic/system-media.ps1` | `/assets/fmusicdango/system-media.ps1` | 资源域映射 |
 | ps1 换行 | 仓库里是 CRLF | `.gitattributes` 有 `*.[pP][sS]1 text eol=crlf`，所以也存成 CRLF | 纯仓库约定；脚本内容经过 UTF-16LE Base64 传给 `-EncodedCommand`，换行对运行毫无影响 |
-| 显示别的播放器时的 HUD / 播放栏 | 上新了 `MusicPlayer.shownTrack / shownState / shownPositionMs / shownDurationMs / shownActive / external`，HUD 与播放栏改用它们 | 同上游 | 这套访问器是纯读取层，`state` / `current` 仍是「自己是否真的在出声」，所以 `DangoAudioArbiter`（与点歌系统互斥）和 `Dance` 用的还是老访问器，**互斥逻辑不受影响** |
+| 显示别的播放器时的 HUD / 播放栏 | 上新了 `MusicPlayer.shownTrack / shownState / shownPositionMs / shownDurationMs / shownActive / external`，HUD 与播放栏改用它们 | 同上游 | 这套访问器是纯读取层，`state` / `current` 仍是「自己是否真的在出声」，所以 `FancyAudioArbiter`（与点歌系统互斥）和 `Dance` 用的还是老访问器，**互斥逻辑不受影响** |
 
 几个容易踩的点，写在这里省得以后重新推：
 
@@ -487,9 +487,9 @@ Angelica 的 `GLSMRedirector` 会把 mod 里的 `org.lwjgl.opengl.GLxx` 调用�
 
 ## 六、性能：为什么本地播放器比服务端点歌"更吃资源"
 
-两套播放系统的音频架构完全不同，这也是"DangoMusic 播放时卡、点歌时不卡"的根本原因：
+两套播放系统的音频架构完全不同，这也是"Fancy Music 播放时卡、点歌时不卡"的根本原因：
 
-| | 服务端点歌（FMusic 原有） | 内置本地播放器（移植自 DangoMusic） |
+| | 服务端点歌（FMusic 原有） | Fancy Music（移植自 DangoMusic） |
 |---|---|---|
 | 数据来源 | 服务端推 URL，客户端边下边播 | 整首下载到内存 `byte[]` |
 | 解码 | 解码后入队到 OpenAL | 独立线程解码成 PCM |
@@ -520,7 +520,7 @@ Angelica 的 `GLSMRedirector` 会把 mod 里的 `org.lwjgl.opengl.GLxx` 调用�
 - **画面 / tick 卡（FPS 掉、服务器 Can't keep up）** → 在播放器设置里把 `Environment audio`、
   `Volume normalization`（会整段解码前 15 秒）、`Dance` 依次关掉，看是哪个造成的。
 - **声音本身卡（断音、爆音、忽快忽慢）** → 属于 Java Sound 侧的 underrun 或设备问题，
-  把 `-Ddangomusic.openal=true` 加到 JVM 参数里可以强制走游戏 OpenAL 输出做对照。
+  把 `-Dfancymusic.openal=true` 加到 JVM 参数里可以强制走游戏 OpenAL 输出做对照。
 - **只在切换歌曲时卡** → 是整首下载 + 解密/分析的开销，和播放无关。
 
 ## 七、右键「发送到点歌系统」：两套播放系统之间唯一的桥
@@ -540,7 +540,7 @@ Angelica 的 `GLSMRedirector` 会把 mod 里的 `org.lwjgl.opengl.GLxx` 调用�
 
 ### 7.2 音源与 ID 的对应
 
-DangoMusic 的歌曲模型和点歌系统的 `IMusicApi` 对得上，不需要按歌名重新搜：
+Fancy Music 的歌曲模型和点歌系统的 `IMusicApi` 对得上，不需要按歌名重新搜：
 
 | 播放器音源 | 点歌系统 apiId | 传过去的 ID | 校验 |
 |---|---|---|---|

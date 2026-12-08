@@ -32,7 +32,8 @@ data class ShapeStyle(
     val radius: Float = 0f,
     val borderWidth: Float = 0f,
     val borderColor: Color = Color.TRANSPARENT,
-    val shadow: ShadowStyle = ShadowStyle()
+    val shadow: ShadowStyle = ShadowStyle(),
+    val bottomColor: Color? = null,
 )
 
 data class GlassStyle(

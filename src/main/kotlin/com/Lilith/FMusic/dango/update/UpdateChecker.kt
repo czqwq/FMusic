@@ -4,8 +4,8 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.Lilith.FMusic.Tags
-import com.Lilith.FMusic.dango.DangoLogger
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyLogger
+import com.Lilith.FMusic.dango.FancyMusic
 
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -55,7 +55,7 @@ object UpdateChecker {
     val target: String get() = ""
 
     private val cacheFile: File? get() = try {
-        DangoMusic.instance.clientDir.resolve("update_check.json").toFile()
+        FancyMusic.instance.clientDir.resolve("update_check.json").toFile()
     } catch (_: Throwable) {
         null
     }
@@ -69,9 +69,9 @@ object UpdateChecker {
             try {
                 check()
             } catch (e: Exception) {
-                DangoLogger.warn("Update check failed: {}", e.toString())
+                FancyLogger.warn("Update check failed: {}", e.toString())
             }
-        }, "Dango-UpdateCheck").apply { isDaemon = true }.start()
+        }, "FancyMusic-UpdateCheck").apply { isDaemon = true }.start()
     }
 
     private fun check() {
@@ -85,7 +85,7 @@ object UpdateChecker {
             fetchLatest(GITHUB_LATEST)?.also { writeCache(now, it) } ?: cache?.second
         } ?: return
         available = infoFor(release, current, target)
-        available?.let { DangoLogger.info("Dango Music {} is available (this is {})", it.version, current) }
+        available?.let { FancyLogger.info("Fancy Music {} is available (this is {})", it.version, current) }
     }
 
     /** 有比 [current] 新的正式版就返回提醒信息 */
@@ -164,7 +164,7 @@ object UpdateChecker {
         return try {
             get(githubUrl)?.let { parse(it) }
         } catch (e: Exception) {
-            DangoLogger.warn("Update check via GitHub failed: {}", e.toString())
+            FancyLogger.warn("Update check via GitHub failed: {}", e.toString())
             null
         }
     }

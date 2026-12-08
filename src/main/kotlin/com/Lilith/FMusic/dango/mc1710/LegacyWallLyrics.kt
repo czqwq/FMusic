@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.mc1710
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.gfx.CjkStyle
 import com.Lilith.FMusic.dango.lyrics.FoldedGlyphPose
 import com.Lilith.FMusic.dango.lyrics.WallBounds
@@ -39,8 +39,8 @@ internal object LegacyWallLyrics {
             5 -> WallFace.EAST
             else -> return 0
         }
-        val gfx = DangoClient.gfx.world
-        val text = DangoClient.gfx.text
+        val gfx = FancyClient.gfx.world
+        val text = FancyClient.gfx.text
         val yaw = if (face.ny == 0) face.yawDeg else {
             val quarter = (camera.rotationYaw / 90f).roundToInt()
             Math.floorMod(quarter + 1, 4) * 90f - 90f
@@ -151,7 +151,7 @@ internal object LegacyWallLyrics {
     }
 
     private fun drawFolded(pose: FoldedGlyphPose, scale: Float) {
-        val gfx = DangoClient.gfx.world
+        val gfx = FancyClient.gfx.world
         val (normal, right, up) = pose.frame
         GL11.glTranslated(pose.pos.x - gfx.cameraX, pose.pos.y - gfx.cameraY, pose.pos.z - gfx.cameraZ)
         val matrix = matrixBuffer

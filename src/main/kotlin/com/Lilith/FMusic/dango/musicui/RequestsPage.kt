@@ -1,6 +1,7 @@
 package com.Lilith.FMusic.dango.musicui
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.ui.Theme
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.i18n.I18n
 import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 import com.Lilith.FMusic.dango.music.BilibiliRequests
@@ -8,7 +9,6 @@ import com.Lilith.FMusic.dango.music.MusicPlayer
 import com.Lilith.FMusic.dango.music.MusicScreen
 import com.Lilith.FMusic.dango.platform.Keys
 import com.Lilith.FMusic.dango.ui.LayoutBounds
-import com.Lilith.FMusic.dango.ui.Theme
 
 internal class RequestsPage(private val screen: MusicScreen, private val module: NeteaseMusicModule) {
     private enum class Field { ROOM, MESSAGE }
@@ -38,7 +38,7 @@ internal class RequestsPage(private val screen: MusicScreen, private val module:
 
     fun keyTyped(char: Char, key: Int): Boolean {
         val field = edit ?: return false
-        val platform = DangoClient.platform
+        val platform = FancyClient.platform
         when {
             key == Keys.ESCAPE -> blur()
             key == Keys.RETURN || key == Keys.NUMPADENTER -> {
@@ -64,13 +64,13 @@ internal class RequestsPage(private val screen: MusicScreen, private val module:
     }
 
     fun draw(page: LayoutBounds) {
-        ui.text(I18n.text("Bilibili requests"), page.x, page.y, 22f, Theme.TEXT_PRIMARY, Theme.FONT_DISPLAY)
+        ui.text(I18n.text("Bilibili requests"), page.x, page.y, 22f, ui.colors.text, Theme.FONT_DISPLAY)
         val service = BilibiliRequests
         val sample = screen.captureSample
         val state = I18n.text("Bilibili ${service.state.name}")
         val status = listOfNotNull(state, service.connectedRoom?.toString(), service.error.takeIf { it.isNotBlank() })
             .joinToString(" · ")
-        ui.text(ui.trim(status, page.width, 11f), page.x, page.y + 29f, 11f, Theme.TEXT_SECONDARY)
+        ui.text(ui.trim(status, page.width, 11f), page.x, page.y + 29f, 11f, ui.colors.secondary)
         val room = LayoutBounds(page.x, page.y + 49f, (page.width - 180f).coerceAtLeast(80f), 28f)
         field(room, Field.ROOM, module.bilibiliRoom.value, "Live room number")
         button(LayoutBounds(room.right + 6f, room.y, 88f, 28f), "Connect / retry") { connect() }
@@ -81,32 +81,32 @@ internal class RequestsPage(private val screen: MusicScreen, private val module:
             service.simulate(simulated)
         }
         button(LayoutBounds(message.right + 99f, message.y, 76f, 28f), "Copy cookie path") {
-            runCatching { DangoClient.platform.clipboard = service.cookiePath.toString() }
+            runCatching { FancyClient.platform.clipboard = service.cookiePath.toString() }
                 .onFailure { Library.showTemporaryStatus(I18n.text("Unable to open credential storage"), 4000L) }
         }
         val last = sample?.versions ?: service.result
         val resultText = I18n.text(if (sample == null) service.status else "Choose a song version")
         val feedback = if (last == null) resultText else "${last.keyword} · $resultText"
-        ui.text(ui.trim(feedback, page.width, 11f), page.x, message.bottom + 7f, 11f, Theme.TEXT_SECONDARY)
+        ui.text(ui.trim(feedback, page.width, 11f), page.x, message.bottom + 7f, 11f, ui.colors.secondary)
         area = LayoutBounds(page.x, message.bottom + 26f, page.width, (page.bottom - message.bottom - 26f - ui.bottomInset).coerceAtLeast(0f))
         if (area.height <= 0f) return
         var y = area.y - scroll
         ui.beginClip(area)
         for (pending in if (sample == null) service.pending() else listOf(sample.versions)) {
             val who = pending.viewer.ifEmpty { I18n.text("Simulated chat") }
-            ui.text(ui.trim("${pending.keyword} · $who", area.width - 40f, 11f), area.x + 5f, y + 8f, 11f, Theme.TEXT_SECONDARY)
+            ui.text(ui.trim("${pending.keyword} · $who", area.width - 40f, 11f), area.x + 5f, y + 8f, 11f, ui.colors.secondary)
             button(LayoutBounds(area.right - 33f, y, 27f, 24f), "×", area) { service.dismiss(pending) }
             y += 28f
             for (track in pending.tracks) {
                 val row = LayoutBounds(area.x, y, area.width, 34f)
                 drawRow(row, "${track.name} · ${track.artists.joinToString(" / ")}")
                 button(LayoutBounds(row.right - 103f, y + 4f, 45f, 26f), "Queue", area) { service.select(pending, track) }
-                button(LayoutBounds(row.right - 54f, y + 4f, 48f, 26f), "Copy", area) { DangoClient.platform.clipboard = "/song ${track.id}" }
+                button(LayoutBounds(row.right - 54f, y + 4f, 48f, 26f), "Copy", area) { FancyClient.platform.clipboard = "/song ${track.id}" }
                 y += 39f
             }
         }
         val queue = sample?.requests ?: service.queue()
-        ui.text("${I18n.text("Request queue")} · ${queue.size}", area.x + 4f, y + 5f, 12f, Theme.TEXT_SECONDARY)
+        ui.text("${I18n.text("Request queue")} · ${queue.size}", area.x + 4f, y + 5f, 12f, ui.colors.secondary)
         y += 25f
         for ((index, request) in queue.withIndex()) {
             val row = LayoutBounds(area.x, y, area.width, 34f)
@@ -125,16 +125,16 @@ internal class RequestsPage(private val screen: MusicScreen, private val module:
 
     private fun drawRow(row: LayoutBounds, title: String) {
         if (row.intersect(area).height <= 0f) return
-        ui.card(row, Theme.CARD, 8f)
-        ui.text(ui.trim(title, row.width - 150f, 12f), row.x + 8f, row.y + 10f, 12f, Theme.TEXT_PRIMARY)
+        ui.card(row, ui.colors.card, 8f)
+        ui.text(ui.trim(title, row.width - 150f, 12f), row.x + 8f, row.y + 10f, 12f, ui.colors.text)
     }
 
     private fun field(box: LayoutBounds, field: Field, value: String, hint: String) {
         val editing = edit == field
         if (editing) activeField = box
-        ui.card(box, if (editing) Theme.CARD_HOVER else Theme.CARD, 8f)
+        ui.card(box, if (editing) ui.colors.hover else ui.colors.card, 8f)
         val text = if (editing) input + if (caretVisible()) "|" else "" else value.ifEmpty { I18n.text(hint) }
-        ui.text(ui.trim(text, box.width - 16f, 12f), box.x + 8f, box.y + 8f, 12f, Theme.TEXT_PRIMARY)
+        ui.text(ui.trim(text, box.width - 16f, 12f), box.x + 8f, box.y + 8f, 12f, ui.colors.text)
         ui.hits += box to {
             if (!editing) {
                 screen.blurTextFields()
@@ -148,9 +148,9 @@ internal class RequestsPage(private val screen: MusicScreen, private val module:
     private fun button(box: LayoutBounds, key: String, clip: LayoutBounds? = null, action: () -> Unit) {
         val hit = clip?.let(box::intersect) ?: box
         if (hit.width <= 0f || hit.height <= 0f) return
-        ui.card(box, if (ui.hover(hit)) Theme.CARD_HOVER else Theme.CARD, 7f)
+        ui.card(box, if (ui.hover(hit)) ui.colors.hover else ui.colors.card, 7f)
         val text = I18n.text(key)
-        ui.text(text, box.x + (box.width - ui.width(text, 10f)) / 2f, box.y + 8f, 10f, Theme.TEXT_PRIMARY)
+        ui.text(text, box.x + (box.width - ui.width(text, 10f)) / 2f, box.y + 8f, 10f, ui.colors.text)
         ui.hits += hit to action
     }
 }

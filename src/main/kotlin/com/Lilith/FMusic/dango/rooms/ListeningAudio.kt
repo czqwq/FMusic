@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.rooms
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.music.AudioDecoder
 import com.Lilith.FMusic.dango.music.AudioOutput
 import com.Lilith.FMusic.dango.music.MusicPlayer
@@ -149,7 +149,7 @@ internal object ListeningAudio {
                     lastFailure = System.nanoTime()
                     message = (e as? PlaybackFailure)?.message ?: DECODER_ERROR
                     state = MusicPlayer.State.ERROR
-                    DangoLogger.warn("Listening audio: {} ({})", message, (e.cause ?: e).javaClass.simpleName)
+                    FancyLogger.warn("Listening audio: {} ({})", message, (e.cause ?: e).javaClass.simpleName)
                 }
             }
         }

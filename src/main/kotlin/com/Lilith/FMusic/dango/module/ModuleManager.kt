@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.module
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.event.EventManager
 import com.Lilith.FMusic.dango.service.Registry
 import com.Lilith.FMusic.dango.service.Service
@@ -15,7 +15,7 @@ class ModuleManager(private val eventManager: EventManager) : Service, Registry<
                 module.init()
                 eventManager.addListener(module)
             }catch (e: Exception) {
-                DangoLogger.error("${module.name} init failed, skip. {}", e)
+                FancyLogger.error("${module.name} init failed, skip. {}", e)
             }
         }
     }

@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonObject
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import java.net.URI
 import java.net.SocketTimeoutException
 
@@ -37,31 +37,31 @@ internal class NeteasePlayback @JvmOverloads constructor(
             } catch (_: SocketTimeoutException) {
                 continue
             } catch (_: java.io.IOException) {
-                DangoLogger.warn("NetEase playback stage={} transport failed", tier.level)
+                FancyLogger.warn("NetEase playback stage={} transport failed", tier.level)
                 continue
             }
             if (root == null) {
-                DangoLogger.warn("NetEase playback stage={} no response", tier.level)
+                FancyLogger.warn("NetEase playback stage={} no response", tier.level)
                 continue
             }
             val code = root.number("code")
-            DangoLogger.info("NetEase playback stage={} code={}", tier.level, code)
+            FancyLogger.info("NetEase playback stage={} code={}", tier.level, code)
             refused(code)
             if (code != 200L) continue
             val rows = root.array("data")
             val row = rows.firstOrNull { it.isJsonObject && it.asJsonObject.number("id") in accepted }?.asJsonObject
             if (row == null) {
-                DangoLogger.warn("NetEase playback stage={} rows={} match=false", tier.level, rows.size())
+                FancyLogger.warn("NetEase playback stage={} rows={} match=false", tier.level, rows.size())
                 continue
             }
             // 超过单曲下载/缓存上限的音频不要开始下载：跳过这一档，让后面更低音质先顶上。
             if (row.number("size") > AudioCache.MAX_AUDIO_BYTES) {
-                DangoLogger.warn("NetEase playback stage={} size={} exceeds the download limit", tier.level, row.number("size"))
+                FancyLogger.warn("NetEase playback stage={} size={} exceeds the download limit", tier.level, row.number("size"))
                 continue
             }
             val format = row.text("type").lowercase(java.util.Locale.ROOT)
             val label = if (format.isEmpty()) "unspecified" else if (format in setOf("mp3", "ogg", "vorbis", "flac", "aac", "m4a", "opus", "wav")) format else "other"
-            DangoLogger.info("NetEase playback stage={} itemCode={} hasUrl={} format={} preview={}", tier.level, row.number("code"), row.text("url").isNotEmpty(), label, row.get("freeTrialInfo")?.isJsonObject == true)
+            FancyLogger.info("NetEase playback stage={} itemCode={} hasUrl={} format={} preview={}", tier.level, row.number("code"), row.text("url").isNotEmpty(), label, row.get("freeTrialInfo")?.isJsonObject == true)
             if (row.text("url").isNotEmpty() && format.isNotEmpty() && format !in setOf("mp3", "ogg", "vorbis", "flac")) unsupported = true
             refused(row.number("code"))
             val result = parse(row) ?: continue
@@ -80,12 +80,12 @@ internal class NeteasePlayback @JvmOverloads constructor(
             } catch (_: SocketTimeoutException) {
                 null
             } catch (_: java.io.IOException) {
-                DangoLogger.warn("NetEase playback legacy transport failed")
+                FancyLogger.warn("NetEase playback legacy transport failed")
                 null
             }
             if (root != null) {
                 val code = root.number("code")
-                DangoLogger.info("NetEase playback stage=legacy code={}", code)
+                FancyLogger.info("NetEase playback stage=legacy code={}", code)
                 refused(code)
                 if (code == 200L) {
                     val rows = root.array("data")
@@ -120,7 +120,7 @@ internal class NeteasePlayback @JvmOverloads constructor(
         fun number(key: String) = row.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.toFloatOrNull()?.takeIf { it.isFinite() } ?: 0f
         val actual = AudioQuality.fromAudio(type, row.number("br"))
         val requestedLevel = row.text("level")
-        DangoLogger.info(
+        FancyLogger.info(
             "NetEase playback result={} requested={} actual={} bitrate={} format={}",
             if (trial) "preview" else "full", requestedLevel.ifEmpty { "unknown" }, actual.key, row.number("br"), type.ifEmpty { "unknown" },
         )

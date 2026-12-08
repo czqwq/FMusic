@@ -5,18 +5,20 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.event.EventHandler
 import com.Lilith.FMusic.dango.event.Listener
 import com.Lilith.FMusic.dango.events.TickEvent
 import com.Lilith.FMusic.dango.module.Module
 import com.Lilith.FMusic.dango.module.ModuleManager
+import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 import com.Lilith.FMusic.dango.module.values.BooleanValue
 import com.Lilith.FMusic.dango.module.values.ColorValue
 import com.Lilith.FMusic.dango.module.values.TextValue
 import com.Lilith.FMusic.dango.module.values.FloatValue
 import com.Lilith.FMusic.dango.module.values.IntValue
 import com.Lilith.FMusic.dango.module.values.ModuleValue
+import com.Lilith.FMusic.dango.music.PlayerAppearance
 
 import java.lang.reflect.Field
 import java.nio.charset.StandardCharsets
@@ -57,7 +59,7 @@ class ConfigManager(
     fun load() {
         if (!Files.exists(file)) {
             fresh = true
-            DangoLogger.info("No config found, using defaults: {}", file.toString())
+            FancyLogger.info("No config found, using defaults: {}", file.toString())
             return
         }
         try {
@@ -70,19 +72,24 @@ class ConfigManager(
                 (obj.get("enabled") as? JsonPrimitive)?.let { enabledMap[module] = it.asBoolean }
 
                 val values = obj.get("values") as? JsonObject ?: continue
+                // Glass was the old default. Carry forward the explicit choice of a solid background.
+                if (module is NeteaseMusicModule && !values.has("playerAppearance") &&
+                    values.get("liquidGlassBackground") == JsonPrimitive(false)) {
+                    module.appearance = PlayerAppearance.GRAYSCALE
+                }
                 for (field in valueFields(module)) {
                     val json = values.get(field.name) ?: continue
                     try {
                         applyValue(field.get(module), json)
                     } catch (e: Exception) {
-                        DangoLogger.warn("Config value skipped: {}.{}", module.name, field.name)
+                        FancyLogger.warn("Config value skipped: {}.{}", module.name, field.name)
                     }
                 }
             }
             pendingEnabled = enabledMap
-            DangoLogger.info("Config loaded: {}", file.toString())
+            FancyLogger.info("Config loaded: {}", file.toString())
         } catch (e: Exception) {
-            DangoLogger.error("Config load failed, using defaults. {}", e)
+            FancyLogger.error("Config load failed, using defaults. {}", e)
         }
     }
 
@@ -141,7 +148,7 @@ class ConfigManager(
             Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING)
             lastSaved = text
         } catch (e: Exception) {
-            DangoLogger.error("Config save failed. {}", e)
+            FancyLogger.error("Config save failed. {}", e)
         }
     }
 
@@ -155,7 +162,7 @@ class ConfigManager(
                 try {
                     module.enabled = enabled
                 } catch (ex: Exception) {
-                    DangoLogger.warn("Restore module state failed: {}", module.name)
+                    FancyLogger.warn("Restore module state failed: {}", module.name)
                 }
             }
             pendingEnabled = null
@@ -164,7 +171,7 @@ class ConfigManager(
                     try {
                         module.enabled = module.enabledByDefault
                     } catch (ex: Exception) {
-                        DangoLogger.warn("Enable module failed: {}", module.name)
+                        FancyLogger.warn("Enable module failed: {}", module.name)
                     }
                 }
                 fresh = false
@@ -178,6 +185,6 @@ class ConfigManager(
     }
 
     fun installShutdownHook() {
-        Runtime.getRuntime().addShutdownHook(Thread({ saveIfChanged() }, "Dango-ConfigSave"))
+        Runtime.getRuntime().addShutdownHook(Thread({ saveIfChanged() }, "FancyMusic-ConfigSave"))
     }
 }

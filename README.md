@@ -1,6 +1,6 @@
 # FMusic
 
-Minecraft 1.7.10（Forge）音乐模组，提供服务器点歌和内置 DangoMusic 播放器。
+Minecraft 1.7.10（Forge）音乐模组，提供服务器点歌和内置 Fancy Music 播放器。
 <!-- 会不会写太多废话了?唉唉功能没问题就行 -->
 
 使用 `/music` 和朋友点歌、投票切歌，或按 `M` 打开播放器，登录自己的音乐账号听歌。主要维护 1.7.10 版本，遇到问题欢迎提交 [Issue](https://github.com/czqwq/FMusic/issues)。
@@ -67,15 +67,15 @@ Apple Music 目前需要 Windows x64、.NET 8 Desktop Runtime x64 和 WebView2 E
 
 - **服务器点歌**：首次启动后生成 `fmusic_server/`，单人游戏同样适用。可设置默认音源、空闲歌单、管理规则与各音源账号；修改后使用 `/music reload` 重载。
 - **客户端点歌显示**：设置保存在 `config/fmusic_client.json`；单人暂停跟随可使用 `/fmusic pause_at_freeze true` 开启。
-- **内置播放器**：设置与播放记录保存在 `config/fmusic/dango/`。导出设置后可复制文件路径，账号资料单独保存；更换缓存目录不会迁移或删除旧缓存。
+- **Fancy Music**：设置与播放记录保存在 `config/fmusic/dango/`。导出设置后可复制文件路径，账号资料单独保存；更换缓存目录不会迁移或删除旧缓存。
 - **登录资料**：默认存入用户目录下的 `.dango/<实例标识>/`。播放器设置 →“音乐与 HUD”→“凭证存储”可查看目录，或切回游戏配置目录，重启后生效。分享整合包、配置或日志时，请勿附带 Cookie 和账号资料。
-- **听歌房**：服务器配置位于 `config/fmusic/dango/listening-server.cfg`，可调整启用状态、附近共享范围和每房人数；也可使用 `/dangomusic list`、`/dangomusic create 房间名` 和 `/dangomusic join 房间名` 操作。
+- **听歌房**：服务器配置位于 `config/fmusic/dango/listening-server.cfg`，可调整启用状态、附近共享范围和每房人数；也可使用 `/fancymusic list`、`/fancymusic create 房间名` 和 `/fancymusic join 房间名` 操作。`/dangomusic` 仍可用作兼容别名。
 - **B 站直播**：服务端点歌在 `fmusic_server/bili/config.json` 设置直播间；客户端点播台可直接输入直播间号，登录资料路径可在页面中复制。
 - **Apple Music 歌词**：本地歌词可放入 `config/fmusic/dango/lyrics/apple/`，命名为 `apple-<曲目ID>.ttml`、`.yrc` 或 `.lrc`；同名 `.offset` 可设置毫秒偏移，没有本地歌词时尝试匹配网易云歌词。
 
 ## 更多资料
 
-- [播放器功能与适配说明](docs/dango-port.md)
+- [Fancy Music 功能与适配说明](docs/dango-port.md)
 - [扩展接口文档](docs/api.md)
 - [开发与维护记录](docs/knowledge.md)
 

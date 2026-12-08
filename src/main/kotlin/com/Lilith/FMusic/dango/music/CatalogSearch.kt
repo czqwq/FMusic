@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 
 internal data class CatalogSearchResult(val tracks: List<NeteaseTrack>, val error: String = "")
 
@@ -13,7 +13,7 @@ internal object CatalogSearch {
             else -> CatalogSearchResult(MusicSources.api(source).search(query))
         }
     } catch (e: Exception) {
-        DangoLogger.warn("{} search failed: {}", source.key, e.javaClass.simpleName)
+        FancyLogger.warn("{} search failed: {}", source.key, e.javaClass.simpleName)
         CatalogSearchResult(emptyList(), if (e is SourceAccessException) e.message.orEmpty() else "Source unavailable. Please retry.")
     }
 }

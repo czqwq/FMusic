@@ -54,8 +54,8 @@ internal class QualityPanel(private val ui: Ui, private val module: NeteaseMusic
         if (!open) ui.tip(b, I18n.text("Audio quality"), above = true)
         val h = hoverA.tick(if (ui.hover(b) || open) 1f else 0f).coerceIn(0f, 1f)
         val press = pressA.tick(0f)
-        val color = if (open || h > 0.35f) RED else Theme.TEXT_PRIMARY
-        ui.ctx.drawShape(b, ShapeStyle(Theme.TRACK.copy(a = 0.45f + 0.40f * h), 8f, 1f, color.copy(a = 0.42f + 0.25f * h)))
+        val color = if (open || h > 0.35f) RED else ui.colors.text
+        ui.ctx.drawShape(b, ShapeStyle(ui.colors.track.copy(a = 0.45f + 0.40f * h), 8f, 1f, color.copy(a = 0.42f + 0.25f * h)))
         val label = ui.trim(currentLabel(), b.width - 12f, 10f, Theme.FONT_SEMIBOLD)
         ui.text(label, b.x + (b.width - ui.width(label, 10f, Theme.FONT_SEMIBOLD)) / 2f,
             b.y + b.height / 2f - 10f * 0.39f - 0.5f - press, 10f, color, Theme.FONT_SEMIBOLD)
@@ -89,10 +89,10 @@ internal class QualityPanel(private val ui: Ui, private val module: NeteaseMusic
         panelRect = p
         val ctx = ui.ctx
         ctx.pushOpacity(a)
-        ctx.drawGlass(p, QUALITY_GLASS)
+        ui.panel(p, QUALITY_GLASS)
         val x0 = p.x + 14f
         val x1 = p.right - 14f
-        ui.text(I18n.text(if (isNetease) "NetEase audio quality" else "Audio quality"), x0, p.y + 13f, 12f, Theme.TEXT_SECONDARY, Theme.FONT_MEDIUM)
+        ui.text(I18n.text(if (isNetease) "NetEase audio quality" else "Audio quality"), x0, p.y + 13f, 12f, ui.colors.secondary, Theme.FONT_MEDIUM)
         for ((i, label) in tiers.withIndex()) {
             val row = LayoutBounds(x0 - 6f, p.y + 36f + i * rowH, (x1 - x0) + 12f, rowH - 4f)
             val selected = if (isNetease) {
@@ -101,16 +101,16 @@ internal class QualityPanel(private val ui: Ui, private val module: NeteaseMusic
                 I18n.text(module.preferredQuality().label) == label
             }
             if (selected) ui.card(row, RED.copy(a = 0.16f), 8f)
-            else if (ui.hover(row)) ui.card(row, Theme.CARD_HOVER, 8f)
+            else if (ui.hover(row)) ui.card(row, ui.colors.hover, 8f)
             if (selected) {
                 // 选中：左边一道小红条，名字用红色（不依赖字体里的勾字符号）
                 ctx.drawShape(LayoutBounds(row.x + 5f, row.y + 7f, 2.5f, row.height - 14f), ShapeStyle(RED, 1.25f))
             }
             ui.text(I18n.text(label), row.x + 14f, row.y + row.height / 2f - 11.5f * 0.39f - 0.5f, 11.5f,
-                if (selected) RED else Theme.TEXT_PRIMARY,
+                if (selected) RED else ui.colors.text,
                 if (selected) Theme.FONT_SEMIBOLD else Theme.FONT_MEDIUM)
             val tag = if (isNetease) NeteaseQuality.values().reversed()[i].hint else AudioQuality.values().reversed()[i].shortHint
-            ui.text(tag, row.right - 10f - ui.width(tag, 9.5f), row.y + row.height / 2f - 9.5f * 0.39f - 0.5f, 9.5f, Theme.TEXT_TERTIARY)
+            ui.text(tag, row.right - 10f - ui.width(tag, 9.5f), row.y + row.height / 2f - 9.5f * 0.39f - 0.5f, 9.5f, ui.colors.tertiary)
             ui.hits += row to {
                 open = false
                 if (isNetease) module.selectNeteaseQuality(NeteaseQuality.values().reversed()[i])
@@ -118,7 +118,7 @@ internal class QualityPanel(private val ui: Ui, private val module: NeteaseMusic
             }
         }
         val hint = I18n.text("Switching reloads the current song")
-        ui.text(ui.trim(hint, x1 - x0, 9f), x0, p.y + h - 19f, 9f, Theme.TEXT_TERTIARY)
+        ui.text(ui.trim(hint, x1 - x0, 9f), x0, p.y + h - 19f, 9f, ui.colors.tertiary)
         ui.hits += p to {}
         ctx.popOpacity()
     }

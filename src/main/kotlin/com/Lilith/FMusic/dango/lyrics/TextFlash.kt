@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.lyrics
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.gfx.CjkStyle
 
 import java.util.Random
@@ -21,7 +21,7 @@ import kotlin.math.sin
  */
 class TextFlash {
 
-    private val canvas get() = DangoClient.gfx.text
+    private val canvas get() = FancyClient.gfx.text
 
     private class Piece(val text: String, val startMs: Long, val slam: Boolean)
 
@@ -196,8 +196,8 @@ class TextFlash {
         }
         if (current == null && fading.isEmpty()) return
 
-        val sw = DangoClient.platform.windowWidth.toFloat()
-        val sh = DangoClient.platform.windowHeight.toFloat()
+        val sw = FancyClient.platform.windowWidth.toFloat()
+        val sh = FancyClient.platform.windowHeight.toFloat()
         val unitW = min(sw, sh * 16f / 9f) * 0.17f * sizeMul
 
         canvas.beginScreen()

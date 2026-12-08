@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyMusic
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.concurrent.Executors
@@ -16,7 +16,7 @@ internal object MusicCache {
             cache.write(identity, info, bytes) { valid() && active() }
     }
 
-    private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "Dango-AudioCache").apply { isDaemon = true } }
+    private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "FancyMusic-AudioCache").apply { isDaemon = true } }
     private val revision = AtomicLong()
     private var configured: String? = null
     private var failedValue: String? = null
@@ -27,16 +27,16 @@ internal object MusicCache {
         private set
 
     private fun resolveDirectory(value: String): Path {
-        if (value.isBlank()) return DangoMusic.instance.clientDir.resolve("audio_cache").toAbsolutePath().normalize()
+        if (value.isBlank()) return FancyMusic.instance.clientDir.resolve("audio_cache").toAbsolutePath().normalize()
         val path = Paths.get(value.trim())
         require(path.isAbsolute || path.root == null)
         return if (path.isAbsolute) path.normalize()
-            else DangoMusic.instance.platform.gameDir.toAbsolutePath().resolve(path).normalize()
+            else FancyMusic.instance.platform.gameDir.toAbsolutePath().resolve(path).normalize()
     }
 
     fun directoryText(value: String): String {
         val directory = resolveDirectory(value)
-        val base = DangoMusic.instance.platform.gameDir.toAbsolutePath().normalize()
+        val base = FancyMusic.instance.platform.gameDir.toAbsolutePath().normalize()
         val path = if (directory.root == base.root) base.relativize(directory) else directory
         return path.toString().replace(java.io.File.separatorChar, '/').ifEmpty { "." }
     }

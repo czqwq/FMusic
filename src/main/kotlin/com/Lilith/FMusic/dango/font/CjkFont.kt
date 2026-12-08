@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.font
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL11
@@ -138,9 +138,9 @@ object CjkFont {
             if (font.canDisplay('中')) out += font
         }
         if (out.isEmpty()) {
-            DangoLogger.warn("Dango Music: no CJK font found on this system; Chinese / Japanese / Korean text cannot be shown")
+            FancyLogger.warn("Fancy Music: no CJK font found on this system; Chinese / Japanese / Korean text cannot be shown")
         } else {
-            DangoLogger.info("Dango Music: loaded CJK font from file: {}", out.joinToString { it.fontName })
+            FancyLogger.info("Fancy Music: loaded CJK font from file: {}", out.joinToString { it.fontName })
         }
         out
     }
@@ -167,10 +167,10 @@ object CjkFont {
         lyricFontPath = path
         lyricFont = if (file == null) null else try {
             Font.createFont(Font.TRUETYPE_FONT, file).also {
-                DangoLogger.info("Dango Music: lyric font {}", it.fontName)
+                FancyLogger.info("Fancy Music: lyric font {}", it.fontName)
             }
         } catch (e: Throwable) {
-            DangoLogger.warn("Dango Music: could not load lyric font {}: {}", file.name, e.toString())
+            FancyLogger.warn("Fancy Music: could not load lyric font {}: {}", file.name, e.toString())
             null
         }
         // 歌词字形重新画（贴图页里旧的字形留着，不影响）

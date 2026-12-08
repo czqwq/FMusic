@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Dango native output: the device callback never attaches to or calls the JVM.
+// Fancy Music native output: the device callback never attaches to or calls the JVM.
 #if defined(_WIN32)
 #include <windows.h>
 #include <mmdeviceapi.h>
@@ -288,7 +288,7 @@ struct Stream {
                 options.flags = RTAUDIO_SCHEDULE_REALTIME;
                 options.priority = 1;
                 options.numberOfBuffers = mode == 3 ? 4 : 2;
-                options.streamName = "Dango Music";
+                options.streamName = "Fancy Music";
                 callbackFrames = mode == 3 ? 1024 : 256;
                 auto err = audio.openStream(&params, nullptr, RTAUDIO_SINT16, rate, &callbackFrames, callback, this, &options);
                 if (err != RTAUDIO_NO_ERROR) throw std::runtime_error("Cannot open native audio stream: " + audio.getErrorText());

@@ -2,7 +2,7 @@ package com.Lilith.FMusic.dango.musicui
 
 import com.Lilith.FMusic.dango.i18n.I18n
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.music.CoverCache
 import com.Lilith.FMusic.dango.music.CloudDrives
 import com.Lilith.FMusic.dango.music.MusicPlayer
@@ -186,7 +186,7 @@ internal class TracksPage(private val screen: MusicScreen) {
         Page.PLAYLIST -> {
             val p = ScreenState.opened
             // 私人 FM 正在放时显示真正的队列（放着放着会接上新歌）
-            (p?.name ?: "") to (if (p == null) null else if (p.id == NeteaseApi.FM_ID && MusicPlayer.radio != null) MusicPlayer.queue else Library.tracks(p.id))
+            (p?.name ?: "") to (if (p == null) null else if (p.id == NeteaseApi.FM_ID && MusicPlayer.radio != null) MusicPlayer.queue else screen.playlistTracks(p.id))
         }
         else -> "" to null
     }
@@ -286,13 +286,13 @@ internal class TracksPage(private val screen: MusicScreen) {
         if (tracks == null) return
         val list = shown(tracks)
         if (list.isEmpty() && filterText.isNotEmpty()) {
-            ui.text(I18n.format("No songs match \"%s\"", filterText), area.x + 12f, area.y + 20f, 12f, Theme.TEXT_TERTIARY)
+            ui.text(I18n.format("No songs match \"%s\"", filterText), area.x + 12f, area.y + 20f, 12f, ui.colors.tertiary)
             return
         }
         if (list.isEmpty() && ScreenState.page == Page.PLAYLIST &&
             ScreenState.opened?.id == CloudDrives.id(MusicSources.selected) &&
             !partiallyLoaded() && Library.status.isEmpty()) {
-            ui.text(I18n.text("No cloud songs to display"), area.x + 12f, area.y + 20f, 12f, Theme.TEXT_TERTIARY)
+            ui.text(I18n.text("No cloud songs to display"), area.x + 12f, area.y + 20f, 12f, ui.colors.tertiary)
             return
         }
         drawViews(area, tracks, list)
@@ -359,21 +359,24 @@ internal class TracksPage(private val screen: MusicScreen) {
         var headerH = 62f
 
         // 返回
-        if (state.backPage != null || state.trail.isNotEmpty()) {
+        if (!ui.modern && (state.backPage != null || state.trail.isNotEmpty())) {
             val bb = LayoutBounds(x, y + 2f, 28f, 28f)
-            ctx.drawShape(bb, ShapeStyle(if (ui.hover(bb)) Theme.CARD_HOVER else Theme.CARD, 14f))
-            ui.icon("◀", bb.x + 13.5f, bb.y + 14f, 10f, Theme.TEXT_PRIMARY)
+            ctx.drawShape(bb, ShapeStyle(if (ui.hover(bb)) ui.colors.hover else ui.colors.card, 14f))
+            ui.icon("◀", bb.x + 13.5f, bb.y + 14f, 10f, ui.colors.text)
             ui.hits += bb to { screen.goBack() }
             x += 40f
         }
 
         // 歌单封面
         val p = state.opened
+        val modernPlaylist = ui.modern && state.page == Page.PLAYLIST && p != null
+        val coverSize = if (modernPlaylist) (page.height * 0.32f).coerceIn(100f, 150f) else 96f
         if (state.page == Page.PLAYLIST && p != null) {
-            val cv = LayoutBounds(x, y, 96f, 96f)
-            ui.drawCover(cv, CoverCache.playlistRoundedLarge(p, 0.1f), 12f)
+            val cv = LayoutBounds(x, y, coverSize, coverSize)
+            val favoriteCover = if (modernPlaylist) screen.favoriteCoverTrack?.let { CoverCache.trackRoundedLarge(it, 0.06f) } else null
+            ui.drawCover(cv, favoriteCover ?: CoverCache.playlistRoundedLarge(p, if (modernPlaylist) 0.06f else 0.1f), 10f)
             x = cv.right + 18f
-            headerH = 112f
+            headerH = if (modernPlaylist) coverSize + 62f else 112f
         }
 
         val header = when (state.page) {
@@ -381,7 +384,9 @@ internal class TracksPage(private val screen: MusicScreen) {
             Page.QUEUE -> I18n.text("Now Playing")
             else -> title
         }
-        val segW = 132f
+        val segW = if (modernPlaylist) 122f else 132f
+        val controlsY = if (modernPlaylist) y + coverSize + 17f else y
+        val actionsY = if (modernPlaylist) y + coverSize - 24f else y + if (headerH > 100f) 64f else 52f
         // 标题最后再画：要等右边的按钮和筛选框排好，才知道标题最多能有多宽（窗口拉窄时不压到它们）
         val titleX = x
         val sub = when {
@@ -393,7 +398,7 @@ internal class TracksPage(private val screen: MusicScreen) {
             filterText.isNotEmpty() -> I18n.format("%d of %d songs", shown(tracks).size, tracks.size)
             else -> I18n.format("%d songs", tracks.size)
         }
-        ui.text(sub, x, y + 34f, 11f, Theme.TEXT_SECONDARY, Theme.FONT_SEMIBOLD)
+        ui.text(sub, x, y + 34f, 11f, ui.colors.secondary, Theme.FONT_SEMIBOLD)
         // 歌单还在加载：知道总数就按比例走（平滑地追上去），不知道就来回滑，表示没卡住
         // 已经先显示了一部分时，进度条挪到"播放全部"右边，不和按钮重叠
         val partial = tracks != null && partiallyLoaded()
@@ -407,37 +412,39 @@ internal class TracksPage(private val screen: MusicScreen) {
             val target = pr?.takeIf { it[1] > 0 }?.let { (it[0].toFloat() / it[1]).coerceIn(0f, 1f) }
             val shownFraction = target?.let { loadBar.tick(it) }
             val barX = if (partial) x + ui.width(I18n.text("Play all"), 12f, Theme.FONT_SEMIBOLD) + 44f + 14f else x
-            val barY = if (partial) y + (if (headerH > 100f) 64f else 52f) + 7f else y + 54f
+            val barY = if (partial) actionsY + 7f else y + 54f
             ui.progressBar(LayoutBounds(barX, barY, 180f, 4f), shownFraction)
         }
 
         // 播放全部
         if (!tracks.isNullOrEmpty() && state.page != Page.QUEUE) {
             val label = I18n.text("Play all")
-            val pb = LayoutBounds(x, y + (if (headerH > 100f) 64f else 52f) - 6f, ui.width(label, 12f, Theme.FONT_SEMIBOLD) + 44f, 30f)
-            ctx.drawShape(pb, ShapeStyle(if (ui.hover(pb)) RED.copy(a = 0.85f) else RED, 15f))
-            ui.icon("▶", pb.x + 17f, pb.y + 15f, 11f, Theme.TEXT_PRIMARY)
-            ui.text(label, pb.x + 30f, pb.y + 9f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+            val pb = LayoutBounds(x, actionsY - 6f, ui.width(label, 12f, Theme.FONT_SEMIBOLD) + 44f, 30f)
+            ctx.drawShape(pb, ShapeStyle(if (ui.hover(pb)) RED.copy(a = 0.85f) else RED, if (ui.modern) 7f else 15f))
+            val ink = if (ui.modern) Color.WHITE else ui.colors.text
+            ui.icon("▶", pb.x + 17f, pb.y + 15f, 11f, ink)
+            ui.text(label, pb.x + 30f, pb.y + 9f, 12f, ink, Theme.FONT_SEMIBOLD)
             ui.hits += pb to { MusicPlayer.playQueue(tracks, if (MusicPlayer.shuffle && radio() == null) (tracks.indices).random() else 0, radio()) }
             if (headerH < 100f) headerH = 92f
         }
 
         // 右上角：列表 / 封面墙
-        val seg = LayoutBounds(page.right - segW, y + 4f, segW, 26f)
-        ui.card(seg, Theme.CARD, 13f)
+        val seg = LayoutBounds(page.right - segW, controlsY + 4f, segW, 26f)
+        ui.card(seg, ui.colors.card, 13f)
         val half = LayoutBounds(seg.x, seg.y, segW / 2f, seg.height)
         val other = LayoutBounds(seg.x + segW / 2f, seg.y, segW / 2f, seg.height)
         val coverView = state.coverView
-        if (ui.hover(if (coverView) half else other)) ui.card(if (coverView) half else other, Theme.CARD_HOVER, 13f)
+        if (ui.hover(if (coverView) half else other)) ui.card(if (coverView) half else other, ui.colors.hover, 13f)
         val pill = viewPill.tick(if (coverView) 1f else 0f)
         val stretch = min(14f, abs(viewPill.v) * 5f)
         val px = seg.x + pill.coerceIn(-0.06f, 1.06f) * half.width - (if (viewPill.v > 0f) stretch else 0f)
         ctx.drawShape(LayoutBounds(px, seg.y, half.width + stretch, seg.height), ShapeStyle(RED, 13f))
         val on = pill.coerceIn(0f, 1f)
+        val selectedInk = if (ui.modern) Color.WHITE else ui.colors.text
         ui.text(I18n.text("List"), half.x + (half.width - ui.width(I18n.text("List"), 12f, Theme.FONT_MEDIUM)) / 2f, half.y + 8f, 12f,
-            mixColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, 1f - on), Theme.FONT_MEDIUM)
+            mixColor(ui.colors.secondary, selectedInk, 1f - on), Theme.FONT_MEDIUM)
         ui.text(I18n.text("Covers"), other.x + (other.width - ui.width(I18n.text("Covers"), 12f, Theme.FONT_MEDIUM)) / 2f, other.y + 8f, 12f,
-            mixColor(Theme.TEXT_SECONDARY, Theme.TEXT_PRIMARY, on), Theme.FONT_MEDIUM)
+            mixColor(ui.colors.secondary, selectedInk, on), Theme.FONT_MEDIUM)
         ui.hits += half to { if (ScreenState.coverView) screen.toggleCoverView() }
         ui.hits += other to { if (!ScreenState.coverView) screen.toggleCoverView() }
 
@@ -446,10 +453,10 @@ internal class TracksPage(private val screen: MusicScreen) {
         if (currentInList()) {
             val label = I18n.text("Locate")
             val lw = ui.width(label, 11f, Theme.FONT_MEDIUM) + 34f
-            val lb = LayoutBounds(rightX - lw, y + 4f, lw, 26f)
-            ui.card(lb, if (ui.hover(lb)) Theme.CARD_HOVER else Theme.CARD, 13f)
+            val lb = LayoutBounds(rightX - lw, controlsY + 4f, lw, 26f)
+            ui.card(lb, if (ui.hover(lb)) ui.colors.hover else ui.colors.card, 13f)
             ui.icon("◎", lb.x + 14f, lb.y + 13f, 11f, RED)
-            ui.text(label, lb.x + 25f, lb.y + 8f, 11f, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+            ui.text(label, lb.x + 25f, lb.y + 8f, 11f, ui.colors.text, Theme.FONT_MEDIUM)
             ui.hits += lb to { locateCurrent() }
             rightX = lb.x - 10f
         }
@@ -457,15 +464,23 @@ internal class TracksPage(private val screen: MusicScreen) {
         // 歌单内筛选框（按歌名 / 歌手，输入即筛选）
         if (tracks != null && state.page != Page.SEARCH) {
             // 窄的时候筛选框跟着变短，给标题至少留 160
-            drawFilter(rightX, y, (rightX - titleX - 160f).coerceIn(110f, 190f))
+            val reservedLeft = if (modernPlaylist) page.x + 78f else titleX + 160f
+            drawFilter(rightX, controlsY, (rightX - reservedLeft).coerceIn(100f, if (modernPlaylist) 154f else 190f))
             rightX = filterRect.x - 10f
         } else filterRect = LayoutBounds()
-        ui.text(ui.trim(header, rightX - 14f - titleX, 22f, Theme.FONT_DISPLAY), titleX, y + 4f, 22f, Theme.TEXT_PRIMARY, Theme.FONT_DISPLAY)
+        val titleRight = if (modernPlaylist) page.right else rightX - 14f
+        ui.text(ui.trim(header, titleRight - titleX, 22f, Theme.FONT_DISPLAY), titleX, y + 4f, 22f, ui.colors.text, Theme.FONT_DISPLAY)
+        if (modernPlaylist) {
+            val label = I18n.text(if (state.coverView) "Covers" else "Songs")
+            ui.text(label, page.x, controlsY + 9f, 14f, ui.colors.text, Theme.FONT_SEMIBOLD)
+            ui.card(LayoutBounds(page.x, controlsY + 27f, 18f, 2f), RED, 1f)
+        }
         if (state.page == Page.PLAYLIST && p?.id == CloudDrives.id(MusicSources.selected)) {
             val note = CloudDrives.note(MusicSources.selected)
             if (note.isNotEmpty()) {
-                ui.text(ui.trim(I18n.text(note), page.right - x - 8f, 10f), x, y + 99f, 10f, Theme.TEXT_SECONDARY)
-                headerH = max(headerH, 126f)
+                val noteY = if (modernPlaylist) y + 53f else y + 99f
+                ui.text(ui.trim(I18n.text(note), page.right - x - 8f, 10f), x, noteY, 10f, ui.colors.secondary)
+                if (!modernPlaylist) headerH = max(headerH, 126f)
             }
         }
         return headerH
@@ -474,24 +489,24 @@ internal class TracksPage(private val screen: MusicScreen) {
     private fun drawFilter(rightX: Float, y: Float, fw: Float) {
         val ctx = ui.ctx
         filterRect = LayoutBounds(rightX - fw, y + 4f, fw, 26f)
-        ui.card(filterRect, if (filterFocused) Theme.CARD_HOVER else Theme.CARD, 13f)
+        ui.card(filterRect, if (filterFocused) ui.colors.hover else ui.colors.card, 13f)
         if (filterFocused) ctx.drawShape(filterRect, ShapeStyle(Color(0f, 0f, 0f, 0f), 13f, 1f, RED))
-        ctx.drawShape(LayoutBounds(filterRect.x + 10f, filterRect.y + 8f, 8f, 8f), ShapeStyle(Color(0f, 0f, 0f, 0f), 4f, 1.3f, Theme.TEXT_SECONDARY))
-        ctx.drawShape(LayoutBounds(filterRect.x + 16.5f, filterRect.y + 15f, 4f, 1.5f), ShapeStyle(Theme.TEXT_SECONDARY, 0.75f))
+        ctx.drawShape(LayoutBounds(filterRect.x + 10f, filterRect.y + 8f, 8f, 8f), ShapeStyle(Color(0f, 0f, 0f, 0f), 4f, 1.3f, ui.colors.secondary))
+        ctx.drawShape(LayoutBounds(filterRect.x + 16.5f, filterRect.y + 15f, 4f, 1.5f), ShapeStyle(ui.colors.secondary, 0.75f))
         val caret = if (filterFocused && caretVisible()) "|" else ""
         val placeholder = filterText.isEmpty() && !filterFocused
         var shownText = if (placeholder) I18n.text("Filter this list...") else filterText + caret
         val maxW = filterRect.width - 30f - (if (filterText.isNotEmpty()) 18f else 0f)
         while (shownText.length > 1 && ui.width(shownText, 11f) > maxW) shownText = shownText.substring(1)
-        ui.text(shownText, filterRect.x + 26f, filterRect.y + 8f, 11f, if (placeholder) Theme.TEXT_TERTIARY else Theme.TEXT_PRIMARY)
+        ui.text(shownText, filterRect.x + 26f, filterRect.y + 8f, 11f, if (placeholder) ui.colors.tertiary else ui.colors.text)
         ui.hits += filterRect to {
             filterFocused = true
             screen.sidebar.searchFocused = false
         }
         if (filterText.isNotEmpty()) {
             val xb = LayoutBounds(filterRect.right - 22f, filterRect.y + 4f, 18f, 18f)
-            if (ui.hover(xb)) ctx.drawShape(xb, ShapeStyle(Theme.CARD_HOVER, 9f))
-            ui.icon("×", xb.x + 9f, xb.y + 9f, 11f, Theme.TEXT_SECONDARY)
+            if (ui.hover(xb)) ctx.drawShape(xb, ShapeStyle(ui.colors.hover, 9f))
+            ui.icon("×", xb.x + 9f, xb.y + 9f, 11f, ui.colors.secondary)
             ui.hits.add(0, xb to { clearFilter() })     // 优先于筛选框本身
         }
     }
@@ -519,16 +534,18 @@ internal class TracksPage(private val screen: MusicScreen) {
             return
         }
         val hot = sbDragging || track.expand(8f, 0f).contains(ui.mx, ui.my)
-        ui.ctx.drawShape(track, ShapeStyle(Color(1f, 1f, 1f, if (hot) 0.10f else 0.05f), track.width / 2f))
+        val lane = if (ui.modern) ui.colors.card else Color(1f, 1f, 1f, if (hot) 0.10f else 0.05f)
+        ui.ctx.drawShape(track, ShapeStyle(lane, track.width / 2f))
         val th = thumbOf(track, total, rows)
         val thumb = if (hot) LayoutBounds(th.x - 1.5f, th.y, th.width + 3f, th.height) else th
-        ui.ctx.drawShape(thumb, ShapeStyle(if (sbDragging) RED else Color(1f, 1f, 1f, if (hot) 0.55f else 0.30f), thumb.width / 2f))
+        val thumbColor = if (ui.modern) ui.colors.secondary else Color.WHITE
+        ui.ctx.drawShape(thumb, ShapeStyle(if (sbDragging) RED else thumbColor.copy(a = if (hot) 0.55f else 0.30f), thumb.width / 2f))
         if (sbDragging) {
             val label = "${scroll + 1} / $total"
             val lw = ui.width(label, 11f, Theme.FONT_SEMIBOLD) + 18f
             val lb = LayoutBounds(track.x - lw - 10f, th.y + th.height / 2f - 12f, lw, 24f)
             ui.ctx.drawGlass(lb, Theme.GLASS_SELECTION)
-            ui.text(label, lb.x + 9f, lb.y + 7f, 11f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+            ui.text(label, lb.x + 9f, lb.y + 7f, 11f, ui.colors.text, Theme.FONT_SEMIBOLD)
         }
     }
 
@@ -614,15 +631,24 @@ internal class TracksPage(private val screen: MusicScreen) {
     /** 列表：序号 / 小封面 / 歌名 / 歌手 / 时长 */
     private fun drawTrackList(list: LayoutBounds, all: List<NeteaseTrack>, tracks: List<Pair<Int, NeteaseTrack>>, reorder: Boolean = false) {
         val ctx = ui.ctx
-        // 表头
-        ui.text("#", list.x + 12f, list.y, 10f, Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
-        ui.text(I18n.text("TITLE"), list.x + 84f, list.y, 10f, Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
-        val sbW = 16f   // 右边留给滚动条
-        ui.text(I18n.text("TIME"), list.right - sbW - 12f - ui.width(I18n.text("TIME"), 10f, Theme.FONT_SEMIBOLD), list.y, 10f, Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
-        ctx.drawShape(LayoutBounds(list.x, list.y + 16f, list.width - sbW, 1f), ShapeStyle(Theme.SEPARATOR))
+        val sbW = 16f
         val body = LayoutBounds(list.x, list.y + 22f, list.width - sbW, list.height - 22f)
+        val favorite = ui.modern && ScreenState.page == Page.PLAYLIST && ScreenState.opened?.favorite == true
+        val albumX = if (ui.modern && body.width >= 440f) body.x + body.width * 0.56f else null
+        val likeX = if (favorite && body.width >= 300f) body.right - 92f else null
+        val titleRight = albumX?.minus(12f) ?: likeX?.minus(18f) ?: body.right - 56f
+        // 表头
+        ui.text("#", list.x + 12f, list.y, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
+        ui.text(I18n.text("TITLE"), list.x + if (ui.modern) 46f else 84f, list.y, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
+        if (albumX != null) ui.text(I18n.text("Album"), albumX, list.y, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
+        if (likeX != null) {
+            val label = I18n.text("Liked")
+            ui.text(label, likeX - ui.width(label, 10f, Theme.FONT_SEMIBOLD) / 2f, list.y, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
+        }
+        ui.text(I18n.text("TIME"), list.right - sbW - 12f - ui.width(I18n.text("TIME"), 10f, Theme.FONT_SEMIBOLD), list.y, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
+        ctx.drawShape(LayoutBounds(list.x, list.y + 16f, list.width - sbW, 1f), ShapeStyle(ui.colors.line))
 
-        val rowH = 44f
+        val rowH = if (ui.modern) 49f else 44f
         // 能完整看到的行只算播放栏上面的部分；播放栏底下也接着画几行，滚动时从它后面经过
         val rows = max(1, ((body.height - ui.bottomInset) / rowH).toInt())
         val drawnRows = rows + kotlin.math.ceil(ui.bottomInset / rowH).toInt() + 1
@@ -631,7 +657,7 @@ internal class TracksPage(private val screen: MusicScreen) {
         listPos = if (sbDragging) scroll.toFloat() else ui.easeScroll(listPos, scroll, rows * 3)
         drawScrollbar(LayoutBounds(list.right - 9f, body.y + 2f, 5f, rows * rowH - 8f), tracks.size, rows)
         val flash = (1f - (System.currentTimeMillis() - flashAt) / 1400f).coerceIn(0f, 1f)
-        val playing = MusicPlayer.current
+        val playing = screen.captureSample?.modern?.playingTrack ?: MusicPlayer.current
         val first = kotlin.math.floor(listPos).toInt()
         val frac = listPos - first
         val clipArea = LayoutBounds(body.x - 4f, body.y - 2f, body.width + 8f, body.height + 2f)
@@ -660,7 +686,7 @@ internal class TracksPage(private val screen: MusicScreen) {
             val y = body.y + (at - listPos) * rowH
             if (y > body.y - rowH && y < body.bottom) {
                 val sel = LayoutBounds(body.x, y, body.width, rowH - 4f).scaled(1f + selPress.tick(0f) * 0.02f)
-                ctx.drawGlass(sel, Theme.GLASS_SELECTION)
+                if (ui.modern) ui.card(sel, ui.colors.panel, 8f) else ctx.drawGlass(sel, Theme.GLASS_SELECTION)
             }
         }
         for (r in 0..drawnRows) {
@@ -671,10 +697,10 @@ internal class TracksPage(private val screen: MusicScreen) {
             ui.itemAnim(r) {
                 val row = LayoutBounds(body.x, body.y + (r - frac) * rowH, body.width, rowH - 4f)
                 val isCur = playing != null && (if (queuePage) i == playingSlot else playing.key == t.key)
-                if (!isCur && ui.hover(row)) ui.card(row, Theme.CARD_HOVER, 10f)
+                if (!isCur && ui.hover(row)) ui.card(row, ui.colors.hover, 10f)
                 if (reorderList != null) {
                     val grip = LayoutBounds(row.x + 2f, row.y, 13f, row.height)
-                    val color = if (queueDrag?.row == vi || ui.hover(grip)) RED else Theme.TEXT_TERTIARY
+                    val color = if (queueDrag?.row == vi || ui.hover(grip)) RED else ui.colors.tertiary
                     for (col in 0..1) for (dot in 0..2) {
                         ctx.drawShape(LayoutBounds(grip.x + 3f + col * 4f, row.y + 14f + dot * 5f, 2f, 2f), ShapeStyle(color, 1f))
                     }
@@ -683,13 +709,29 @@ internal class TracksPage(private val screen: MusicScreen) {
                 if (flash > 0f && t.key == flashId) {
                     ctx.drawShape(row, ShapeStyle(Color(0f, 0f, 0f, 0f), 10f, 1.5f, RED.copy(a = flash)))
                 }
-                if (isCur && MusicPlayer.state == MusicPlayer.State.PLAYING) {
+                if (isCur && (if (ui.modern) screen.playing else MusicPlayer.state == MusicPlayer.State.PLAYING)) {
                     ui.icon("♫", row.x + 18f, row.y + 20f, 12f, RED)
                 } else {
-                    ui.text("${i + 1}", row.x + (if (reorder) 17f else 12f), row.y + 15f, 11f, Theme.TEXT_TERTIARY)
+                    ui.text("${i + 1}", row.x + (if (reorder) 17f else 12f), row.y + 15f, 11f, ui.colors.tertiary)
                 }
-                ui.trackRow(row, t, isCur) { x, y, width ->
-                    drawArtistLinks(screen, t, x, y, width, 11f, Theme.TEXT_SECONDARY, clipArea)
+                ui.trackRow(row, t, isCur, titleRight) { x, y, width ->
+                    drawArtistLinks(screen, t, x, y, width, 11f, ui.colors.secondary, clipArea)
+                }
+                if (albumX != null) {
+                    val albumRight = likeX?.minus(18f) ?: row.right - 56f
+                    ui.text(ui.trim(t.albumName.ifBlank { "—" }, albumRight - albumX, 11.5f),
+                        albumX, row.y + 16f, 11.5f, ui.colors.secondary)
+                }
+                if (likeX != null) {
+                    val heart = LayoutBounds(likeX - 12f, row.y + 10f, 24f, 24f).intersect(clipArea)
+                    val liked = Library.isLiked(t, defaultLiked = true)
+                    val canLike = screen.captureSample == null && MusicSources.api(t.source).canLike
+                    if (canLike && ui.hover(heart)) ui.card(heart, ui.colors.hover, 6f)
+                    ui.icon(if (liked) "♥" else "♡", likeX, row.y + row.height / 2f, 14f, if (liked) RED else ui.colors.secondary)
+                    if (canLike) {
+                        ui.hits += heart to { Library.toggleLike(t, defaultLiked = true) }
+                        ui.tip(heart, I18n.text(if (liked) "Unlike" else "Like"))
+                    }
                 }
                 ui.hits += row.intersect(clipArea) to {
                     selPress.v -= 6f
@@ -770,11 +812,11 @@ internal class TracksPage(private val screen: MusicScreen) {
         val isCur = MusicPlayer.current?.key == t.key
         val ty = cy + size / 2f + 14f
         val name = ui.trim(t.name, area.width - 40f, 16f, Theme.FONT_SEMIBOLD)
-        ui.text(name, cx - ui.width(name, 16f, Theme.FONT_SEMIBOLD) / 2f, ty, 16f, if (isCur) RED else Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+        ui.text(name, cx - ui.width(name, 16f, Theme.FONT_SEMIBOLD) / 2f, ty, 16f, if (isCur) RED else ui.colors.text, Theme.FONT_SEMIBOLD)
         val artist = ui.trim(t.artists.joinToString(" / "), area.width - 40f, 12f)
-        ui.text(artist, cx - ui.width(artist, 12f) / 2f, ty + 21f, 12f, Theme.TEXT_SECONDARY)
+        ui.text(artist, cx - ui.width(artist, 12f) / 2f, ty + 21f, 12f, ui.colors.secondary)
         val idx = "${cfTarget + 1} / ${tracks.size}"
-        ui.text(idx, cx - ui.width(idx, 11f) / 2f, ty + 38f, 11f, Theme.TEXT_TERTIARY)
+        ui.text(idx, cx - ui.width(idx, 11f) / 2f, ty + 38f, 11f, ui.colors.tertiary)
     }
 
     // ---------------------------------------------------------------- 按键
@@ -786,11 +828,11 @@ internal class TracksPage(private val screen: MusicScreen) {
             keyCode == Keys.ESCAPE -> clearFilter()
             keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> filterFocused = false
             keyCode == Keys.BACK -> if (filterText.isNotEmpty()) filterText = filterText.dropLast(1)
-            DangoClient.platform.ctrlDown && keyCode == Keys.V -> {
-                val clip = DangoClient.platform.clipboard.replace(Regex("[\\r\\n]"), " ")
+            FancyClient.platform.ctrlDown && keyCode == Keys.V -> {
+                val clip = FancyClient.platform.clipboard.replace(Regex("[\\r\\n]"), " ")
                 filterText = (filterText + clip).take(60)
             }
-            DangoClient.platform.ctrlDown && keyCode == Keys.A -> filterText = ""
+            FancyClient.platform.ctrlDown && keyCode == Keys.A -> filterText = ""
             Keys.isAllowedChar(typedChar) -> filterText = (filterText + typedChar).take(60)
         }
         resetScroll()
@@ -806,7 +848,7 @@ internal class TracksPage(private val screen: MusicScreen) {
         if (!tracksPage) return false
         val listView = !ScreenState.coverView
         when {
-            ScreenState.page != Page.SEARCH && DangoClient.platform.ctrlDown && keyCode == Keys.F -> filterFocused = true
+            ScreenState.page != Page.SEARCH && FancyClient.platform.ctrlDown && keyCode == Keys.F -> filterFocused = true
             keyCode == Keys.L -> locateCurrent()
             listView && keyCode == Keys.HOME -> scroll = 0
             listView && keyCode == Keys.END -> scroll = Int.MAX_VALUE / 2

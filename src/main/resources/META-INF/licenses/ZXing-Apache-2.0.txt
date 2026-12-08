@@ -1,7 +1,7 @@
 ZXing (https://github.com/zxing/zxing)
 Copyright 2007 ZXing authors
 
-Dango Music bundles the ZXing core library (relocated to me.sorihiko.dango.shadow.zxing), unmodified,
+Fancy Music bundles the unmodified ZXing core library
 to draw the NetEase login QR code. It is licensed under the Apache License, Version 2.0:
 
 

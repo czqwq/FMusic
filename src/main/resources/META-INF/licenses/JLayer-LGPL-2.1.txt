@@ -1,7 +1,7 @@
 JLayer - MP3 decoder for Java (javazoom:jlayer:1.0.1)
 Copyright (C) 1999-2008 JavaZOOM and the JLayer authors
 
-Dango Music bundles JLayer (relocated to me.sorihiko.dango.shadow.javazoom), unmodified, to decode MP3 audio.
+Fancy Music bundles unmodified JLayer to decode MP3 audio.
 It is licensed under the GNU Lesser General Public License, version 2.1:
 
                   GNU LESSER GENERAL PUBLIC LICENSE

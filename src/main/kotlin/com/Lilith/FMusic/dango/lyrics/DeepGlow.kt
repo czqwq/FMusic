@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.lyrics
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.gfx.GlowPass
 import com.Lilith.FMusic.dango.mc1710.mc
 import com.Lilith.FMusic.dango.utils.render.GlCaps
@@ -73,7 +73,7 @@ void main() {
 
     /** 出错后整局关掉发光（日志里会写原因），保证歌词本身照常显示 */
     override fun disable(reason: Throwable) {
-        if (!failed) DangoLogger.warn("DeepGlow disabled after error: {}", reason.toString())
+        if (!failed) FancyLogger.warn("DeepGlow disabled after error: {}", reason.toString())
         failed = true
         abort()
     }
@@ -91,7 +91,7 @@ void main() {
             progComp = program(COMPOSITE)
             true
         } catch (e: Throwable) {
-            DangoLogger.warn("DeepGlow disabled: {}", e.toString())
+            FancyLogger.warn("DeepGlow disabled: {}", e.toString())
             failed = true
             false
         }

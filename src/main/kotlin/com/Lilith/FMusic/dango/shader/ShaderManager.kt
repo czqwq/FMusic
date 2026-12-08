@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.shader
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.event.EventManager
 import com.Lilith.FMusic.dango.events.ShadersLinkedEvent
 import com.Lilith.FMusic.dango.service.Registry
@@ -34,9 +34,9 @@ class ShaderManager(
         for (shader in store) {
             try {
                 shader.linkProgram()
-                DangoLogger.info("Shader linked: ${shader.javaClass.name}")
+                FancyLogger.info("Shader linked: ${shader.javaClass.name}")
             }catch (e: Exception) {
-                DangoLogger.error("ShaderManager loading error: {}", e)
+                FancyLogger.error("ShaderManager loading error: {}", e)
             }
         }
 

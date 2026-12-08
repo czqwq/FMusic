@@ -2,8 +2,8 @@ package com.Lilith.FMusic.dango.module.impls.music
 
 import com.Lilith.FMusic.dango.i18n.I18n
 
-import com.Lilith.FMusic.dango.DangoClient
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyClient
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.event.EventHandler
 import com.Lilith.FMusic.dango.events.HudRenderEvent
 import com.Lilith.FMusic.dango.font.MixedText
@@ -127,10 +127,10 @@ class DynamicIslandModule : Module() {
 
     /** 有新版本、设置里开着检查更新、这个版本还没提醒过：等没有别的通知时展开提醒一次 */
     private fun watchUpdate() {
-        if (updateHandled || temp != null || UpdateChecker.available == null || !DangoClient.platform.inGame) return
+        if (updateHandled || temp != null || UpdateChecker.available == null || !FancyClient.platform.inGame) return
         updateHandled = true
         val on = try {
-            DangoMusic.instance.moduleManager.get(NeteaseMusicModule::class.java).checkUpdates.get()
+            FancyMusic.instance.moduleManager.get(NeteaseMusicModule::class.java).checkUpdates.get()
         } catch (_: Exception) {
             false
         }
@@ -157,7 +157,7 @@ class DynamicIslandModule : Module() {
     private fun capsuleText(): String {
         val track = MusicPlayer.shownTrack ?: return ""
         if (!lyricCapsule.get() || MusicPlayer.shownState != MusicPlayer.State.PLAYING) return track.name
-        val module = com.Lilith.FMusic.dango.DangoMusic.instance.moduleManager.get(LyricsModule::class.java)
+        val module = com.Lilith.FMusic.dango.FancyMusic.instance.moduleManager.get(LyricsModule::class.java)
         val lyrics = module.displayLyrics(track) ?: return track.name
         return lyrics.lines.getOrNull(lyrics.activeIndexAt(MusicPlayer.shownPositionMs))?.text ?: track.name
     }
@@ -186,7 +186,7 @@ class DynamicIslandModule : Module() {
 
     private fun idleParts(): List<Pair<String, Color>> {
         val parts = mutableListOf<Pair<String, Color>>()
-        val platform = DangoClient.platform
+        val platform = FancyClient.platform
         parts += platform.playerName to Theme.TEXT_PRIMARY
         parts += "${platform.fps} fps" to Theme.TEXT_SECONDARY
         val ping = platform.pingMs
@@ -239,8 +239,8 @@ class DynamicIslandModule : Module() {
         h += vh * dt
         if (w < 1f || h < 1f) return
 
-        val platform = DangoClient.platform
-        val ctx = context ?: DangoClient.gfx.newCanvas().also { context = it }
+        val platform = FancyClient.platform
+        val ctx = context ?: FancyClient.gfx.newCanvas().also { context = it }
         ctx.begin(glass.get(), 0, 0)
         try {
             val uiScale = min(platform.windowWidth / 1280f, platform.windowHeight / 800f).coerceAtLeast(0.5f)
@@ -316,7 +316,7 @@ class DynamicIslandModule : Module() {
         bars(ctx, b.right - 12f - 14f, b.y + 22f, playing, 11f)
     }
 
-    private fun updateTitle() = I18n.text("Dango Music update: ") + (UpdateChecker.available?.version ?: "")
+    private fun updateTitle() = I18n.text("${FancyMusic.NAME} update: ") + (UpdateChecker.available?.version ?: "")
 
     private fun drawUpdate(ctx: GuiCanvas, b: LayoutBounds) {
         ctx.drawShape(LayoutBounds(b.x + 16f, b.y + 22f, 8f, 8f), ShapeStyle(Theme.ACCENT, 4f))

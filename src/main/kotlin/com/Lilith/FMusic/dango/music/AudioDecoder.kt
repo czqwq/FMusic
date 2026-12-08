@@ -5,7 +5,7 @@ import java.io.Closeable
 import javazoom.jl.decoder.Bitstream
 import javazoom.jl.decoder.Decoder
 import javazoom.jl.decoder.SampleBuffer
-import com.Lilith.FMusic.client.core.player.decoder.ogg.jcraft.jorbis.DangoVorbis
+import com.Lilith.FMusic.client.core.player.decoder.ogg.jcraft.jorbis.FancyVorbis
 import com.Lilith.FMusic.client.core.player.decoder.IDecoder
 import com.Lilith.FMusic.client.core.player.decoder.m4a.FragmentedM4ADecoder
 import com.Lilith.FMusic.client.core.player.decoder.m4a.M4ADecoder
@@ -61,7 +61,7 @@ internal interface AudioDecoder : Closeable {
 }
 
 /** AAC in an ordinary (non-fragmented) M4A/MP4 container. The old FMusic decoder already
- * produces signed 16-bit PCM; adapting it here lets the native callback output and Dango
+ * produces signed 16-bit PCM; adapting it here lets the native callback output and Fancy Music
  * processing chain share the same decoder result without buffering the complete song. */
 private class M4a(private val decoder: IDecoder) : AudioDecoder {
     init {
@@ -123,7 +123,7 @@ private class Mp3(bytes: ByteArray) : AudioDecoder {
 }
 
 private class Vorbis(bytes: ByteArray) : AudioDecoder {
-    private val stream = DangoVorbis(ByteArrayInputStream(bytes))
+    private val stream = FancyVorbis(ByteArrayInputStream(bytes))
     private val buffer = ByteArray(8192)
     override fun read(): AudioDecoder.Frame? {
         val count = stream.readPcm(buffer)

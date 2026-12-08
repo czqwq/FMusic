@@ -134,7 +134,7 @@ internal sealed class PlayerWindow : Form
     private void OfficialAuthSurface(JsonNode outcome) {
         if(outcome["loginRoute"]?.GetValue<string>()!="website"||loginPopups.Count>0)return;
         SetAuthorizationWindow(true);
-        Text="Apple 官方账号授权 · 完成后返回 DangoMusic";
+        Text="Apple 官方账号授权 · 完成后返回 Fancy Music";
         var area=Screen.PrimaryScreen!.WorkingArea;
         Location=new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
         Opacity=1;Activate();
@@ -171,7 +171,7 @@ internal sealed class PlayerWindow : Form
     public PlayerWindow(Uri link,string profile,int parentPid)
     {
         this.link=link;this.profile=profile;this.parentPid=parentPid;
-        Text="DangoMusic · Apple Music 后台播放组件";Width=1100;Height=780;
+        Text="Fancy Music · Apple Music 后台播放组件";Width=1100;Height=780;
         ShowInTaskbar=false;Opacity=0;StartPosition=FormStartPosition.Manual;Location=new Point(-32000,-32000);
         var toolbar=new FlowLayoutPanel {Dock=DockStyle.Top,AutoSize=true,Padding=new Padding(6)};
         var hide=new Button {Text="隐藏窗口，回到游戏",AutoSize=true}; hide.Click+=(_,_)=>BackgroundHost();
@@ -223,7 +223,7 @@ internal sealed class PlayerWindow : Form
         var deferral=e.GetDeferral();
         try
         {
-            var popup=new Form {Text="Apple 官方账号授权 · 完成后返回 DangoMusic",Width=700,Height=800,StartPosition=FormStartPosition.CenterScreen};
+            var popup=new Form {Text="Apple 官方账号授权 · 完成后返回 Fancy Music",Width=700,Height=800,StartPosition=FormStartPosition.CenterScreen};
             loginPopups.Add(popup);
             var view=new WebView2 {Dock=DockStyle.Fill};popup.Controls.Add(view);
             popup.FormClosed+=(_,_)=>{loginPopups.Remove(popup);view.Dispose();};

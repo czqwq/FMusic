@@ -20,7 +20,7 @@ internal static class MediaProbe
         form.Shown+=async(_,_)=>{
             form.Hide();timeout.Start();
             try {
-                string profile=Path.Combine(Path.GetTempPath(),"DangoMusic-DRM-Probe-"+Guid.NewGuid().ToString("N"));
+                string profile=Path.Combine(Path.GetTempPath(),"FancyMusic-DRM-Probe-"+Guid.NewGuid().ToString("N"));
                 var environment=await CoreWebView2Environment.CreateAsync(null,profile);
                 await view.EnsureCoreWebView2Async(environment);
                 view.CoreWebView2.Settings.AreDevToolsEnabled=false;
@@ -29,7 +29,7 @@ internal static class MediaProbe
                 view.CoreWebView2.WebMessageReceived+=(_,e)=>{
                     if(!Uri.TryCreate(e.Source,UriKind.Absolute,out var u)||u.GetLeftPart(UriPartial.Authority)!="https://music.apple.com")return;
                     try {var r=JsonNode.Parse(e.WebMessageAsJson)!;
-                        if(r["probe"]?.GetValue<string>()!="DangoDrmProbe")return;
+                        if(r["probe"]?.GetValue<string>()!="FancyMusicDrmProbe")return;
                         Finish(new JsonObject{["secureContext"]=r["secureContext"]?.GetValue<bool>(),
                             ["widevine"]=r["widevine"]?.GetValue<bool>(),["playready"]=r["playready"]?.GetValue<bool>(),
                             ["playreadyLegacy"]=r["playreadyLegacy"]?.GetValue<bool>(),
@@ -45,7 +45,7 @@ internal static class MediaProbe
                             audioCapabilities:[{contentType:'audio/mp4; codecs="mp4a.40.2"',...(scheme?{encryptionScheme:scheme}:{})}]}]);return true;
                         }catch{return false;}}
                         const [widevine,playready,playreadyLegacy,widevineCbcs,playreadyCbcs]=await Promise.all([supported('com.widevine.alpha'),supported('com.microsoft.playready.recommendation'),supported('com.microsoft.playready'),supported('com.widevine.alpha','cbcs'),supported('com.microsoft.playready','cbcs')]);
-                        chrome.webview.postMessage({probe:'DangoDrmProbe',secureContext:isSecureContext,widevine,playready,playreadyLegacy,widevineCbcs,playreadyCbcs});
+                        chrome.webview.postMessage({probe:'FancyMusicDrmProbe',secureContext:isSecureContext,widevine,playready,playreadyLegacy,widevineCbcs,playreadyCbcs});
                       })();
                       """);
                 };

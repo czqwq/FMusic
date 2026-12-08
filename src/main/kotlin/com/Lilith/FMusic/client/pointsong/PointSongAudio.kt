@@ -14,7 +14,7 @@ import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
 import javax.sound.sampled.SourceDataLine
 
-/** Independent FMusic streams using the same PCM output implementations as Dango. */
+/** Independent FMusic streams using the same PCM output implementations as Fancy Music. */
 internal object PointSongAudio {
     data class Routing(val mode: Int, val device: String)
     data class Options(val entries: List<Device>, val status: String = "")

@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.module.impls.music
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.gfx.CjkStyle
 import com.Lilith.FMusic.dango.gfx.GlassTextPass
 import com.Lilith.FMusic.dango.gfx.GlassTextStyle
@@ -109,7 +109,7 @@ internal class SideLyrics {
     private var tint = 0f
 
     fun draw(frame: Frame?, s: Settings) {
-        val platform = DangoClient.platform
+        val platform = FancyClient.platform
         if (platform.windowWidth <= 0 || platform.windowHeight <= 0) return
         val now = System.nanoTime()
         val dt = if (lastNanos == 0L) 0.016f else ((now - lastNanos) / 1e9f).coerceIn(0f, 0.05f)
@@ -191,7 +191,7 @@ internal class SideLyrics {
             pitch = 0f,
         )
         // begin 成功之后一定要走到 end，所以能出错的准备工作都放在 begin 前面
-        tc = DangoClient.gfx.text
+        tc = FancyClient.gfx.text
         italicTan = tan(Math.toRadians(ITALIC.toDouble())).toFloat()
         val pulse = 0.8f + 0.25f * f.beat.coerceIn(0f, 1f)
         val style = GlassTextStyle(
@@ -204,7 +204,7 @@ internal class SideLyrics {
             tintText = s.tint.coerceIn(0f, 1f),
             brightness = 1f,
         )
-        val pass = DangoClient.gfx.glassText
+        val pass = FancyClient.gfx.glassText
         if (!pass.begin(view)) return
         direct = pass.drawsDirect
         tint = style.tintText
@@ -450,14 +450,14 @@ internal class SideLyrics {
      * 偏多少看转得多快（有上限，猛甩鼠标也只偏这么多），由一个略欠阻尼的弹簧带着走。
      */
     private fun updateSway(dt: Float, strength: Float, gap: Boolean) {
-        val p = DangoClient.platform.player
+        val p = FancyClient.platform.player
         if (strength <= 0f || p == null) {
             swayYaw = Float.NaN
             swayX = 0f; swayY = 0f; swayVX = 0f; swayVY = 0f
             turnYaw = 0f; turnPitch = 0f; rise = 0f
             return
         }
-        val camY = DangoClient.gfx.world.cameraY
+        val camY = FancyClient.gfx.world.cameraY
         if (!p.yaw.isFinite() || !p.pitch.isFinite() || camY.isNaN()) {
             swayYaw = Float.NaN
             turnYaw = 0f; turnPitch = 0f; rise = 0f

@@ -63,16 +63,16 @@ internal class ContextMenu(private val ui: Ui) {
     /** 画在其它东西上面；文字走 [Ui.mt]，由外面统一 flush */
     fun draw() {
         if (!open || rows.size != items.size) return
-        ui.ctx.drawGlass(panel, MENU_GLASS)
+        ui.panel(panel, MENU_GLASS)
         for (i in rows.indices) {
             val item = items[i]
             val row = rows[i]
             val hot = ui.hover(row)
-            if (hot && item.enabled) ui.card(row, Theme.CARD_HOVER, 6f)
+            if (hot && item.enabled) ui.card(row, ui.colors.hover, 6f)
             val color = when {
-                !item.enabled -> Theme.TEXT_TERTIARY
-                hot -> Color(1f, 1f, 1f, 1f)
-                else -> Theme.TEXT_PRIMARY
+                !item.enabled -> ui.colors.tertiary
+                hot && !ui.modern -> Color.WHITE
+                else -> ui.colors.text
             }
             ui.text(item.label, row.x + TEXT_INSET, row.y + row.height / 2f - TEXT_SIZE * 0.39f - 0.5f,
                 TEXT_SIZE, color, Theme.FONT_SEMIBOLD)

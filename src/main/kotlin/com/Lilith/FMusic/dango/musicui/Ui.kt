@@ -1,9 +1,10 @@
 package com.Lilith.FMusic.dango.musicui
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.font.MixedText
 import com.Lilith.FMusic.dango.gfx.GuiCanvas
 import com.Lilith.FMusic.dango.gfx.Texture
+import com.Lilith.FMusic.dango.ui.GlassStyle
 import com.Lilith.FMusic.dango.ui.LayoutBounds
 import com.Lilith.FMusic.dango.ui.ShadowStyle
 import com.Lilith.FMusic.dango.ui.ShapeStyle
@@ -38,6 +39,9 @@ internal class Ui(
     private val canvas: () -> GuiCanvas = { ScreenState.context!! },
 ) {
     val ctx: GuiCanvas get() = canvas()
+    var colors = PlayerPalette.CLASSIC
+    val modern: Boolean get() = colors !== PlayerPalette.CLASSIC
+    val darkPlayer: Boolean get() = colors === PlayerPalette.DARK
 
     /** 界面缩放：按 1280×800 的逻辑分辨率画，再整体缩放到窗口 */
     var scale = 1f
@@ -79,7 +83,7 @@ internal class Ui(
     private fun scissor(b: LayoutBounds) {
         ctx.scissor(
             (b.x * scale).toInt(),
-            (DangoClient.platform.windowHeight - b.bottom * scale).toInt(),
+            (FancyClient.platform.windowHeight - b.bottom * scale).toInt(),
             max(0, (b.width * scale).toInt()),
             max(0, (b.height * scale).toInt()),
         )
@@ -225,18 +229,25 @@ internal class Ui(
             else -> max(4f, aboveY)
         }
         val x = (target.x + target.width / 2f - w / 2f).coerceIn(4f, max(4f, lw - w - 4f))
-        ctx.drawGlass(LayoutBounds(x, y, w, h), TIP_GLASS)
-        text(shown, x + 10f, y + h / 2f - labelSize * 0.39f - 0.5f, labelSize, Theme.TEXT_PRIMARY, Theme.FONT_MEDIUM)
+        panel(LayoutBounds(x, y, w, h), TIP_GLASS)
+        text(shown, x + 10f, y + h / 2f - labelSize * 0.39f - 0.5f, labelSize, colors.text, Theme.FONT_MEDIUM)
         if (keyText.isNotEmpty()) {
-            text(keyText, x + 10f + labelW, y + h / 2f - keySize * 0.39f - 0.5f, keySize, Theme.TEXT_TERTIARY)
+            text(keyText, x + 10f + labelW, y + h / 2f - keySize * 0.39f - 0.5f, keySize, colors.tertiary)
         }
     }
 
     fun card(b: LayoutBounds, color: Color, radius: Float = 10f) =
         ctx.drawShape(b, ShapeStyle(color, radius))
 
+    fun panel(b: LayoutBounds, style: GlassStyle) {
+        if (modern) {
+            ctx.drawShape(b, ShapeStyle(colors.panel, style.radius, 1f, colors.line,
+                ShadowStyle(Color(0f, 0f, 0f, 0.13f), 14f, Vec2(0f, -3f), outside = true)))
+        } else ctx.drawGlass(b, style)
+    }
+
     fun drawCover(b: LayoutBounds, tex: Texture?, radius: Float = 8f) {
-        if (tex != null) ctx.drawImage(b, tex) else card(b, Theme.TRACK, radius)
+        if (tex != null) ctx.drawImage(b, tex) else card(b, colors.track, radius)
     }
 
     /** 胶囊按钮：可选左侧图标 */
@@ -244,11 +255,12 @@ internal class Ui(
         ctx.drawShape(b, ShapeStyle(if (hover(b)) fill.copy(a = fill.a * 0.85f) else fill, b.height / 2f))
         val tw = width(label, 12f, Theme.FONT_SEMIBOLD) + (if (glyph != null) 18f else 0f)
         var tx = b.x + (b.width - tw) / 2f
+        val foreground = if (modern && fill == RED) Color.WHITE else colors.text
         if (glyph != null) {
-            icon(glyph, tx + 6f, b.y + b.height / 2f, 12f, Theme.TEXT_PRIMARY)
+            icon(glyph, tx + 6f, b.y + b.height / 2f, 12f, foreground)
             tx += 18f
         }
-        text(label, tx, b.y + b.height / 2f - 12f * 0.39f - 0.5f, 12f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+        text(label, tx, b.y + b.height / 2f - 12f * 0.39f - 0.5f, 12f, foreground, Theme.FONT_SEMIBOLD)
         hits += b to action
     }
 
@@ -256,7 +268,7 @@ internal class Ui(
      * 进度条：[fraction] 为 0..1 时按比例填充；为 null（不知道总量）时一段红色来回滑动，表示还在加载。
      */
     fun progressBar(b: LayoutBounds, fraction: Float?) {
-        ctx.drawShape(b, ShapeStyle(Theme.TRACK, b.height / 2f))
+        ctx.drawShape(b, ShapeStyle(colors.track, b.height / 2f))
         if (fraction != null) {
             val w = b.width * fraction.coerceIn(0f, 1f)
             if (w > 0.5f) ctx.drawShape(LayoutBounds(b.x, b.y, max(b.height, w), b.height), ShapeStyle(RED, b.height / 2f))
@@ -283,7 +295,8 @@ internal class Ui(
         val anim = key?.let { switchAnim.getOrPut(it) { Spring(380f, 24f, target) } }
         val p = anim?.tick(target) ?: target
         val pc = p.coerceIn(0f, 1f)
-        val off = Color(1f, 1f, 1f, if (hover(b)) 0.24f else 0.16f)
+        val off = if (modern) colors.track.copy(a = if (hover(b)) 0.25f else 0.17f)
+            else Color(1f, 1f, 1f, if (hover(b)) 0.24f else 0.16f)
         val fill = Color(off.r + (RED.r - off.r) * pc, off.g + (RED.g - off.g) * pc, off.b + (RED.b - off.b) * pc, off.a + (RED.a - off.a) * pc)
         ctx.drawShape(b, ShapeStyle(fill, b.height / 2f))
         val k = b.height - 4f

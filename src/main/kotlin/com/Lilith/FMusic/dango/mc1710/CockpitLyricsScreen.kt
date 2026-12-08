@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.mc1710
 
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.module.impls.music.LyricsModule
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiScreen
@@ -55,7 +55,7 @@ internal class CockpitLyricsScreen(private val lyrics: LyricsModule) : GuiScreen
             if (!Keyboard.isCreated()) return
             val mc = Minecraft.getMinecraft()
             val pressed = Display.isActive() && Keyboard.isKeyDown(Keyboard.KEY_LMENU)
-            val module = DangoMusic.instance.moduleManager.get(LyricsModule::class.java)
+            val module = FancyMusic.instance.moduleManager.get(LyricsModule::class.java)
             val allowed = module.cockpitMouseAvailable() && mc.thePlayer != null && (!mc.gameSettings.hideGUI || module.lyricsWithF1.get())
             if (mc.currentScreen is CockpitLyricsScreen && (!pressed || !allowed)) mc.displayGuiScreen(null)
             else if (pressed && !held && allowed && mc.currentScreen == null) mc.displayGuiScreen(CockpitLyricsScreen(module))

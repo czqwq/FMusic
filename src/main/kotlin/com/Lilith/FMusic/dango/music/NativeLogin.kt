@@ -38,10 +38,10 @@ object NativeLogin {
             try {
                 kugouLite(current)
             } catch (error: Exception) {
-                com.Lilith.FMusic.dango.DangoLogger.warn("Kugou lite login failed: {}", error.toString())
+                com.Lilith.FMusic.dango.FancyLogger.warn("Kugou lite login failed: {}", error.toString())
                 update(current) { liteState = NeteaseLogin.State.ERROR }
             }
-        }, "Dango-kugou-lite-Login").apply { isDaemon = true; start() }
+        }, "FancyMusic-kugou-lite-Login").apply { isDaemon = true; start() }
         Thread({
             try {
                 if (provider == MusicSource.QQ) qq(current) else kugou(current)
@@ -51,7 +51,7 @@ object NativeLogin {
                     message = if (error is SourceAccessException) error.message.orEmpty() else "Login request failed. Refresh the QR code and try again."
                 }
             }
-        }, "Dango-${provider.key}-Login").apply { isDaemon = true; start() }
+        }, "FancyMusic-${provider.key}-Login").apply { isDaemon = true; start() }
     }
 
     fun cancel() = synchronized(lock) {
@@ -235,7 +235,7 @@ object NativeLogin {
                     success(current, account)
                     update(current) { liteState = NeteaseLogin.State.SUCCESS }
                     // 登录后马上领今天的免费会员（不等第一首歌）
-                    Thread({ KugouLite.ensureDailyVip(account) }, "Dango-kugou-lite-VIP").apply { isDaemon = true; start() }
+                    Thread({ KugouLite.ensureDailyVip(account) }, "FancyMusic-kugou-lite-VIP").apply { isDaemon = true; start() }
                     return
                 }
                 else -> { update(current) { liteState = NeteaseLogin.State.EXPIRED }; return }

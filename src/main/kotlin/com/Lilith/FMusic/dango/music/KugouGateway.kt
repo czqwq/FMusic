@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonObject
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import java.math.BigInteger
 import java.net.CookieManager
 import java.security.MessageDigest
@@ -51,7 +51,7 @@ internal object KugouGateway {
             account?.cookies ?: CookieManager(),body?.toString(),"application/json", headers)
         val root = response.json()
         val code = root.number("error_code").takeIf { it != 0L } ?: root.number("err_code")
-        DangoLogger.info("Kugou catalog route={} status={} code={}",path,root.number("status"),code)
+        FancyLogger.info("Kugou catalog route={} status={} code={}",path,root.number("status"),code)
         return checked(root, code, path == "/bsstrackercdngz/v2/query_musicclound_url")
     }
 
@@ -66,7 +66,7 @@ internal object KugouGateway {
         val root = KugouLite.request("https://gateway.kugou.com$route", values, account, body?.toString(), "application/json", extra)
         KugouLite.checkVerification(root)
         val code = root.number("error_code").takeIf { it != 0L } ?: root.number("err_code")
-        DangoLogger.info("Kugou lite catalog route={} status={} code={}", path, root.number("status"), code)
+        FancyLogger.info("Kugou lite catalog route={} status={} code={}", path, root.number("status"), code)
         return checked(root, code, path == "/bsstrackercdngz/v2/query_musicclound_url")
     }
 

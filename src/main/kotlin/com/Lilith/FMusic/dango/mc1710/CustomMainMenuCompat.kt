@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.mc1710
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 
 import cpw.mods.fml.common.Loader
 import net.minecraft.client.gui.GuiScreen
@@ -53,12 +53,12 @@ internal object CustomMainMenuCompat {
                 guiConfigField = guiCustom.getField("guiConfig")
                 guiConfigNameField = guiConfig.getField("name")
                 guiCustomClass = guiCustom
-                DangoLogger.info("已安装 Custom Main Menu，启用主菜单兼容（可选加载，不依赖它）")
+                FancyLogger.info("已安装 Custom Main Menu，启用主菜单兼容（可选加载，不依赖它）")
             } catch (t: Throwable) {
                 guiCustomClass = null
                 guiConfigField = null
                 guiConfigNameField = null
-                DangoLogger.warn("Custom Main Menu 兼容层初始化失败，按未安装处理（不影响原版主菜单）: {}", t.toString())
+                FancyLogger.warn("Custom Main Menu 兼容层初始化失败，按未安装处理（不影响原版主菜单）: {}", t.toString())
             }
         }
     }
@@ -107,6 +107,6 @@ internal object CustomMainMenuCompat {
         guiCustomClass = null
         guiConfigField = null
         guiConfigNameField = null
-        DangoLogger.warn("Custom Main Menu 兼容层{}，按未安装处理（不影响原版主菜单）: {}", reason, t.toString())
+        FancyLogger.warn("Custom Main Menu 兼容层{}，按未安装处理（不影响原版主菜单）: {}", reason, t.toString())
     }
 }

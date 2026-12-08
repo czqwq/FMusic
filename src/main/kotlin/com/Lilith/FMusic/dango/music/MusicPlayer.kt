@@ -1,6 +1,7 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
+import com.Lilith.FMusic.dango.FancyMusic
 
 import java.util.Random
 import java.util.concurrent.Executors
@@ -70,11 +71,11 @@ object MusicPlayer {
     /** 下一首预取：开始放歌 5 秒后在后台把下一首下好，切歌时直接用（只在内存里） */
     @Volatile var prefetchEnabled = true
 
-    private val loader = Executors.newSingleThreadExecutor { r -> Thread(r, "Dango-MusicLoader").apply { isDaemon = true } }
-    private val radioWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "Dango-MusicRadio").apply { isDaemon = true } }
+    private val loader = Executors.newSingleThreadExecutor { r -> Thread(r, "FancyMusic-MusicLoader").apply { isDaemon = true } }
+    private val radioWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "FancyMusic-MusicRadio").apply { isDaemon = true } }
     /** 预取线程：低优先级，失败或被取消都不影响正在放的歌 */
     private val prefetcher = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "Dango-MusicPrefetch").apply {
+        Thread(r, "FancyMusic-MusicPrefetch").apply {
             isDaemon = true
             priority = Thread.MIN_PRIORITY
         }
@@ -254,7 +255,7 @@ object MusicPlayer {
     @Volatile private var playingRequest = false
     internal val requestPlaying: Boolean get() = playingRequest
     private var prefetchedRequest: BilibiliRequests.Request? = null
-    private val failureTimer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "Dango-Skip").apply { isDaemon = true } }
+    private val failureTimer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "FancyMusic-Skip").apply { isDaemon = true } }
     @Volatile var skipNotice = 0L
         private set
 
@@ -321,7 +322,7 @@ object MusicPlayer {
             // 已经有好几首没放的就不用再要了（连续调用时只要一次）
             if (queue.size - index <= 2) {
                 val more = try { fetch() } catch (e: Exception) {
-                    DangoLogger.warn("Radio fetch failed: {}", e.toString())
+                    FancyLogger.warn("Radio fetch failed: {}", e.toString())
                     emptyList()
                 }
                 synchronized(this) {
@@ -735,7 +736,7 @@ object MusicPlayer {
                     else -> ""
                 }
                 trackGain = if (normalize) fetched.measuredGain ?: loudnessGain(url) else 1f
-                DangoLogger.info("Audio analysis: source={} cloud={} durationMs={} localGain={} appliedGain={} prefetched={}",
+                FancyLogger.info("Audio analysis: source={} cloud={} durationMs={} localGain={} appliedGain={} prefetched={}",
                     track.source.key, track.cloud, fetched.measuredDuration, fetched.measuredGain != null, trackGain, fetched.prefetched)
                 val start = (startAt?.invoke() ?: 0L).coerceIn(0L, max(0L, track.durationMs - 1000))
                 if (paused) {
@@ -748,10 +749,10 @@ object MusicPlayer {
         } catch (e: Throwable) {
             // 包括 NoClassDefFoundError 之类的 Error：不接住的话线程会悄悄退出，界面一直停在"加载中"
             if (track.source == MusicSource.NETEASE) {
-                DangoLogger.warn("Music load failed: {}", e.javaClass.simpleName)
+                FancyLogger.warn("Music load failed: {}", e.javaClass.simpleName)
                 fail(gen, if (e is SourceAccessException) e.message.orEmpty() else "加载失败：" + describe(e))
             } else {
-                DangoLogger.warn("Source {} load failed: {}", track.source.key, e.javaClass.simpleName)
+                FancyLogger.warn("Source {} load failed: {}", track.source.key, e.javaClass.simpleName)
                 fail(gen, if (e is SourceAccessException) e.message.orEmpty() else "Playback request failed. Check your connection or log in again.")
             }
         }
@@ -873,8 +874,8 @@ object MusicPlayer {
      * 打开声卡输出。默认设备打不开时（被别的程序独占、格式不支持等），
      * 依次试系统里其它能输出这个格式的设备。
      */
-    /** 测试用：-Ddangomusic.openal=true 时电脑上也用游戏的 OpenAL 放歌 */
-    private val forceOpenAl = java.lang.Boolean.getBoolean("dangomusic.openal")
+    /** 测试用：-Dfancymusic.openal=true 时电脑上也用游戏的 OpenAL 放歌 */
+    private val forceOpenAl = FancyMusic.flagEnabled("openal")
     private var loggedOutput = ""
 
     /** 这次该先试游戏的 OpenAL 吗 */
@@ -918,7 +919,7 @@ object MusicPlayer {
     private fun reopenOutput(gen: Int, old: AudioOutput, rate: Int, channels: Int): AudioOutput? {
         // Java Sound 线路卡住（换了默认设备，#55）：不用等游戏的声音系统，直接按平常的顺序在新的默认设备上重开
         val javaSound = old is JavaSoundOutput || old is NativeAudioOutput || old is JniCallbackOutput
-        DangoLogger.info(if (javaSound) "Dango Music: audio device changed, reopening output" else "Dango Music: game audio restarted, reopening output")
+        FancyLogger.info(if (javaSound) "Fancy Music: audio device changed, reopening output" else "Fancy Music: game audio restarted, reopening output")
         try { old.close() } catch (_: Exception) {}
         val format = AudioFormat(rate.toFloat(), 16, channels, true, false)
         var out: AudioOutput? = null
@@ -944,17 +945,17 @@ object MusicPlayer {
     }
 
     private fun platformOutput(format: AudioFormat): AudioOutput? = try {
-        com.Lilith.FMusic.dango.DangoMusic.instance.platform.openAudioOutput(format.sampleRate.toInt(), format.channels)
+        com.Lilith.FMusic.dango.FancyMusic.instance.platform.openAudioOutput(format.sampleRate.toInt(), format.channels)
             ?.also { logOutput("game OpenAL") }
     } catch (e: Throwable) {
-        DangoLogger.warn("Game audio output failed: {}", e.toString())
+        FancyLogger.warn("Game audio output failed: {}", e.toString())
         null
     }
 
     private fun logOutput(name: String) {
         if (loggedOutput == name) return
         loggedOutput = name
-        DangoLogger.info("Dango Music: playing through {}", name)
+        FancyLogger.info("Fancy Music: playing through {}", name)
     }
 
     private fun openLine(format: AudioFormat, bufferBytes: Int): SourceDataLine {
@@ -985,7 +986,7 @@ object MusicPlayer {
                     return line
                 } catch (e: Throwable) {
                     last = e
-                    DangoLogger.warn("Default audio line failed: {}", e.toString())
+                    FancyLogger.warn("Default audio line failed: {}", e.toString())
                 }
             }
             candidates += devices.filter { it.key != selected?.key }
@@ -996,7 +997,7 @@ object MusicPlayer {
                 if (!mixer.isLineSupported(info)) continue
                 val line = mixer.getLine(info) as SourceDataLine
                 openLine(line, format, bufferBytes)
-                DangoLogger.info("Using audio device: {}", device.label)
+                FancyLogger.info("Using audio device: {}", device.label)
                 return line
             } catch (e: Throwable) {
                 last = e
@@ -1027,7 +1028,7 @@ object MusicPlayer {
     }
 
     private fun startDecode(gen: Int, bytes: ByteArray, startMs: Long) {
-        Thread({ decodeLoop(gen, bytes, startMs) }, "Dango-MusicDecode").apply {
+        Thread({ decodeLoop(gen, bytes, startMs) }, "FancyMusic-MusicDecode").apply {
             isDaemon = true
             start()
         }
@@ -1213,7 +1214,7 @@ object MusicPlayer {
             }
         } catch (e: Throwable) {
             finished = false
-            DangoLogger.warn("Music decode failed: {}", e.toString())
+            FancyLogger.warn("Music decode failed: {}", e.toString())
             if (gen == generation) {
                 fail(gen, "播放失败：" + describe(e))
             }
@@ -1287,9 +1288,9 @@ object MusicPlayer {
                     if (!alive()) return@execute
                     prepared = Prepared(track.key, tag, fetched.copy(prefetched = true), System.currentTimeMillis())
                 }
-                DangoLogger.info("Prefetched next track ({} KB)", fetched.bytes.size / 1024)
+                FancyLogger.info("Prefetched next track ({} KB)", fetched.bytes.size / 1024)
             } catch (e: Throwable) {
-                if (alive()) DangoLogger.info("Prefetch skipped: {}", e.javaClass.simpleName)
+                if (alive()) FancyLogger.info("Prefetch skipped: {}", e.javaClass.simpleName)
             } finally {
                 synchronized(this) {
                     if (alive()) prefetchRequest = null

@@ -26,6 +26,8 @@ class NeteaseTrack @JvmOverloads constructor(
     /** 歌手 ID（音源自己的，QQ 是 mid），和 [artists] 一一对应；拿不到的是 ""，点进歌手页时再按名字找 */
     var artistIds: List<String> = emptyList()
     var albumName: String = ""
+    /** 歌曲加入当前歌单的时间，音源未提供时为 0。 */
+    internal var playlistAddedAt: Long = 0L
     val key: String get() = "${source.key}:$nativeId" + if (source == MusicSource.KUGOU && cloud) ":cloud" else ""
     companion object {
         /** 解析网易云接口返回的歌曲 JSON（新旧两种字段名都认：artists/ar、duration/dt、album/al） */

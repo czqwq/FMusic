@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.ui
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.utils.Color
 
 /**
@@ -82,7 +82,7 @@ object Theme {
     // ---- 绘制辅助 ----
 
     fun textWidth(text: String, size: Float, fontPath: String): Float =
-        DangoClient.gfx.uiTextWidth(text, size, fontPath)
+        FancyClient.gfx.uiTextWidth(text, size, fontPath)
 
     /** 以 centerY 为视觉中线绘制文字（按大写字高居中） */
     fun drawText(

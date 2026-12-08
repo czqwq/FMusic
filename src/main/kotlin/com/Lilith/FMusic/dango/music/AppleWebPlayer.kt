@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonObject
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyMusic
 import java.util.concurrent.Executors
 
 /** MusicPlayer owns song queues. MusicKit owns the queue during Apple Music radio. */
@@ -23,7 +23,7 @@ object AppleWebPlayer {
     @Volatile private var startupFailure = ""
     @Volatile private var playbackFailure = ""
     @Volatile private var nativeStartedAt = 0L
-    private val nativeWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "Dango-AppleNative").apply { isDaemon = true } }
+    private val nativeWorker = Executors.newSingleThreadExecutor { r -> Thread(r, "FancyMusic-AppleNative").apply { isDaemon = true } }
     val nativeRunning get() = nativeProcess?.isAlive == true
     val connected get() = server?.connected() == true
     val authorized get() = server?.authorized() == true
@@ -41,14 +41,14 @@ object AppleWebPlayer {
             if (nativeRunning && System.nanoTime() - nativeStartedAt < 20_000_000_000L) return@execute
             if (!System.getProperty("os.name", "").startsWith("Windows")) { startupFailure = "The embedded Apple player currently requires Windows"; message = startupFailure; return@execute }
             val executable = try {
-                BundledApplePlayer.install(DangoMusic.instance.clientDir.resolve("apple-player")).toFile()
+                BundledApplePlayer.install(FancyMusic.instance.clientDir.resolve("apple-player")).toFile()
             } catch (_: Exception) {
                 startupFailure = "Unable to install the bundled Apple Music player; check the mod JAR and config directory permissions"
                 message = startupFailure
                 return@execute
             }
             try {
-                val profile = DangoMusic.instance.credentials.path("apple-account")
+                val profile = FancyMusic.instance.credentials.path("apple-account")
                 command("stop")
                 if (connected) Thread.sleep(1200)
                 nativeProcess?.destroy()
@@ -84,7 +84,7 @@ object AppleWebPlayer {
                             }
                         }
                     } catch (_: InterruptedException) { }
-                }, "Dango-AppleExit").apply { isDaemon = true }.start()
+                }, "FancyMusic-AppleExit").apply { isDaemon = true }.start()
             } catch (_: Exception) {
                 startupFailure = "Unable to launch embedded Apple player; check the component and .NET Desktop Runtime"
                 message = startupFailure
@@ -261,6 +261,6 @@ object AppleWebPlayer {
                 else if (!child.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)) child.destroy()
             } catch (_: InterruptedException) { }
             old.close()
-        }, "Dango-AppleDisconnect").apply { isDaemon = true }.start()
+        }, "FancyMusic-AppleDisconnect").apply { isDaemon = true }.start()
     }
 }

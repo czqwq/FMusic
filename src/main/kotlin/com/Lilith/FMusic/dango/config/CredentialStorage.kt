@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.config
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import java.io.IOException
 import java.nio.file.FileAlreadyExistsException
 import java.nio.file.FileVisitResult
@@ -64,7 +64,7 @@ internal class CredentialStorage(private val legacy: Path, private val privateRo
 
     private fun failed(error: IOException) {
         migrationFailed = true
-        DangoLogger.warn("Dango credential storage migration failed ({})", error.javaClass.simpleName)
+        FancyLogger.warn("Fancy Music credential storage migration failed ({})", error.javaClass.simpleName)
     }
 
     private fun move(source: Path, target: Path, root: Path) {

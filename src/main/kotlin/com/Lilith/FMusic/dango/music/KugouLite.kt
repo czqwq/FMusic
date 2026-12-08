@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonObject
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import java.net.CookieManager
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -156,26 +156,26 @@ internal object KugouLite {
             val union = request("https://kugouvip.kugou.com/v1/get_union_vip",
                 mapOf("busi_type" to "concept", "opt_product_types" to "dvip,qvip", "product_type" to "svip"), account)
             if (errorCode(union) != 0L) {
-                DangoLogger.warn("Kugou lite VIP check failed: error {}", errorCode(union))
+                FancyLogger.warn("Kugou lite VIP check failed: error {}", errorCode(union))
                 return
             }
             if (isVip(union)) {
-                DangoLogger.info("Kugou lite: VIP already active today")
+                FancyLogger.info("Kugou lite: VIP already active today")
                 return
             }
             val form = "application/x-www-form-urlencoded"
             val claim = request("https://gateway.kugou.com/youth/v1/recharge/receive_vip_listen_song",
                 mapOf("source_id" to "90139", "receive_day" to day), account, "", form)
             if (!succeeded(claim)) {
-                DangoLogger.warn("Kugou lite daily VIP claim failed: status {} error {}", claim.number("status"), errorCode(claim))
+                FancyLogger.warn("Kugou lite daily VIP claim failed: status {} error {}", claim.number("status"), errorCode(claim))
                 return
             }
             val upgrade = request("https://gateway.kugou.com/youth/v1/listen_song/upgrade_vip_reward",
                 mapOf("kugouid" to account.userId, "ad_type" to "1"), account, "", form)
-            if (succeeded(upgrade)) DangoLogger.info("Kugou lite: claimed today's free VIP")
-            else DangoLogger.warn("Kugou lite VIP upgrade failed: status {} error {}", upgrade.number("status"), errorCode(upgrade))
+            if (succeeded(upgrade)) FancyLogger.info("Kugou lite: claimed today's free VIP")
+            else FancyLogger.warn("Kugou lite VIP upgrade failed: status {} error {}", upgrade.number("status"), errorCode(upgrade))
         } catch (e: Exception) {
-            DangoLogger.warn("Kugou lite daily VIP failed: {}", e.toString())
+            FancyLogger.warn("Kugou lite daily VIP failed: {}", e.toString())
         }
     }
 

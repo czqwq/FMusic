@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.module.impls.music
 
-import com.Lilith.FMusic.dango.DangoClient
+import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.event.EventHandler
 import com.Lilith.FMusic.dango.events.HudRenderEvent
 import com.Lilith.FMusic.dango.font.MixedText
@@ -73,7 +73,7 @@ class SongCardModule : Module() {
         appear += ((if (visible) 1f else 0f) - appear) * (1f - kotlin.math.exp(-dt / 120f))
         if (appear < 0.01f || t == null) return
 
-        val platform = DangoClient.platform
+        val platform = FancyClient.platform
         val uiScale = min(platform.windowWidth / 1280f, platform.windowHeight / 800f).coerceAtLeast(0.5f)
         val lw = platform.windowWidth / uiScale
         val lh = platform.windowHeight / uiScale
@@ -104,7 +104,7 @@ class SongCardModule : Module() {
             dragging = false
         }
 
-        val ctx = context ?: DangoClient.gfx.newCanvas().also { context = it }
+        val ctx = context ?: FancyClient.gfx.newCanvas().also { context = it }
         ctx.begin(true, mx.toInt(), my.toInt())
         try {
             ctx.pushScale(uiScale, uiScale, 1f)

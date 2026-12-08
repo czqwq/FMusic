@@ -4,7 +4,7 @@ import com.google.gson.JsonParser
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 
 import java.awt.image.BufferedImage
 import java.math.BigInteger
@@ -43,7 +43,7 @@ object NeteaseLogin {
         val my = ++session
         state = State.LOADING
         qrImage = null
-        Thread({ run(my) }, "Dango-NeteaseLogin").apply {
+        Thread({ run(my) }, "FancyMusic-NeteaseLogin").apply {
             isDaemon = true
             start()
         }
@@ -96,7 +96,7 @@ object NeteaseLogin {
                 }
             }
         } catch (e: Exception) {
-            DangoLogger.warn("NetEase QR login failed: {}", e.toString())
+            FancyLogger.warn("NetEase QR login failed: {}", e.toString())
             if (my == session) state = State.ERROR
         }
     }

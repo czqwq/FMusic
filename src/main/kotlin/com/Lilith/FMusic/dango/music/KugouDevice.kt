@@ -2,7 +2,7 @@ package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyMusic
 import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -26,7 +26,7 @@ internal object KugouDevice {
         cached ?: (load() ?: create()).also { cached = it }
     }
 
-    private fun file() = DangoMusic.instance.credentials.path("kugou_device.json")
+    private fun file() = FancyMusic.instance.credentials.path("kugou_device.json")
 
     private fun load(): Identity? = try {
         val path = file()

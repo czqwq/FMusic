@@ -278,7 +278,7 @@ public class FMusicCore {
      * <p>
      * 只改增益，**不暂停也不停止**。点歌是和服务器同步的（服务端按歌曲时长推进，歌词/KTV 由服务端推），
      * 一旦暂停本地的流，位置就和服务器上其他玩家错开；保持流按实时推进、只是听不见，
-     * 取消静音时听到的就是此刻的正确位置。调用方见 DangoAudioArbiter。
+     * 取消静音时听到的就是此刻的正确位置。调用方见 FancyAudioArbiter。
      */
     public static void setMuted(boolean muted) {
         if (player != null) {

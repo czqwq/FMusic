@@ -14,7 +14,7 @@ object AppleMusicSource : MusicSourceApi {
     private val chartId = MusicSources.stableId(source, "catalog:charts")
     fun libraryEntry() = NeteasePlaylist(libraryId, I18n.text("Library songs"), 0, "", true)
     private val favoritesId = MusicSources.stableId(source, "library:favorites")
-    fun favoritesEntry() = NeteasePlaylist(favoritesId, I18n.text("Favorite songs"), 0, "", true)
+    fun favoritesEntry() = NeteasePlaylist(favoritesId, I18n.text("Favorite songs"), 0, "", true, favorite = true)
     private fun cards(op: String): List<NeteasePlaylist> =
         rows(op, pages = 1).mapNotNull { row ->
             val type = str(row, "kind")

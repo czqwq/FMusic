@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.mc1710
 
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 
 import cpw.mods.fml.common.Loader
 
@@ -12,7 +12,7 @@ import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 
 /**
- * 1.7.10 平台的文字输入桥：让 DangoMusic 自绘的输入框（搜索、列表筛选、设置里的路径和数值）能用系统输入法（IME）。
+ * 1.7.10 平台的文字输入桥：让 FancyMusic 自绘的输入框（搜索、列表筛选、设置里的路径和数值）能用系统输入法（IME）。
  *
  * ## 为什么搜索栏打不了中文
  *
@@ -21,7 +21,7 @@ import java.lang.reflect.Proxy
  * - **lwjgl3ify（GTNH 现在用的输入层：LWJGL 2 的 API + SDL3 后端）**
  *   SDL 只有在"窗口里有个文本框正在输入"（`SDL_StartTextInput`）时，才会把输入法组字结果交给游戏；
  *   而 lwjgl3ify 只在原版 [net.minecraft.client.gui.GuiTextField] 获得焦点的那一下
- *   （`MixinGuiTextField#setFocused`）才代我们打开它。DangoMusic 的输入框是自绘的、根本不是
+ *   （`MixinGuiTextField#setFocused`）才代我们打开它。FancyMusic 的输入框是自绘的、根本不是
  *   `GuiTextField`，于是 SDL 从来没被打开过 —— 英文还能靠按键事件的 keyCode 走进来，
  *   输入法组字结果却一条都不进来。lwjgl3ify 为这种情况留了公开 API
  *   `me.eigenraven.lwjgl3ify.api.InputEvents`（`beginTextInput()` / `endTextInput()` 开关文本输入，
@@ -95,7 +95,7 @@ object LegacyTextInput {
     private fun warnOnce(t: Throwable) {
         if (warned) return
         warned = true
-        DangoLogger.warn("Dango Music: text input (IME) bridge unavailable, falling back: {}", t.toString())
+        FancyLogger.warn("Fancy Music: text input (IME) bridge unavailable, falling back: {}", t.toString())
     }
 
     // ---------------------------------------------------------------- 状态

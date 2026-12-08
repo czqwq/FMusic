@@ -25,7 +25,7 @@ object BundledApplePlayer {
                 if (!entry.isDirectory) installFile(target, zip.readBytes())
             }
         }
-        val executable = directory.resolve("DangoApplePlayer.exe")
+        val executable = directory.resolve("FancyMusicApplePlayer.exe")
         if (!Files.isRegularFile(executable)) throw IOException("Missing Apple Music executable")
         return executable
     }

@@ -21,6 +21,7 @@ class ShapeShader : GlShader(
             "u_Bounds",
             "u_Radius",
             "u_FillColor",
+            "u_BottomColor",
             "u_BorderWidth",
             "u_BorderColor",
             "u_ShadowColor",
@@ -47,6 +48,7 @@ class ShapeShader : GlShader(
         setUniform4f("u_Bounds", bounds.x, bounds.y, bounds.width, bounds.height)
         setUniform1f("u_Radius", style.radius)
         setUniformColor("u_FillColor", style.fillColor)
+        setUniformColor("u_BottomColor", style.bottomColor ?: style.fillColor)
         setUniform1f("u_BorderWidth", style.borderWidth)
         setUniformColor("u_BorderColor", style.borderColor)
         setUniformColor("u_ShadowColor", style.shadow.color)

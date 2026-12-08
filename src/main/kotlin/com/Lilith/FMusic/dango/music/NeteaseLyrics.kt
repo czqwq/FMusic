@@ -2,7 +2,7 @@ package com.Lilith.FMusic.dango.music
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.lyrics.Lyrics
 import com.Lilith.FMusic.dango.lyrics.LyricsProvider
 
@@ -17,21 +17,21 @@ internal class NeteaseLyrics @JvmOverloads constructor(
         val upload = track.cloudId.takeIf { it > 0 } ?: track.id
         try {
             cloud(upload)?.let { parse(it) }?.let { return it }
-        } catch (_: Exception) { DangoLogger.warn("NetEase lyric stage=cloud request failed") }
+        } catch (_: Exception) { FancyLogger.warn("NetEase lyric stage=cloud request failed") }
         val verified = try { lookup(track) } catch (_: Exception) { null }
         val ids = linkedSetOf<Long>()
         if (verified != null && (verified.id == track.id || verified.cloudId == upload)) ids.add(verified.id)
         ids.add(track.id)
         for (id in ids.filter { it > 0 }) {
             try { catalog(id)?.takeIf { it.lines.isNotEmpty() }?.let { return it } }
-            catch (_: Exception) { DangoLogger.warn("NetEase lyric stage=catalog request failed") }
+            catch (_: Exception) { FancyLogger.warn("NetEase lyric stage=catalog request failed") }
         }
         return null
     }
 
     internal fun parse(root: JsonObject): Lyrics? {
         val code = root.number("code")
-        DangoLogger.info("NetEase lyric stage=cloud code={}", code)
+        FancyLogger.info("NetEase lyric stage=cloud code={}", code)
         if (code != 200L) return null
         val data = root.obj("data") ?: root
         fun text(value: JsonElement?, depth: Int = 0): String? {
@@ -50,11 +50,11 @@ internal class NeteaseLyrics @JvmOverloads constructor(
             val lines = if (index == 0) LyricsProvider.repairYrc(LyricsProvider.parseYrc(raw), lrc) else LyricsProvider.parseLrc(raw)
             val result = Lyrics(LyricsProvider.withTranslation(lines, translated), "NetEase")
             if (result.lines.isNotEmpty()) {
-                DangoLogger.info("NetEase lyric stage=cloud usable=true")
+                FancyLogger.info("NetEase lyric stage=cloud usable=true")
                 return result
             }
         }
-        DangoLogger.info("NetEase lyric stage=cloud usable=false")
+        FancyLogger.info("NetEase lyric stage=cloud usable=false")
         return null
     }
 }

@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.dango.music
 
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.lyrics.*
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
@@ -26,7 +26,7 @@ object AppleLyrics {
     }
 
     fun load(track: NeteaseTrack): Lyrics? {
-        val directory = DangoMusic.instance.clientDir.resolve("lyrics/apple")
+        val directory = FancyMusic.instance.clientDir.resolve("lyrics/apple")
         Files.createDirectories(directory)
         val stem = fileStem(track)
         for (extension in listOf("ttml", "yrc", "lrc")) {

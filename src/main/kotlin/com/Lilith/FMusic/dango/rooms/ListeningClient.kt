@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.rooms
 
-import com.Lilith.FMusic.dango.DangoClient
-import com.Lilith.FMusic.dango.DangoMusic
+import com.Lilith.FMusic.dango.FancyClient
+import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 import com.Lilith.FMusic.dango.music.MusicPlayer
 import com.Lilith.FMusic.dango.music.SoundTuning
@@ -103,7 +103,7 @@ internal object ListeningClient {
             if (ticks % 40 == 1) ListeningChannel.toServer(ListenPacket("hello"))
             return
         }
-        val module = DangoMusic.instance.moduleManager.get(NeteaseMusicModule::class.java)
+        val module = FancyMusic.instance.moduleManager.get(NeteaseMusicModule::class.java)
         val nextPrefs = ListenPacket("prefs", shareNearby = module.enabled && module.shareNearby.get(),
             hearNearby = module.enabled && module.hearNearby.get(), shareRoom = module.enabled && module.shareRoom.get(),
             hearRoom = module.enabled && module.hearRoom.get())
@@ -141,7 +141,7 @@ internal object ListeningClient {
         }
         reception = incomingAudio
         ListeningAudio.follow(incomingAudio?.takeUnless { it.blockedByPersonalPlayback }?.target,
-            message.at - DangoClient.platform.pingMs.coerceIn(0, 2000) * 500_000L)
+            message.at - FancyClient.platform.pingMs.coerceIn(0, 2000) * 500_000L)
     }
 
     private fun release() {

@@ -1,5 +1,6 @@
 package com.Lilith.FMusic.dango.music;
 
+import com.Lilith.FMusic.dango.FancyMusic;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
@@ -26,7 +27,7 @@ import java.util.concurrent.TimeUnit;
 /** Local transport only. Never receives Apple credentials or audio URLs. */
 public final class AppleWebServer implements AutoCloseable {
     private final HttpServer server;
-    private final ExecutorService worker=Executors.newFixedThreadPool(2,r->{Thread t=new Thread(r,"Dango-AppleBridge");t.setDaemon(true);return t;});
+    private final ExecutorService worker=Executors.newFixedThreadPool(2,r->{Thread t=new Thread(r,"FancyMusic-AppleBridge");t.setDaemon(true);return t;});
     private String pairing=random(),session,owner;
     private long born=System.nanoTime(),lastSync,sequence,lastAck;
     private boolean stopped;
@@ -43,13 +44,13 @@ public final class AppleWebServer implements AutoCloseable {
     }
     private final Map<Long,PendingQuery> requests=new HashMap<>();
     private final ArrayDeque<JsonObject> commands=new ArrayDeque<>();
-    private static final boolean TRACE_TIMING=Boolean.getBoolean("dangomusic.apple.timing");
+    private static final boolean TRACE_TIMING=FancyMusic.flagEnabled("apple.timing");
     private Double pendingVolume;
     private long pendingVolumeAt,loadQueuedAt;
     private long observedCommand;
     private static long millisSince(long nanos){return TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-nanos);}
     private static void trace(String operation,String phase,long ms){
-        if(TRACE_TIMING)System.out.printf("[DangoMusic Apple timing] %s %s %d ms%n",operation,phase,ms);
+        if(TRACE_TIMING)System.out.printf("[Fancy Music Apple timing] %s %s %d ms%n",operation,phase,ms);
     }
     private void enqueue(JsonObject command,long at){
         if(TRACE_TIMING){

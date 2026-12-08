@@ -1,7 +1,8 @@
 package com.Lilith.FMusic.dango.mc1710
 
-import com.Lilith.FMusic.dango.DangoClient
-import com.Lilith.FMusic.dango.debug.DangoCaptureSample
+import com.Lilith.FMusic.dango.FancyClient
+import com.Lilith.FMusic.dango.debug.FancyCaptureSample
+import com.Lilith.FMusic.dango.music.PlayerAppearance
 import com.Lilith.FMusic.dango.musicui.Page
 import com.Lilith.FMusic.dango.musicui.ScreenState
 import com.Lilith.FMusic.dango.platform.Keys
@@ -19,14 +20,14 @@ class LegacyMusicScreen(
     private val parent: GuiScreen? = null,
 ) : GuiScreen() {
 
-    private val screen = DangoClient.newMusicScreen(
+    private val screen = FancyClient.newMusicScreen(
         close = { mc.displayGuiScreen(parent) },
         openPointSong = { mc.displayGuiScreen(PointSongScreen(this)) },
     )
     internal var capturedPage: Page? = null
         private set
 
-    internal fun capture(sample: DangoCaptureSample) {
+    internal fun capture(sample: FancyCaptureSample) {
         screen.captureSample = sample
     }
 
@@ -36,6 +37,8 @@ class LegacyMusicScreen(
     }
 
     internal fun captureCredentialStorage() = screen.captureCredentialStorage()
+    internal fun captureAppearanceSettings() = screen.captureAppearanceSettings()
+    internal fun captureChooseAppearance(mode: PlayerAppearance) = screen.captureChooseAppearance(mode)
     internal fun captureAudioDropdown(mode: Int, english: Boolean, device: Boolean) = screen.captureAudioDropdown(mode, english, device)
     internal fun restoreAudioCapture() = screen.restoreAudioCapture()
     internal val debugAvailable: Boolean get() = screen.settingsDebugAction != null
@@ -78,7 +81,7 @@ class LegacyMusicScreen(
     }
 
     private fun openDebug() {
-        if (FreecamScreen.canEnter(mc)) mc.displayGuiScreen(DangoDebugScreen(this))
+        if (FreecamScreen.canEnter(mc)) mc.displayGuiScreen(FancyDebugScreen(this))
     }
 
     override fun onGuiClosed() {

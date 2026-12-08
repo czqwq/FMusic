@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.dango.musicui
 
-import com.Lilith.FMusic.dango.DangoClient
-import com.Lilith.FMusic.dango.DangoLogger
+import com.Lilith.FMusic.dango.FancyClient
+import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.i18n.I18n
 import com.Lilith.FMusic.dango.music.CommentPage
 import com.Lilith.FMusic.dango.music.CoverCache
@@ -36,7 +36,7 @@ internal class CommentsPage(private val screen: MusicScreen) {
 
     private companion object {
         val worker = Executors.newFixedThreadPool(2) { task ->
-            Thread(task, "Dango-Comments").apply { isDaemon = true }
+            Thread(task, "FancyMusic-Comments").apply { isDaemon = true }
         }
         /** 一页评论在界面上大概多高（用于滚动范围） */
         const val ROW_BASE = 66f
@@ -157,7 +157,7 @@ internal class CommentsPage(private val screen: MusicScreen) {
                 }
             } catch (e: Exception) {
                 if (this.feed === feed) feed.failed = true
-                DangoLogger.warn("Comments load failed: {}", e.javaClass.simpleName)
+                FancyLogger.warn("Comments load failed: {}", e.javaClass.simpleName)
             } finally {
                 feed.loading = false
             }
@@ -349,19 +349,19 @@ internal class CommentsPage(private val screen: MusicScreen) {
 
         // 顶部：返回 + 封面 + 歌名 / 歌手 + 评论总数
         backRect = LayoutBounds(page.x, page.y + 4f, 30f, 30f)
-        ui.ctx.drawShape(backRect, ShapeStyle(if (ui.hover(backRect)) Theme.CARD_HOVER else Theme.CARD, 15f))
-        ui.icon("◀", backRect.x + 14.5f, backRect.y + 15f, 10f, Theme.TEXT_PRIMARY)
+        ui.ctx.drawShape(backRect, ShapeStyle(if (ui.hover(backRect)) ui.colors.hover else ui.colors.card, 15f))
+        ui.icon("◀", backRect.x + 14.5f, backRect.y + 15f, 10f, ui.colors.text)
         ui.hits += backRect to { screen.goBack() }
 
         val cover = LayoutBounds(page.x + 44f, page.y + 1f, 40f, 40f)
         ui.drawCover(cover, CoverCache.trackRounded(track, 0.5f), 10f)
         ui.text(ui.trim(track.name, page.width - 150f, 15f, Theme.FONT_SEMIBOLD),
-            cover.right + 12f, page.y + 5f, 15f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
+            cover.right + 12f, page.y + 5f, 15f, ui.colors.text, Theme.FONT_SEMIBOLD)
         val artists = track.artists.joinToString(" / ")
-        ui.text(ui.trim(artists, page.width - 150f, 11f), cover.right + 12f, page.y + 26f, 11f, Theme.TEXT_SECONDARY)
+        ui.text(ui.trim(artists, page.width - 150f, 11f), cover.right + 12f, page.y + 26f, 11f, ui.colors.secondary)
         val total = feed.page?.total
         val label = I18n.text("All comments") + if (total != null) "  $total" else ""
-        ui.text(label, page.x, page.y + 50f, 11f, Theme.TEXT_TERTIARY)
+        ui.text(label, page.x, page.y + 50f, 11f, ui.colors.tertiary)
 
         // 输入区固定在列表下面、播放栏上面
         val bottom = page.bottom - ui.bottomInset - 4f
@@ -373,11 +373,11 @@ internal class CommentsPage(private val screen: MusicScreen) {
             val r = replyTo!!
             val y = inputRect.y - 24f
             val banner = LayoutBounds(page.x, y, page.width, 22f)
-            ui.card(banner, Theme.CARD, 11f)
+            ui.card(banner, ui.colors.card, 11f)
             val text = I18n.format("Reply to %s", r.nickname)
-            ui.text(ui.trim(text, page.width - 40f, 11f), banner.x + 10f, y + 6f, 11f, Theme.TEXT_SECONDARY)
+            ui.text(ui.trim(text, page.width - 40f, 11f), banner.x + 10f, y + 6f, 11f, ui.colors.secondary)
             replyCloseRect = LayoutBounds(banner.right - 20f, y + 2f, 18f, 18f)
-            ui.icon("×", replyCloseRect.x + 9f, replyCloseRect.y + 9f, 12f, Theme.TEXT_TERTIARY)
+            ui.icon("×", replyCloseRect.x + 9f, replyCloseRect.y + 9f, 12f, ui.colors.tertiary)
             ui.hits += replyCloseRect to {
                 replyTo = null
                 editing = true
@@ -399,13 +399,13 @@ internal class CommentsPage(private val screen: MusicScreen) {
     private fun drawInput(feed: Feed, top: Float) {
         val loggedIn = NeteaseApi.loggedIn
         val focused = editing && loggedIn
-        ui.card(inputRect, if (focused) Theme.CARD_HOVER else Theme.CARD, 12f)
+        ui.card(inputRect, if (focused) ui.colors.hover else ui.colors.card, 12f)
         if (focused) ui.ctx.drawShape(inputRect, ShapeStyle(Color(0f, 0f, 0f, 0f), 12f, 1f, RED.copy(a = 0.8f)))
         val placeholder = if (loggedIn) "Write a comment…" else "Log in to comment"
         val size = 12f
         val maxW = inputRect.width - 24f
         val text = if (inputText.isEmpty()) I18n.text(placeholder) else inputText
-        val color = if (inputText.isEmpty()) Theme.TEXT_TERTIARY else Theme.TEXT_PRIMARY
+        val color = if (inputText.isEmpty()) ui.colors.tertiary else ui.colors.text
         if (inputText.isEmpty()) {
             ui.text(ui.trim(text, maxW, size), inputRect.x + 12f, top + 15f, size, color)
         } else {
@@ -425,15 +425,15 @@ internal class CommentsPage(private val screen: MusicScreen) {
         // 字数（接近上限时变红）
         val count = I18n.format("%d/%d", inputText.length, MAX_COMMENT)
         ui.text(count, inputRect.right - ui.width(count, 9f) - 10f, top + 31f, 9f,
-            if (inputText.length >= MAX_COMMENT) RED else Theme.TEXT_TERTIARY)
+            if (inputText.length >= MAX_COMMENT) RED else ui.colors.tertiary)
 
         val enabled = loggedIn && !feed.sending && inputText.isNotBlank()
-        val fill = if (enabled) RED else Theme.TRACK
+        val fill = if (enabled) RED else ui.colors.track
         ui.card(sendRect, fill, 12f)
         val label = I18n.text(if (feed.sending) "Sending…" else "Send")
         ui.text(label, sendRect.x + (sendRect.width - ui.width(label, 12f, Theme.FONT_SEMIBOLD)) / 2f,
             sendRect.y + sendRect.height / 2f - 12f * 0.39f - 0.5f, 12f,
-            if (enabled) Theme.TEXT_PRIMARY else Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
+            if (enabled) ui.colors.text else ui.colors.tertiary, Theme.FONT_SEMIBOLD)
         ui.hits += sendRect to { if (enabled) send() }
     }
 
@@ -471,15 +471,15 @@ internal class CommentsPage(private val screen: MusicScreen) {
         }
         if (status != null && y + 8f < list.bottom) {
             val b = LayoutBounds(list.x, y + 4f, list.width, 32f)
-            ui.text(status, list.x + 8f, y + 12f, 12f, Theme.TEXT_SECONDARY)
+            ui.text(status, list.x + 8f, y + 12f, 12f, ui.colors.secondary)
             if (feed.failed) ui.hits += b.intersect(clip) to { load(feed) }
         }
         if (feed.status.isNotEmpty() && System.nanoTime() - feed.statusAt < 4_000_000_000L) {
             val text = I18n.message(feed.status)
             val h = 30f
             val b = LayoutBounds(list.x, list.bottom - h - 4f, list.width, h)
-            ui.ctx.drawGlass(b, STATUS_GLASS)
-            ui.text(ui.trim(text, b.width - 20f, 11f), b.x + 10f, b.y + h / 2f - 11f * 0.39f - 0.5f, 11f, Theme.TEXT_PRIMARY)
+            ui.panel(b, STATUS_GLASS)
+            ui.text(ui.trim(text, b.width - 20f, 11f), b.x + 10f, b.y + h / 2f - 11f * 0.39f - 0.5f, 11f, ui.colors.text)
         }
         ui.endClip()
         if (target >= maxScroll - 80f) loadMore()
@@ -499,34 +499,34 @@ internal class CommentsPage(private val screen: MusicScreen) {
         val textX = list.x + 44f
         val textW = list.width - 52f - SIDE_W
         val own = NeteaseApi.userId != 0L && comment.userId == NeteaseApi.userId
-        ui.text(ui.trim(comment.nickname.ifEmpty { "?" }, textW, 12f, Theme.FONT_MEDIUM), textX, y + 5f, 12f, Theme.TEXT_SECONDARY, Theme.FONT_MEDIUM)
-        body.forEachIndexed { n, line -> ui.text(line, textX, y + 24f + n * LINE_H, 12f, Theme.TEXT_PRIMARY) }
+        ui.text(ui.trim(comment.nickname.ifEmpty { "?" }, textW, 12f, Theme.FONT_MEDIUM), textX, y + 5f, 12f, ui.colors.secondary, Theme.FONT_MEDIUM)
+        body.forEachIndexed { n, line -> ui.text(line, textX, y + 24f + n * LINE_H, 12f, ui.colors.text) }
         if (comment.time > 0) {
-            ui.text(date.format(Date(comment.time)), textX, y + rowHeight - 18f, 9.5f, Theme.TEXT_TERTIARY)
+            ui.text(date.format(Date(comment.time)), textX, y + rowHeight - 18f, 9.5f, ui.colors.tertiary)
         }
 
         // 右侧：点赞 / 回复 / 删除
         val sideX = list.right - SIDE_W
         val likeB = LayoutBounds(sideX, y + 6f, 34f, 22f)
-        if (ui.hover(likeB)) ui.card(likeB, Theme.CARD_HOVER, 11f)
-        ui.icon("♥", likeB.x + 11f, likeB.y + 11f, 11f, if (comment.liked) RED else Theme.TEXT_TERTIARY)
+        if (ui.hover(likeB)) ui.card(likeB, ui.colors.hover, 11f)
+        ui.icon("♥", likeB.x + 11f, likeB.y + 11f, 11f, if (comment.liked) RED else ui.colors.tertiary)
         val countText = if (comment.likedCount > 9999) "9999+" else comment.likedCount.toString()
-        ui.text(countText, likeB.x + 20f, likeB.y + 5.5f, 9.5f, Theme.TEXT_TERTIARY)
+        ui.text(countText, likeB.x + 20f, likeB.y + 5.5f, 9.5f, ui.colors.tertiary)
         ui.hits += likeB.intersect(clip) to { toggleLike(comment) }
 
         val replyB = LayoutBounds(sideX, y + 30f, 40f, 18f)
-        ui.text(I18n.text("Reply"), replyB.x, replyB.y + 3f, 10f, if (ui.hover(replyB)) RED else Theme.TEXT_TERTIARY)
+        ui.text(I18n.text("Reply"), replyB.x, replyB.y + 3f, 10f, if (ui.hover(replyB)) RED else ui.colors.tertiary)
         ui.hits += replyB.intersect(clip) to { startReply(comment) }
 
         if (own) {
             val armed = armedDeleteId == comment.id
             val deleteB = LayoutBounds(sideX + 42f, y + 30f, 44f, 18f)
             val label = I18n.text(if (armed) "Click again" else "Delete")
-            ui.text(label, deleteB.x, deleteB.y + 3f, 10f, if (armed) RED else Theme.TEXT_TERTIARY)
+            ui.text(label, deleteB.x, deleteB.y + 3f, 10f, if (armed) RED else ui.colors.tertiary)
             ui.hits += deleteB.intersect(clip) to { deleteComment(comment) }
         }
 
-        ui.card(LayoutBounds(list.x, y + rowHeight - 1f, list.width, 1f), Theme.SEPARATOR, 0f)
+        ui.card(LayoutBounds(list.x, y + rowHeight - 1f, list.width, 1f), ui.colors.line, 0f)
     }
 
     /** 把评论正文按宽度折行；回复别人的评论在最前面加一行「回复 @某人」 */
@@ -569,11 +569,11 @@ internal class CommentsPage(private val screen: MusicScreen) {
             }
             keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> send()
             keyCode == Keys.BACK -> if (inputText.isNotEmpty()) inputText = inputText.dropLast(1)
-            DangoClient.platform.ctrlDown && keyCode == Keys.V -> {
-                val clip = DangoClient.platform.clipboard.replace(Regex("[\\r\\n]"), " ")
+            FancyClient.platform.ctrlDown && keyCode == Keys.V -> {
+                val clip = FancyClient.platform.clipboard.replace(Regex("[\\r\\n]"), " ")
                 inputText = (inputText + clip).take(MAX_COMMENT)
             }
-            DangoClient.platform.ctrlDown && keyCode == Keys.A -> inputText = ""
+            FancyClient.platform.ctrlDown && keyCode == Keys.A -> inputText = ""
             Keys.isAllowedChar(typedChar) -> if (inputText.length < MAX_COMMENT) inputText += typedChar
         }
         return true

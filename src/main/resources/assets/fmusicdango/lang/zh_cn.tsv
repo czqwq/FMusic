@@ -127,7 +127,7 @@ Log in to NetEase	登录网易云音乐
 Not playing	尚未播放
 Your playlists	你的歌单
 Recommended playlists	推荐歌单
-Welcome to Dango Music!	欢迎使用 Dango Music！
+Welcome to Fancy Music!	欢迎使用 Fancy Music！
 %d charts	%d 个排行榜
 Searching...	搜索中…
 Search failed: 	搜索失败：
@@ -247,7 +247,7 @@ QQ Music repeated a playlist page. Please retry.	QQ 音乐重复返回同一页�
 Please reopen the playlist and try again.	请重新打开歌单后重试。
 Log in to QQ Music to read your playlists.	请登录 QQ 音乐以读取你的歌单。
 This source is unavailable in this room. Create a new room with the updated mod.	此房间不支持该音源，请使用新版模组重新创建房间。
-This room requires a newer DangoMusic version.	此房间需要更新版本的 DangoMusic。
+This room requires a newer Fancy Music version.	此房间需要更新版本的 Fancy Music。
 Kugou listening parties are not available yet. Play a NetEase or QQ Music song first.	暂未支持酷狗一起听歌，请先播放网易云或 QQ 音乐歌曲。
 Everyone streams from their own music account. VIP and region permissions apply to each member.	每个人使用自己的音乐账号播放，会员和地区权限分别生效。
 QQ Music playback request failed. Please retry.	QQ 音乐播放请求失败，请重试。
@@ -292,7 +292,7 @@ GitHub releases	GitHub 发布
 New version available: 	发现新版本：
 You have 	当前版本 
 Copy download link	复制下载链接
-Dango Music update: 	Dango Music 有新版本：
+Fancy Music update: 	Fancy Music 有新版本：
 Copy the download link in the player's settings	可在播放器设置里复制下载链接
 Loaded %d of %d songs	已加载 %d / %d 首
 You are the host · everyone in the room can pick songs and control playback	你是房主，房间里的人都能切歌和控制播放
@@ -360,7 +360,7 @@ Cover gradient	封面渐变
 Rainbow	彩虹
 Rainbow speed	彩虹速度
 How fast the rainbow flows across the lyrics	彩虹在歌词上流动的快慢
-Pixel font, smooth font, or a .ttf / .otf font from config/dangomusic/fonts	原版像素字体、平滑字体，或者放进 config/dangomusic/fonts 文件夹的 .ttf / .otf 字体
+Pixel font, smooth font, or a .ttf / .otf font from config/fmusic/dango/fonts	原版像素字体、平滑字体，或者放进 config/fmusic/dango/fonts 文件夹的 .ttf / .otf 字体
 Pixel font	像素字体
 Top-left song info	左上角歌曲信息
 Show cover	显示封面
@@ -446,7 +446,7 @@ Could not load this artist. Please retry.	歌手信息加载失败，请重试
 Artist	歌手
 Songs	歌曲
 Show other players	显示其它播放器
-When Dango isn't playing, show the song from another app on Windows (Spotify, Apple Music…) with lyrics	Dango 没在放歌时，显示 Windows 上别的 App（Spotify、Apple Music 等）正在放的歌和歌词
+When Fancy Music isn't playing, show the song from another app on Windows (Spotify, Apple Music…) with lyrics	Fancy Music 没在放歌时，显示 Windows 上别的 App（Spotify、Apple Music 等）正在放的歌和歌词
 Other player lyrics offset	其它播放器歌词偏移
 Other apps report their progress a little late; positive moves lyrics later, negative earlier	别的 App 报的进度会晚一点；正数让歌词往后，负数往前
 Other players	其它播放器
@@ -789,7 +789,17 @@ Active: user directory	当前使用用户目录
 Copy login directory	复制凭证目录
 Unable to open credential storage	无法打开凭证存储目录
 Liquid glass background	液态玻璃背景
-Use the liquid glass background in the Dango player; off uses a solid gray background	开启时使用液态玻璃，关闭时使用纯灰背景
+Player appearance	播放器外观
+Change the player layout and background	切换播放器布局与背景
+Modern	现代
+Grayscale	灰度
+More playlists	更多歌单
+Created playlists	创建的歌单
+Saved playlists	收藏的歌单
+Album	专辑
+Liked	喜欢
+Back 5 seconds	后退 5 秒
+Forward 5 seconds	前进 5 秒
 Switch search API	切换搜索源
 Join a server to request songs	进入服务器后可以点歌
 Update FMusic on the server for queue and votes	更新服务端 FMusic 后可查看队列和投票
