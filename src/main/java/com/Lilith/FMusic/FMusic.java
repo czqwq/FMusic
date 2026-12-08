@@ -19,7 +19,7 @@ public class FMusic {
     // Tech support version for GTNH
     // Thx 4 Color_yr
 
-    public static final String MODID = "FMusic"; //Do you know that? The FMusic internal name called "Fuck Music"
+    public static final String MODID = "FMusic"; // Do you know that? The FMusic internal name called "Fuck Music"
     public static final Logger LOG = LogManager.getLogger(MODID);
 
     @SidedProxy(clientSide = "com.Lilith.FMusic.ClientProxy", serverSide = "com.Lilith.FMusic.CommonProxy")

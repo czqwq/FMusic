@@ -848,8 +848,10 @@ public final class KugouClient {
             params.put("ssa_flag", "is_fromtrack");
             params.put("version", String.valueOf(KugouCrypto.URL_CLIENT_VER));
             params.put("page_id", "151369488");
-            params.put("quality", quality == com.Lilith.FMusic.network.PointSongQuality.LOSSLESS ? "flac"
-                : quality == com.Lilith.FMusic.network.PointSongQuality.HIGH ? "320" : "128");
+            params.put(
+                "quality",
+                quality == com.Lilith.FMusic.network.PointSongQuality.LOSSLESS ? "flac"
+                    : quality == com.Lilith.FMusic.network.PointSongQuality.HIGH ? "320" : "128");
             params.put("album_audio_id", String.valueOf(Math.max(known.albumAudioIdNumber(), 0)));
             params.put("behavior", "play");
             params.put("pid", "2");
@@ -929,10 +931,14 @@ public final class KugouClient {
         if (bitrate > 0 && bitrate < 1000) bitrate *= 1000L;
         boolean lossless = "flac".equalsIgnoreCase(format);
         switch (quality) {
-            case STANDARD: return !lossless && bitrate > 0 && bitrate < 192000L;
-            case HIGH: return !lossless && bitrate >= 256000L;
-            case LOSSLESS: return lossless;
-            default: return false;
+            case STANDARD:
+                return !lossless && bitrate > 0 && bitrate < 192000L;
+            case HIGH:
+                return !lossless && bitrate >= 256000L;
+            case LOSSLESS:
+                return lossless;
+            default:
+                return false;
         }
     }
 

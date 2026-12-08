@@ -34,14 +34,14 @@ import org.apache.logging.log4j.Logger;
 import com.Lilith.FMusic.Config;
 import com.Lilith.FMusic.client.core.objs.ConfigObj;
 import com.Lilith.FMusic.client.core.render.HudGlState;
+import com.Lilith.FMusic.client.pointsong.PointSongSettings;
+import com.Lilith.FMusic.client.pointsong.PointSongState;
 import com.Lilith.FMusic.codec.CommandType;
 import com.Lilith.FMusic.codec.HudPosObj;
 import com.Lilith.FMusic.codec.MusicPack;
 import com.Lilith.FMusic.codec.MusicPacketCodec;
-import com.Lilith.FMusic.network.PointSongQuality;
 import com.Lilith.FMusic.network.PointSongChannel;
-import com.Lilith.FMusic.client.pointsong.PointSongSettings;
-import com.Lilith.FMusic.client.pointsong.PointSongState;
+import com.Lilith.FMusic.network.PointSongQuality;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 
@@ -319,11 +319,12 @@ public class FMusicCore {
 
     public static synchronized void syncPointSongQuality() {
         if (pointSongBaseUrl == null || player == null) return;
-        requestedQuality = PointSongSettings.INSTANCE.getValues().getQuality();
+        requestedQuality = PointSongSettings.INSTANCE.getValues()
+            .getQuality();
         long serial = ++qualitySerial;
-        if (requestedQuality == PointSongQuality.SERVER
-            || !PointSongState.INSTANCE.getPanel()) {
-            if (!pointSongBaseUrl.equals(pointSongActiveUrl)) player.replaceStream(pointSongBaseUrl, pointSongBaseUrl, pointSongBaseHeaders);
+        if (requestedQuality == PointSongQuality.SERVER || !PointSongState.INSTANCE.getPanel()) {
+            if (!pointSongBaseUrl.equals(pointSongActiveUrl))
+                player.replaceStream(pointSongBaseUrl, pointSongBaseUrl, pointSongBaseHeaders);
             pointSongActiveUrl = pointSongBaseUrl;
             actualQuality = PointSongQuality.SERVER;
             qualityRequestedAt = 0;
@@ -335,7 +336,8 @@ public class FMusicCore {
 
     public static synchronized PointSongQuality pointSongQuality() {
         if (pointSongBaseUrl == null) return null;
-        if (qualityRequestedAt != 0 && System.nanoTime() - qualityRequestedAt < TimeUnit.SECONDS.toNanos(12)) return null;
+        if (qualityRequestedAt != 0 && System.nanoTime() - qualityRequestedAt < TimeUnit.SECONDS.toNanos(12))
+            return null;
         return actualQuality;
     }
 

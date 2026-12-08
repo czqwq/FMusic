@@ -129,7 +129,9 @@ public class FragmentedM4ADecoder implements IDecoder {
     }
 
     private void closeOwned() {
-        try { file.close(); } catch (IOException ignored) {}
+        try {
+            file.close();
+        } catch (IOException ignored) {}
         if (ownedTemp != null && ownedTemp.exists() && !ownedTemp.delete()) ownedTemp.deleteOnExit();
     }
 

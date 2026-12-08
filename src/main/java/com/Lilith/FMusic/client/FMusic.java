@@ -50,7 +50,10 @@ public class FMusic implements FMusicBridge {
 
     public static final Logger LOGGER = LogManager.getLogger("FMusic Client");
     public static SoundSystem sound;
-    private final KeyBinding pointSongKey = new KeyBinding("key.fmusic.open_pointsong", Keyboard.KEY_F8, "key.categories.fmusic");
+    private final KeyBinding pointSongKey = new KeyBinding(
+        "key.fmusic.open_pointsong",
+        Keyboard.KEY_F8,
+        "key.categories.fmusic");
 
     public static void runMain(Runnable runnable) {
         FMLClientHandler.instance()
@@ -97,7 +100,9 @@ public class FMusic implements FMusicBridge {
 
     public void preload(final FMLPreInitializationEvent evt) {
         ClientRegistry.registerKeyBinding(pointSongKey);
-        PointSongSettings.INSTANCE.load(evt.getModConfigurationDirectory().toPath());
+        PointSongSettings.INSTANCE.load(
+            evt.getModConfigurationDirectory()
+                .toPath());
         MinecraftForge.EVENT_BUS.register(this);
         FMLCommonHandler.instance()
             .bus()

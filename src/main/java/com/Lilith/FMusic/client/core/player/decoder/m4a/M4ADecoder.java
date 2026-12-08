@@ -83,8 +83,10 @@ public class M4ADecoder implements IDecoder {
         this.container = container;
         try {
             if (container.getMovie() != null) {
-                for (Track candidate : container.getMovie().getTracks()) {
-                    if (!(candidate instanceof AudioTrack) || candidate.getCodec() != AudioTrack.AudioCodec.AAC) continue;
+                for (Track candidate : container.getMovie()
+                    .getTracks()) {
+                    if (!(candidate instanceof AudioTrack) || candidate.getCodec() != AudioTrack.AudioCodec.AAC)
+                        continue;
                     byte[] config = candidate.getDecoderSpecificInfo();
                     if (config == null || config.length == 0) continue;
                     decoder = new AacPcmDecoder(config);

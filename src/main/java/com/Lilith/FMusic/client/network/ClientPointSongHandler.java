@@ -3,9 +3,9 @@ package com.Lilith.FMusic.client.network;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import com.Lilith.FMusic.dango.music.PointSongBridge;
 import com.Lilith.FMusic.client.core.FMusicCore;
 import com.Lilith.FMusic.client.pointsong.PointSongState;
+import com.Lilith.FMusic.dango.music.PointSongBridge;
 import com.Lilith.FMusic.network.PointSongChannel;
 
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;

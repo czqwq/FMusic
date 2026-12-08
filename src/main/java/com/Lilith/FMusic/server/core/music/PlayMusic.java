@@ -1,7 +1,6 @@
 package com.Lilith.FMusic.server.core.music;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -169,7 +168,10 @@ public class PlayMusic {
             synchronized (playList) {
                 for (int i = 0; i < playList.size(); i++) {
                     SongInfoObj song = playList.get(i);
-                    if (song.getApi().equalsIgnoreCase(vote.getApi()) && song.getId().equalsIgnoreCase(vote.getId())) {
+                    if (song.getApi()
+                        .equalsIgnoreCase(vote.getApi())
+                        && song.getId()
+                            .equalsIgnoreCase(vote.getId())) {
                         playList.add(0, playList.remove(i));
                         moved = true;
                         break;

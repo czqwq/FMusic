@@ -26,8 +26,11 @@ final class AacPcmDecoder {
         int frequency = sample.getSampleRate();
         int count = sample.getChannels();
         byte[] data = sample.getData();
-        if (frequency <= 0 || count < 1 || count > 2 || sample.getBitsPerSample() != 16
-            || data.length == 0 || data.length % (count * 2) != 0) {
+        if (frequency <= 0 || count < 1
+            || count > 2
+            || sample.getBitsPerSample() != 16
+            || data.length == 0
+            || data.length % (count * 2) != 0) {
             throw new IOException("Invalid or unsupported AAC PCM output");
         }
         if (rate != 0 && (rate != frequency || channels != count)) {

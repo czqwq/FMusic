@@ -1,10 +1,10 @@
 package com.Lilith.FMusic.server.core.music;
 
-import java.util.HashMap;
-import java.util.Map;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 import com.Lilith.FMusic.codec.KtvLyricObj;

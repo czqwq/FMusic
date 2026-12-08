@@ -168,13 +168,22 @@ public class NetiApiMain implements IMusicApi {
     public String getPlayUrl(String id, com.Lilith.FMusic.network.PointSongQuality quality) {
         String level;
         switch (quality) {
-            case STANDARD: level = "standard"; break;
-            case HIGH: level = "exhigh"; break;
-            case LOSSLESS: level = "lossless"; break;
-            default: return null;
+            case STANDARD:
+                level = "standard";
+                break;
+            case HIGH:
+                level = "exhigh";
+                break;
+            case LOSSLESS:
+                level = "lossless";
+                break;
+            default:
+                return null;
         }
-        TrialInfoObj result = resolvePlayUrl(id, level, quality == com.Lilith.FMusic.network.PointSongQuality.LOSSLESS
-            ? "flac" : "aac");
+        TrialInfoObj result = resolvePlayUrl(
+            id,
+            level,
+            quality == com.Lilith.FMusic.network.PointSongQuality.LOSSLESS ? "flac" : "aac");
         return result == null ? null : result.getFullQualityUrl(quality);
     }
 

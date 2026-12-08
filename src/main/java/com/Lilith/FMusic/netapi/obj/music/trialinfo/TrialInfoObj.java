@@ -49,10 +49,14 @@ class song {
 
     boolean matches(PointSongQuality quality) {
         switch (quality) {
-            case STANDARD: return "standard".equalsIgnoreCase(level) || (br > 0 && br < 192000);
-            case HIGH: return "exhigh".equalsIgnoreCase(level) || (br >= 256000 && !"flac".equalsIgnoreCase(type));
-            case LOSSLESS: return "flac".equalsIgnoreCase(type);
-            default: return false;
+            case STANDARD:
+                return "standard".equalsIgnoreCase(level) || (br > 0 && br < 192000);
+            case HIGH:
+                return "exhigh".equalsIgnoreCase(level) || (br >= 256000 && !"flac".equalsIgnoreCase(type));
+            case LOSSLESS:
+                return "flac".equalsIgnoreCase(type);
+            default:
+                return false;
         }
     }
 

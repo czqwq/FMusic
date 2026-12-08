@@ -198,7 +198,9 @@ public final class PointSongChannel {
         FMLEventChannel bus = channel;
         if (bus == null) return;
         try {
-            ByteBuf buf = Unpooled.buffer().writeByte(PROTOCOL).writeByte(TYPE_STATE_REQUEST);
+            ByteBuf buf = Unpooled.buffer()
+                .writeByte(PROTOCOL)
+                .writeByte(TYPE_STATE_REQUEST);
             buf.writeLong(lyricRevision);
             bus.sendToServer(packet(buf, Side.SERVER));
         } catch (RuntimeException e) {
@@ -211,16 +213,21 @@ public final class PointSongChannel {
         if (bus == null) return;
         try {
             ByteBuf buf = Unpooled.buffer();
-            buf.writeByte(PROTOCOL); buf.writeByte(TYPE_ACTION_REQUEST); buf.writeByte(action);
+            buf.writeByte(PROTOCOL);
+            buf.writeByte(TYPE_ACTION_REQUEST);
+            buf.writeByte(action);
             writeString(buf, apiId == null ? "" : apiId);
             writeString(buf, musicId == null ? "" : musicId);
             bus.sendToServer(packet(buf, Side.SERVER));
-        } catch (Throwable t) { LOGGER.warn("[PointSong] failed to send action request", t); }
+        } catch (Throwable t) {
+            LOGGER.warn("[PointSong] failed to send action request", t);
+        }
     }
 
     public static byte[] trackKey(String url) {
         try {
-            return MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));
+            return MessageDigest.getInstance("SHA-256")
+                .digest(url.getBytes(StandardCharsets.UTF_8));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
@@ -230,8 +237,12 @@ public final class PointSongChannel {
         FMLEventChannel bus = channel;
         if (bus == null) return;
         try {
-            ByteBuf buf = Unpooled.buffer().writeByte(PROTOCOL).writeByte(TYPE_QUALITY_REQUEST);
-            buf.writeLong(serial).writeByte(quality.ordinal()).writeBytes(trackKey(originalUrl));
+            ByteBuf buf = Unpooled.buffer()
+                .writeByte(PROTOCOL)
+                .writeByte(TYPE_QUALITY_REQUEST);
+            buf.writeLong(serial)
+                .writeByte(quality.ordinal())
+                .writeBytes(trackKey(originalUrl));
             bus.sendToServer(packet(buf, Side.SERVER));
         } catch (RuntimeException e) {
             LOGGER.warn("[PointSong] failed to request audio quality", e);
@@ -242,7 +253,10 @@ public final class PointSongChannel {
         FMLEventChannel bus = channel;
         if (bus == null || player == null) return;
         try {
-            ByteBuf buf = Unpooled.buffer().writeByte(PROTOCOL).writeByte(TYPE_QUALITY_RESULT).writeLong(serial);
+            ByteBuf buf = Unpooled.buffer()
+                .writeByte(PROTOCOL)
+                .writeByte(TYPE_QUALITY_RESULT)
+                .writeLong(serial);
             writeString(buf, url == null ? "" : url);
             Map<String, String> safe = PlayHeaders.sanitize(headers);
             buf.writeInt(safe.size());
@@ -260,18 +274,27 @@ public final class PointSongChannel {
         FMLEventChannel bus = channel;
         if (bus == null || player == null || snapshot == null) return;
         try {
-            ByteBuf buf = Unpooled.buffer(); buf.writeByte(PROTOCOL); buf.writeByte(TYPE_STATE);
+            ByteBuf buf = Unpooled.buffer();
+            buf.writeByte(PROTOCOL);
+            buf.writeByte(TYPE_STATE);
             buf.writeBoolean(snapshot.current != null);
             if (snapshot.current != null) writeItem(buf, snapshot.current);
-            buf.writeLong(snapshot.positionMs); buf.writeLong(snapshot.durationMs);
+            buf.writeLong(snapshot.positionMs);
+            buf.writeLong(snapshot.durationMs);
             List<Item> queue = snapshot.queue == null ? Collections.emptyList() : snapshot.queue;
             buf.writeInt(Math.min(queue.size(), 256));
             for (int i = 0; i < queue.size() && i < 256; i++) writeItem(buf, queue.get(i));
-            Vote vote = snapshot.vote; buf.writeBoolean(vote != null);
+            Vote vote = snapshot.vote;
+            buf.writeBoolean(vote != null);
             if (vote != null) {
-                buf.writeByte(vote.type); writeString(buf, vote.api); writeString(buf, vote.id);
-                writeString(buf, vote.sender); buf.writeInt(vote.agree); buf.writeInt(vote.need);
-                buf.writeInt(vote.remain); buf.writeInt(vote.queued);
+                buf.writeByte(vote.type);
+                writeString(buf, vote.api);
+                writeString(buf, vote.id);
+                writeString(buf, vote.sender);
+                buf.writeInt(vote.agree);
+                buf.writeInt(vote.need);
+                buf.writeInt(vote.remain);
+                buf.writeInt(vote.queued);
             }
             buf.writeLong(snapshot.lyricRevision);
             buf.writeBoolean(snapshot.lyrics != null);
@@ -294,17 +317,24 @@ public final class PointSongChannel {
                 buf.setInt(countAt, count);
             }
             bus.sendTo(packet(buf, Side.CLIENT), player);
-        } catch (Throwable t) { LOGGER.warn("[PointSong] failed to send state", t); }
+        } catch (Throwable t) {
+            LOGGER.warn("[PointSong] failed to send state", t);
+        }
     }
 
     public static void sendActionResult(EntityPlayerMP player, String status, String message) {
         FMLEventChannel bus = channel;
         if (bus == null || player == null) return;
         try {
-            ByteBuf buf = Unpooled.buffer(); buf.writeByte(PROTOCOL); buf.writeByte(TYPE_ACTION_RESULT);
-            writeString(buf, status); writeString(buf, message);
+            ByteBuf buf = Unpooled.buffer();
+            buf.writeByte(PROTOCOL);
+            buf.writeByte(TYPE_ACTION_RESULT);
+            writeString(buf, status);
+            writeString(buf, message);
             bus.sendTo(packet(buf, Side.CLIENT), player);
-        } catch (Throwable t) { LOGGER.warn("[PointSong] failed to send action result", t); }
+        } catch (Throwable t) {
+            LOGGER.warn("[PointSong] failed to send action result", t);
+        }
     }
 
     private static void writeItem(ByteBuf buf, Item item) {
@@ -378,14 +408,21 @@ public final class PointSongChannel {
                     return message;
                 case TYPE_STATE:
                     message.current = buf.readBoolean() ? readItem(buf) : null;
-                    message.positionMs = buf.readLong(); message.durationMs = buf.readLong();
-                    int queueCount = readCount(buf, 256); message.queue = new ArrayList<Item>(queueCount);
+                    message.positionMs = buf.readLong();
+                    message.durationMs = buf.readLong();
+                    int queueCount = readCount(buf, 256);
+                    message.queue = new ArrayList<Item>(queueCount);
                     for (int i = 0; i < queueCount; i++) message.queue.add(readItem(buf));
                     if (buf.readBoolean()) {
-                        message.vote = new Vote(); message.vote.type = buf.readByte();
-                        message.vote.api = readString(buf); message.vote.id = readString(buf);
-                        message.vote.sender = readString(buf); message.vote.agree = buf.readInt();
-                        message.vote.need = buf.readInt(); message.vote.remain = buf.readInt(); message.vote.queued = buf.readInt();
+                        message.vote = new Vote();
+                        message.vote.type = buf.readByte();
+                        message.vote.api = readString(buf);
+                        message.vote.id = readString(buf);
+                        message.vote.sender = readString(buf);
+                        message.vote.agree = buf.readInt();
+                        message.vote.need = buf.readInt();
+                        message.vote.remain = buf.readInt();
+                        message.vote.queued = buf.readInt();
                     }
                     message.lyricRevision = buf.readLong();
                     if (buf.readBoolean()) {
@@ -397,11 +434,14 @@ public final class PointSongChannel {
                     }
                     return message;
                 case TYPE_ACTION_REQUEST:
-                    if (buf.readableBytes() < 1) return null; message.action = buf.readByte();
-                    message.apiId = readString(buf); message.musicId = readString(buf);
+                    if (buf.readableBytes() < 1) return null;
+                    message.action = buf.readByte();
+                    message.apiId = readString(buf);
+                    message.musicId = readString(buf);
                     return message.apiId == null || message.musicId == null ? null : message;
                 case TYPE_ACTION_RESULT:
-                    message.status = readString(buf); message.message = readString(buf);
+                    message.status = readString(buf);
+                    message.message = readString(buf);
                     return message.status == null || message.message == null ? null : message;
                 case TYPE_QUALITY_REQUEST:
                     message.serial = buf.readLong();
@@ -469,14 +509,21 @@ public final class PointSongChannel {
 
     private static int readCount(ByteBuf buf, int max) {
         if (buf.readableBytes() < 4) throw new IllegalArgumentException("missing count");
-        int count = buf.readInt(); if (count < 0 || count > max) throw new IllegalArgumentException("bad count");
+        int count = buf.readInt();
+        if (count < 0 || count > max) throw new IllegalArgumentException("bad count");
         return count;
     }
 
     private static Item readItem(ByteBuf buf) {
-        Item item = new Item(); item.api = readString(buf); item.id = readString(buf); item.name = readString(buf);
-        item.author = readString(buf); item.requester = readString(buf); item.lengthMs = buf.readLong();
-        if (item.api == null || item.id == null || item.name == null || item.author == null || item.requester == null) throw new IllegalArgumentException("bad item");
+        Item item = new Item();
+        item.api = readString(buf);
+        item.id = readString(buf);
+        item.name = readString(buf);
+        item.author = readString(buf);
+        item.requester = readString(buf);
+        item.lengthMs = buf.readLong();
+        if (item.api == null || item.id == null || item.name == null || item.author == null || item.requester == null)
+            throw new IllegalArgumentException("bad item");
         return item;
     }
 
@@ -513,23 +560,49 @@ public final class PointSongChannel {
     }
 
     public static class Item {
-        public String api, id, name, author, requester; public long lengthMs;
+
+        public String api, id, name, author, requester;
+        public long lengthMs;
+
         public Item() {}
+
         public Item(String api, String id, String name, String author, String requester, long lengthMs) {
-            this.api = api; this.id = id; this.name = name; this.author = author; this.requester = requester; this.lengthMs = lengthMs;
+            this.api = api;
+            this.id = id;
+            this.name = name;
+            this.author = author;
+            this.requester = requester;
+            this.lengthMs = lengthMs;
         }
     }
+
     public static class Vote {
-        public byte type; public String api, id, sender; public int agree, need, remain, queued;
+
+        public byte type;
+        public String api, id, sender;
+        public int agree, need, remain, queued;
     }
+
     public static class LyricLine {
-        public long start; public String lyric, translation;
+
+        public long start;
+        public String lyric, translation;
+
         public LyricLine() {}
-        public LyricLine(long start, String lyric, String translation) { this.start = start; this.lyric = lyric; this.translation = translation; }
+
+        public LyricLine(long start, String lyric, String translation) {
+            this.start = start;
+            this.lyric = lyric;
+            this.translation = translation;
+        }
     }
+
     public static class Snapshot {
-        public Item current; public long positionMs, durationMs, lyricRevision;
-        public List<Item> queue; public Vote vote;
+
+        public Item current;
+        public long positionMs, durationMs, lyricRevision;
+        public List<Item> queue;
+        public Vote vote;
         public List<LyricLine> lyrics;
     }
 }

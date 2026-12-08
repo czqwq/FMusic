@@ -49,6 +49,7 @@ import com.Lilith.FMusic.client.core.player.decoder.m4a.mp4.boxes.impl.Progressi
 public class MP4Container {
 
     public static final class RandomAccessRequired extends IOException {
+
         public RandomAccessRequired() {
             super("MP4 media data precedes the sample table");
         }

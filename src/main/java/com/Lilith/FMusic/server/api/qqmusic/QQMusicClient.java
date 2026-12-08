@@ -581,8 +581,10 @@ public class QQMusicClient {
     static String getQualityUrl(String id, com.Lilith.FMusic.network.PointSongQuality quality) {
         if (quality == com.Lilith.FMusic.network.PointSongQuality.STANDARD) return getPlayUrl(id);
         QQSong song = getSong(id);
-        if (quality == com.Lilith.FMusic.network.PointSongQuality.HIGH) return requestPlayUrl(song, "M800", ".mp3", true);
-        if (quality == com.Lilith.FMusic.network.PointSongQuality.LOSSLESS) return requestPlayUrl(song, "F000", ".flac", true);
+        if (quality == com.Lilith.FMusic.network.PointSongQuality.HIGH)
+            return requestPlayUrl(song, "M800", ".mp3", true);
+        if (quality == com.Lilith.FMusic.network.PointSongQuality.LOSSLESS)
+            return requestPlayUrl(song, "F000", ".flac", true);
         return null;
     }
 

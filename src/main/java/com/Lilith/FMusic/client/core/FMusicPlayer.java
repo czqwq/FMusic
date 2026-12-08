@@ -38,8 +38,8 @@ import com.Lilith.FMusic.client.core.player.decoder.m4a.mp4.MP4Container;
 import com.Lilith.FMusic.client.core.player.decoder.mp3.Mp3Decoder;
 import com.Lilith.FMusic.client.core.player.decoder.ogg.OggDecoder;
 import com.Lilith.FMusic.client.network.LocalMediaClient;
-import com.Lilith.FMusic.codec.PlayHeaders;
 import com.Lilith.FMusic.client.pointsong.PointSongAudio;
+import com.Lilith.FMusic.codec.PlayHeaders;
 import com.Lilith.FMusic.dango.music.AudioOutput;
 import com.Lilith.FMusic.server.core.FMusic;
 
@@ -251,7 +251,9 @@ public class FMusicPlayer extends InputStream {
             totalLength = contentLength;
         }
         if (local > 0 && (statusCode != 206 || response.getFirstHeader("Content-Range") == null
-            || !response.getFirstHeader("Content-Range").getValue().startsWith("bytes " + local + "-"))) {
+            || !response.getFirstHeader("Content-Range")
+                .getValue()
+                .startsWith("bytes " + local + "-"))) {
             // 服务器忽略 Range 返回全量: 继续读会从头播放 (卡开头音), 拒绝并交由上层处理
             throw new IOException("server did not honor the Range offset, local=" + local);
         }
@@ -380,7 +382,8 @@ public class FMusicPlayer extends InputStream {
                     finishTask(task);
                 }
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+                Thread.currentThread()
+                    .interrupt();
                 return;
             }
         }
@@ -403,10 +406,10 @@ public class FMusicPlayer extends InputStream {
             decoder = new OggDecoder(this);
         } else if ((headRead >= 3 && head[0] == 'I' && head[1] == 'D' && head[2] == '3')
             || (headRead >= 2 && head[0] == (byte) 0xFF && (head[1] & 0xE0) == 0xE0)) {
-            decoder = new Mp3Decoder(this);
-        } else {
-            throw new IOException("Unrecognized audio container");
-        }
+                decoder = new Mp3Decoder(this);
+            } else {
+                throw new IOException("Unrecognized audio container");
+            }
 
         if (!decoder.set()) throw new IOException("Unsupported audio stream");
         if (isCancelled(task)) return;
@@ -417,14 +420,15 @@ public class FMusicPlayer extends InputStream {
         }
         PointSongAudio.Routing routing = PointSongAudio.routing();
         int bufferMs = (int) Math.max(200L, Math.min(2000L, FMusicCore.config.queueSize * 10L));
-        AudioOutput output = PointSongAudio.open(task.outputRetries >= 2 ? new PointSongAudio.Routing(0, "") : routing,
-            rate, channels, bufferMs);
+        AudioOutput output = PointSongAudio
+            .open(task.outputRetries >= 2 ? new PointSongAudio.Routing(0, "") : routing, rate, channels, bufferMs);
         try {
             int seek;
             synchronized (lock) {
                 if (isCancelled(task)) return;
                 long elapsed = !frozen && (task.syncPosition || fragmentFile != null)
-                    ? TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - task.positionAtNanos) : 0L;
+                    ? TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - task.positionAtNanos)
+                    : 0L;
                 seek = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, task.time + elapsed));
                 task.time = seek;
                 task.positionAtNanos = System.nanoTime();
@@ -504,7 +508,9 @@ public class FMusicPlayer extends InputStream {
             BuffPack pcm;
             try {
                 pcm = decoder.decodeFrame();
-                if (pcm != null && (pcm.buff == null || pcm.len < 0 || pcm.len > pcm.buff.length || pcm.len % (2 * channels) != 0)) {
+                if (pcm != null && (pcm.buff == null || pcm.len < 0
+                    || pcm.len > pcm.buff.length
+                    || pcm.len % (2 * channels) != 0)) {
                     throw new IOException("Decoder returned an invalid PCM block");
                 }
                 decodeErrorCount = 0;
@@ -558,7 +564,8 @@ public class FMusicPlayer extends InputStream {
     }
 
     private boolean fallbackToBroadcast(PlayTaskObj task) {
-        if (task.url.equals(task.originalUrl) || !replaceStream(task.originalUrl, task.originalUrl, task.originalHeaders)) {
+        if (task.url.equals(task.originalUrl)
+            || !replaceStream(task.originalUrl, task.originalUrl, task.originalHeaders)) {
             return false;
         }
         FMusicCore.pointSongVariantFailed(task.url);
@@ -594,7 +601,8 @@ public class FMusicPlayer extends InputStream {
     }
 
     public void tick() {
-        frozen = Config.pauseAtFreeze && Minecraft.getMinecraft().isGamePaused();
+        frozen = Config.pauseAtFreeze && Minecraft.getMinecraft()
+            .isGamePaused();
         FMusic.frozen = frozen;
     }
 
