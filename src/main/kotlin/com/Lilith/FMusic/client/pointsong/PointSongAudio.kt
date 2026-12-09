@@ -78,7 +78,7 @@ internal object PointSongAudio {
           val devices = snapshot.devices.map { Device(it.key, it.label.substringAfter(':')) }
           Options(
               listOf(defaultDevice) + devices,
-              if (snapshot.loading) "Detecting output devices?" else snapshot.error,
+              if (snapshot.loading) "Detecting output devices..." else snapshot.error,
           )
         }
         else -> Options(listOf(defaultDevice))
@@ -108,7 +108,7 @@ internal object PointSongAudio {
             }
         activeOutput =
             if (route.device.isEmpty()) label(route.mode)
-            else "${label(route.mode)} ? ${deviceLabel(route)}"
+            else "${label(route.mode)} · ${deviceLabel(route)}"
         log.info("FMusic PCM output: {}", activeOutput)
         return output
       } catch (e: Exception) {

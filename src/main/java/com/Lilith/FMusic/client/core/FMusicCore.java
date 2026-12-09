@@ -346,7 +346,11 @@ public class FMusicCore {
         qualityRequestedAt = 0;
         boolean variant = !message.url.isEmpty();
         String url = variant ? message.url : pointSongBaseUrl;
-        if (player.replaceStream(pointSongBaseUrl, url, variant ? message.headers : pointSongBaseHeaders)) {
+        if (player.replaceStream(
+            pointSongBaseUrl,
+            url,
+            variant ? message.headers : pointSongBaseHeaders,
+            message.positionMs)) {
             pointSongActiveUrl = url;
             actualQuality = variant ? requestedQuality : PointSongQuality.SERVER;
         }

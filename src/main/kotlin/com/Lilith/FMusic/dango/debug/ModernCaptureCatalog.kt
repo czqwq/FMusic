@@ -46,18 +46,19 @@ internal class ModernCaptureCatalog {
     )
 
     fun seedCovers() {
-        tracks.forEachIndexed { i, track -> CoverCache.seedCapture("t:${track.key}", artwork(i)) }
-        CoverCache.seedCapture("t:${newSong.key}", artwork(1))
+        val latest = tracks.first()
+        CoverCache.seedCapture("t:${latest.key}", artwork(0, Color(0x6A8977)), large = true)
+        tracks.drop(1).forEachIndexed { i, track -> CoverCache.seedCapture("t:${track.key}", artwork(i + 1)) }
+        CoverCache.seedCapture("t:${newSong.key}", artwork(1), large = true)
         (playlists + recommendations + charts).forEachIndexed { i, p ->
             CoverCache.seedCapture("p:${p.id}", artwork(i + 3))
         }
     }
 
-    private fun artwork(index: Int): BufferedImage {
+    private fun artwork(index: Int, color: Color = Color(hues[index % hues.size])): BufferedImage {
         val side = 224
         val image = BufferedImage(side, side, BufferedImage.TYPE_INT_ARGB)
         val g = image.createGraphics()
-        val color = Color(hues[index % hues.size])
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
         g.paint = GradientPaint(0f, 0f, color.brighter(), side.toFloat(), side.toFloat(), color.darker())
         g.fillRect(0, 0, side, side)

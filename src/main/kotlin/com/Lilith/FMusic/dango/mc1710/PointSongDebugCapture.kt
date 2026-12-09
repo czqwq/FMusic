@@ -1,6 +1,7 @@
 package com.Lilith.FMusic.dango.mc1710
 
 import com.Lilith.FMusic.client.core.FMusicCore
+import com.Lilith.FMusic.client.core.player.decoder.flac.FlacDecoder
 import com.Lilith.FMusic.client.core.player.decoder.m4a.M4ADecoder
 import com.Lilith.FMusic.client.pointsong.PointSongAudio
 import com.Lilith.FMusic.client.pointsong.PointSongScreen
@@ -10,6 +11,7 @@ import com.Lilith.FMusic.dango.FancyMusic
 import com.Lilith.FMusic.dango.debug.FancyCaptureSample
 import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 import com.Lilith.FMusic.dango.music.AudioDecoder
+import com.Lilith.FMusic.dango.music.AudioOutputMode
 import com.Lilith.FMusic.dango.music.CatalogSearchResult
 import com.Lilith.FMusic.dango.music.MusicPlayer
 import com.Lilith.FMusic.dango.music.MusicSource
@@ -21,6 +23,7 @@ import com.Lilith.FMusic.network.PointSongQuality
 import com.Lilith.FMusic.server.core.FMusic
 import com.Lilith.FMusic.server.core.IMusicApi
 import com.Lilith.FMusic.server.core.music.LyricSave
+import com.Lilith.FMusic.server.core.music.PlayMusic
 import com.Lilith.FMusic.server.core.objs.config.ConfigObj
 import com.Lilith.FMusic.server.core.objs.music.LyricItemObj
 import com.Lilith.FMusic.server.core.objs.music.SearchPageObj
@@ -56,6 +59,8 @@ internal class PointSongDebugCapture(private val destination: Path) {
     private lateinit var codecChecks: CompletableFuture<List<String>>
     private var http: HttpServer? = null
     private val variantDownloads = AtomicInteger()
+    private var variantDurationMs = 0L
+    private var qualitySwitchPosition = 0L
     private val names = listOf("Evening signal", "Paper constellations", "First train north")
     private val tracks = (1..22).map { index ->
         NeteaseTrack(index.toLong(), names.getOrElse(index - 1) { "Harbour sessions, track $index" },
@@ -65,6 +70,7 @@ internal class PointSongDebugCapture(private val destination: Path) {
     private var originalVolume = 0f
     private var originalSource = MusicSource.NETEASE
     private var originalAppearance: PlayerAppearance? = null
+    private var originalPauseOnLostFocus: Boolean? = null
 
     @SubscribeEvent
     fun tick(event: TickEvent.ClientTickEvent) {
@@ -73,11 +79,13 @@ internal class PointSongDebugCapture(private val destination: Path) {
         try {
             if (deadline == 0L) deadline = System.nanoTime() + 170_000_000_000L
             check(System.nanoTime() < deadline) {
-                "Stage $stage timed out. current=${PointSongState.snapshot.current?.id} queue=${PointSongState.snapshot.queue.map { it.id }} output=${PointSongAudio.activeOutput} status=${PointSongState.status}"
+                "Stage $stage timed out. screen=${mc.currentScreen?.javaClass?.simpleName} current=${PointSongState.snapshot.current?.id} queue=${PointSongState.snapshot.queue.map { it.id }} output=${PointSongAudio.activeOutput} status=${PointSongState.status}"
             }
             when (stage) {
                 0 -> {
                     if (!LegacyPlatform.inMainMenu) return
+                    originalPauseOnLostFocus = mc.gameSettings.pauseOnLostFocus
+                    mc.gameSettings.pauseOnLostFocus = false
                     fixtures = Paths.get(requireNotNull(System.getenv("FMUSIC_POINT_SONG_FIXTURES")))
                     codecChecks = CompletableFuture.supplyAsync(::checkDecoders)
                     check(ConfigObj.make().vote != null) { "New server configs must include vote settings" }
@@ -85,7 +93,10 @@ internal class PointSongDebugCapture(private val destination: Path) {
                     originalVolume = MusicPlayer.volume
                     originalSource = MusicSources.selected
                     originalAppearance = module.appearance
-                    PointSongSettings.update(save = false) { it.copy(liquidGlass = true, quality = PointSongQuality.SERVER) }
+                    val initialMode = if (AudioOutputMode.WASAPI in PointSongAudio.modes()) AudioOutputMode.WASAPI else AudioOutputMode.JAVA_SOUND
+                    PointSongSettings.update(save = false) {
+                        it.copy(liquidGlass = true, quality = PointSongQuality.SERVER, outputMode = initialMode, outputDevice = "")
+                    }
                     val settings = WorldSettings(921L, WorldSettings.GameType.CREATIVE, false, false, WorldType.FLAT)
                     mc.launchIntegratedServer("debug-${destination.fileName}", "FMusic point-song capture", settings)
                 }
@@ -141,35 +152,56 @@ internal class PointSongDebugCapture(private val destination: Path) {
                     pass("PREFERENCES_ISOLATION", "point-song volume and background changed independently")
                     pendingShot = "settings-grey"
                 }
-                10 -> screen.captureClick("Lossless")
+                10 -> {
+                    val position = PointSongState.snapshot.position
+                    if (position < 6_000L) return
+                    check(position + 4_000L < variantDurationMs) { "FLAC fixture is too short for the quality switch" }
+                    qualitySwitchPosition = position
+                    screen.captureClick("Lossless")
+                }
                 11 -> {
                     if (FMusicCore.pointSongQuality() != PointSongQuality.LOSSLESS || variantDownloads.get() == 0 || !FMusicCore.isPlay()) return
-                    pass("QUALITY_SWITCH", "server returned FLAC and client opened it during the same song")
+                    val state = PointSongState.snapshot
+                    check(state.current?.id == "1" && state.position >= qualitySwitchPosition)
+                    pass("QUALITY_SWITCH", "opened FLAC for the same song at server position ${state.position} ms on ${PointSongAudio.activeOutput}")
+                    check(PointSongAudio.activeOutput != "Game OpenAL") { "No desktop output available for the route switch" }
                     screen.captureClick("Game OpenAL")
                 }
                 12 -> {
                     if (PointSongAudio.activeOutput != "Game OpenAL" || !FMusicCore.isPlay()) return
                     pass("OUTPUT_SWITCH", "switched an active FMusic song to Game OpenAL")
-                    if (PointSongState.snapshot.position < 500) error("Playback did not retain its server position")
+                }
+                13 -> {
+                    val state = PointSongState.snapshot
+                    val serverPosition = PlayMusic.musicNowTime
+                    check(state.current?.id == "1" && FMusicCore.pointSongQuality() == PointSongQuality.LOSSLESS)
+                    if (FMusicCore.isPlay()) {
+                        check(serverPosition <= variantDurationMs + 2_000L) { "FLAC is still playing at $serverPosition ms" }
+                        return
+                    }
+                    check(serverPosition in variantDurationMs - 2_000L..variantDurationMs + 2_000L) {
+                        "FLAC ended at server position $serverPosition ms (panel ${state.position} ms); expected about $variantDurationMs ms"
+                    }
+                    pass("LOSSLESS_SYNC", "FLAC ended at server position $serverPosition ms (panel ${state.position} ms) for a $variantDurationMs ms file")
                     playerScreen = LegacyMusicScreen().also { it.capture(FancyCaptureSample()) }
                     mc.displayGuiScreen(playerScreen)
                     module.appearance = PlayerAppearance.GLASS
                     playerScreen.capturePage(Page.SETTINGS)
                     pendingShot = "fancy-glass"
                 }
-                13 -> {
+                14 -> {
                     module.appearance = PlayerAppearance.GRAYSCALE
                     check(!PointSongSettings.values.liquidGlass)
                     pendingShot = "fancy-grey"
                 }
-                14 -> {
+                15 -> {
                     if (!codecChecks.isDone) return
                     playerScreen.captureOpenPointSong()
                     check(mc.currentScreen is PointSongScreen)
                     (mc.currentScreen as PointSongScreen).captureSearch("", CatalogSearchResult(emptyList()))
                     pendingShot = "fancy-link"
                 }
-                15 -> {
+                16 -> {
                     (mc.currentScreen as PointSongScreen).captureClick("‹")
                     check(mc.currentScreen === playerScreen)
                     pass("FANCY_LINK", "Fancy Music opens the FMusic screen and the back button returns")
@@ -207,8 +239,16 @@ internal class PointSongDebugCapture(private val destination: Path) {
         http = server
         for (file in listOf("default.mp3", "lossless.flac")) {
             val data = Files.readAllBytes(fixtures.resolve(file))
+            if (file == "lossless.flac") {
+                FlacDecoder(data.inputStream()).use { decoder ->
+                    check(decoder.set())
+                    variantDurationMs = decoder.streamInfo.numSamples * 1000 / decoder.outputFrequency
+                }
+            }
             server.createContext("/$file") { request ->
                 if (file == "lossless.flac") variantDownloads.incrementAndGet()
+                // Simulate an original stream whose startup lags behind the server clock.
+                if (file == "default.mp3" && request.requestURI.query == "id=1") Thread.sleep(2_500L)
                 val offset = request.requestHeaders.getFirst("Range")?.substringAfter("bytes=")?.substringBefore("-")
                     ?.toIntOrNull()?.coerceIn(0, data.size - 1) ?: 0
                 request.responseHeaders.set("Content-Range", "bytes $offset-${data.size - 1}/${data.size}")
@@ -223,8 +263,10 @@ internal class PointSongDebugCapture(private val destination: Path) {
         override fun getId() = "netapi"
         override fun getMusic(id: String, player: String, isList: Boolean): SongInfoObj {
             val track = tracks[id.toInt() - 1]
+            // Give the first stream room to drain before the server moves on to the next request.
+            val duration = if (id == "1") variantDurationMs + 5_000L else track.durationMs
             return SongInfoObj(track.artists.first(), track.name, id, "", player, "Harbour sessions", isList,
-                track.durationMs, null, false, null, getId())
+                duration, null, false, null, getId())
         }
         override fun search(args: Array<out String>, isDefault: Boolean): SearchPageObj? = null
         override fun setList(id: String, sender: Any) = Unit
@@ -282,7 +324,38 @@ internal class PointSongDebugCapture(private val destination: Path) {
             check(runCatching { short.decodeFrame() }.exceptionOrNull() is EOFException)
         } finally { short.close() }
         checked += "short reads and skip returning zero | finite EOF"
+        checked += checkFlac()
         return checked
+    }
+
+    private fun checkFlac(): String {
+        val bytes = Files.readAllBytes(fixtures.resolve("lossless.flac"))
+        FlacDecoder(bytes.inputStream()).use { decoder ->
+            check(decoder.set())
+            decoder.set(1_400)
+            val seek = 1_417
+            decoder.set(seek)
+            val pcm = checkNotNull(decoder.decodeFrame())
+            AudioDecoder.open(bytes).use { reference ->
+                val channels = decoder.outputChannels
+                var offset = seek * decoder.outputFrequency / 1_000 * channels
+                while (true) {
+                    val frame = checkNotNull(reference.read())
+                    if (offset >= frame.length) {
+                        offset -= frame.length
+                        continue
+                    }
+                    check(pcm.len == (frame.length - offset) * 2) { "FLAC seek did not preserve the frame tail" }
+                    check((offset until frame.length).any { frame.samples[it] != 0.toShort() })
+                    for (i in 0 until pcm.len / 2) {
+                        val actual = (pcm.buff[i * 2].toInt() and 255) or (pcm.buff[i * 2 + 1].toInt() shl 8)
+                        check(actual == frame.samples[offset + i].toInt()) { "FLAC PCM mismatch at sample ${offset + i}" }
+                    }
+                    break
+                }
+            }
+            return "lossless.flac | ${decoder.streamInfo.sampleDepth}-bit FLAC matched reference PCM16 at $seek ms"
+        }
     }
 
     private fun pass(name: String, detail: String) { report += "$name\tPASS\t$detail" }
@@ -297,6 +370,7 @@ internal class PointSongDebugCapture(private val destination: Path) {
         finished = true
         http?.stop(0)
         originalAppearance?.let { module.appearance = it }
+        originalPauseOnLostFocus?.let { mc.gameSettings.pauseOnLostFocus = it }
         try {
             Files.write(destination.resolve("capture.tsv"), report, Charsets.UTF_8)
         } finally {

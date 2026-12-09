@@ -293,10 +293,10 @@ object CoverCache {
     }
 
     /** 已经下载好的原图（取颜色用，渲染线程调用）；还没下好是 null */
-    fun image(key: String): BufferedImage? = sources[key]
+    fun image(key: String): BufferedImage? = sources[key] ?: largeSources[LARGE_PREFIX + key]
 
-    internal fun seedCapture(key: String, image: BufferedImage) {
-        sources[key] = image
+    internal fun seedCapture(key: String, image: BufferedImage, large: Boolean = false) {
+        if (large) largeSources[LARGE_PREFIX + key] = image else sources[key] = image
     }
 
     /** 四个角挖成圆角（抗锯齿：边缘按覆盖率给透明度） */

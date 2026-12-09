@@ -48,7 +48,7 @@ class CoverArt {
          * 第一个是权重最大的那格（主色），之后按权重依次挑和已选颜色色相差得够远的格子，最多 [MAX_COLORS] 个；
          * 太弱的不要。每个颜色都调成足够亮、饱和度适中（在游戏画面上看得清）。几乎没颜色的封面只给一个浅灰白。
          */
-        internal fun coverPalette(img: BufferedImage): List<Int> {
+        internal fun coverPalette(img: BufferedImage, minColorWeight: Double = 0.04): List<Int> {
             val bins = 24
             val wt = DoubleArray(bins)
             val rs = DoubleArray(bins)
@@ -80,7 +80,7 @@ class CoverArt {
                 }
                 y += 2
             }
-            if (count == 0 || total / count < 0.04) return listOf(0xFFE8E8F0.toInt())
+            if (count == 0 || total / count < minColorWeight) return listOf(0xFFE8E8F0.toInt())
             val score = DoubleArray(bins) { k -> wt[k] + 0.5 * (wt[(k + 1) % bins] + wt[(k + bins - 1) % bins]) }
             val picked = ArrayList<Int>()
             while (picked.size < MAX_COLORS) {

@@ -83,6 +83,8 @@ public class FMusicPlayer extends InputStream {
     private volatile boolean reload = false;
     private IDecoder decoder;
     private volatile boolean isPlay = false;
+    /** A new POS must reopen the stream once FLAC positioning has started. Guarded by lock. */
+    private boolean positioningFlac;
     private long local;
     private long contentLength = -1;
     /** 文件总长度 (首次连接记录, 用于断流判断; contentLength 是本次响应的剩余长度, 坐标系不同) */
@@ -208,10 +210,8 @@ public class FMusicPlayer extends InputStream {
                 return;
             }
             FMusicLog.debug(LOGGER, StatCollector.translateToLocalFormatted("fmusic.log.player.seek_request", time));
-            task.time = Math.max(0, time);
-            task.positionAtNanos = System.nanoTime();
-            task.syncPosition = true;
-            if (!isPlay || task != nowTask) {
+            setSyncPosition(task, time);
+            if ((!isPlay && !positioningFlac) || task != nowTask) {
                 // 任务仍在启动阶段 (连接/解码器初始化), run 线程会在解码器就绪后应用新的 time, 无需重启
                 return;
             }
@@ -342,6 +342,7 @@ public class FMusicPlayer extends InputStream {
         taskUrl = null;
         synchronized (lock) {
             isPlay = false;
+            positioningFlac = false;
             if (nowTask == task) {
                 nowTask = null;
             }
@@ -401,7 +402,7 @@ public class FMusicPlayer extends InputStream {
         if (mp4) {
             openMp4(task, isFragmented(head, headRead));
         } else if (headRead >= 4 && head[0] == 'f' && head[1] == 'L' && head[2] == 'a' && head[3] == 'C') {
-            decoder = new FlacDecoder(this);
+            decoder = new FlacDecoder(this, () -> !isCancelled(task));
         } else if (headRead >= 4 && head[0] == 'O' && head[1] == 'g' && head[2] == 'g' && head[3] == 'S') {
             decoder = new OggDecoder(this);
         } else if ((headRead >= 3 && head[0] == 'I' && head[1] == 'D' && head[2] == '3')
@@ -424,21 +425,53 @@ public class FMusicPlayer extends InputStream {
             .open(task.outputRetries >= 2 ? new PointSongAudio.Routing(0, "") : routing, rate, channels, bufferMs);
         try {
             int seek;
+            boolean flac = decoder instanceof FlacDecoder;
             synchronized (lock) {
                 if (isCancelled(task)) return;
-                long elapsed = !frozen && (task.syncPosition || fragmentFile != null)
-                    ? TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - task.positionAtNanos)
-                    : 0L;
-                seek = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, task.time + elapsed));
-                task.time = seek;
-                task.positionAtNanos = System.nanoTime();
-                isPlay = true;
+                seek = startupPosition(task);
+                positioningFlac = flac;
+                if (!flac) startClock(task, seek);
             }
-            if (seek != 0) decoder.set(seek);
+            while (true) {
+                if (seek != 0) decoder.set(seek);
+                if (!flac) break;
+                // Discarding streamed FLAC samples takes time. Catch up before starting the output clock.
+                synchronized (lock) {
+                    if (isCancelled(task)) return;
+                    int target = startupPosition(task);
+                    if (target - seek <= 10) {
+                        positioningFlac = false;
+                        startClock(task, seek);
+                        break;
+                    }
+                    seek = target;
+                }
+            }
             streamPcm(task, output, routing, channels);
         } finally {
             output.close();
         }
+    }
+
+    // Called under lock during decoder startup.
+    private int startupPosition(PlayTaskObj task) {
+        long elapsed = !frozen && (task.syncPosition || fragmentFile != null)
+            ? TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - task.positionAtNanos)
+            : 0L;
+        return (int) Math.min(Integer.MAX_VALUE, task.time + elapsed);
+    }
+
+    private void startClock(PlayTaskObj task, int position) {
+        task.time = position;
+        task.positionAtNanos = System.nanoTime();
+        isPlay = true;
+    }
+
+    // Called under lock when a server position arrives.
+    private static void setSyncPosition(PlayTaskObj task, long position) {
+        task.time = (int) Math.max(0L, Math.min(Integer.MAX_VALUE, position));
+        task.positionAtNanos = System.nanoTime();
+        task.syncPosition = true;
     }
 
     private void openMp4(PlayTaskObj task, boolean fragmentedBrand) throws IOException {
@@ -574,12 +607,17 @@ public class FMusicPlayer extends InputStream {
 
     /** Replace this broadcast's stream for one listener while keeping its server position. */
     boolean replaceStream(String original, String url, Map<String, String> headers) {
+        return replaceStream(original, url, headers, -1L);
+    }
+
+    boolean replaceStream(String original, String url, Map<String, String> headers, long serverPositionMs) {
         synchronized (lock) {
             if (!tasks.isEmpty()) {
                 PlayTaskObj pending = tasks.peek();
                 if (!original.equals(pending.originalUrl)) return false;
                 pending.url = url;
                 pending.headers = PlayHeaders.sanitize(headers);
+                if (serverPositionMs >= 0) setSyncPosition(pending, serverPositionMs);
                 return true;
             }
             PlayTaskObj active = nowTask;
@@ -590,9 +628,13 @@ public class FMusicPlayer extends InputStream {
             replacement.originalHeaders = active.originalHeaders;
             replacement.url = url;
             replacement.headers = PlayHeaders.sanitize(headers);
-            replacement.time = active.time;
-            replacement.positionAtNanos = isPlay ? System.nanoTime() : active.positionAtNanos;
-            replacement.syncPosition = true;
+            if (serverPositionMs >= 0) {
+                setSyncPosition(replacement, serverPositionMs);
+            } else {
+                replacement.time = active.time;
+                replacement.positionAtNanos = isPlay ? System.nanoTime() : active.positionAtNanos;
+                replacement.syncPosition = true;
+            }
             tasks.push(replacement);
             isClose = true;
             semaphore.release();

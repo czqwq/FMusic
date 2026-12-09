@@ -652,7 +652,7 @@ class MusicScreen(
         }
         if (image !== paletteCover) {
             paletteCover = image
-            coverTone = image?.let { CoverArt.coverPalette(it).firstOrNull() }?.let { Color.fromARGB(it) }
+            coverTone = image?.let { CoverArt.coverPalette(it, minColorWeight = 0.01).firstOrNull() }?.let { Color.fromARGB(it) }
                 ?.takeIf { maxOf(it.r, it.g, it.b) - minOf(it.r, it.g, it.b) > 0.06f }
         }
         val tone = coverTone

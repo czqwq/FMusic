@@ -100,7 +100,7 @@ FLAC 用上游自带的 `FlacReader`（自包含，无外部依赖）。
 按需求，Fancy Music 播放器与 FMusic 原有的服务端点歌系统**完全独立、双轨运行**：
 
 - Fancy Music 侧：客户端直连音源、自己的账号与歌单、Java Sound 出声。
-- FMusic 侧：服务端点歌 / 投票 / B 站弹幕，客户端 OpenAL 流播服务端推送的地址。
+- FMusic 侧提供服务端点歌、投票和 B 站弹幕。客户端按点歌设置选择音频输出并流播服务端推送的地址。
 
 两个系统**同时只允许一个出声**，由 `mc1710/FancyAudioArbiter.kt` 仲裁。
 
@@ -126,6 +126,12 @@ FLAC 用上游自带的 `FlacReader`（自包含，无外部依赖）。
 `mutedByUs` 只用来区分「静音是仲裁器做的」还是「用户自己调的音量」，避免还原时覆盖用户设置。
 
 副作用：Fancy Music 播放期间点歌仍在下载/流式（只是听不见），这是「保持同步」的必然代价。
+
+#### 客户端回归
+
+- 设置 `FMUSIC_DEBUG_CAPTURE` 为输出目录，选择 `FMUSIC_DEBUG_SCENARIO=modern`，使用本地 Wrapper 执行 `runClient25`。场景读取截图像素验证两个最新收藏封面对背景的取色。两张封面只进入高清缓存，其中一张为低饱和封面。场景也覆盖歌词页和三种外观切换。
+- `FMUSIC_DEBUG_SCENARIO=point-song` 从 `FMUSIC_POINT_SONG_FIXTURES` 读取 `default.mp3`、`lossless.flac` 和 `fast.m4a`、`tail.m4a`、`fragmented.m4a`、`mono.m4a`。MP3 和 FLAC 可用同一段 45 秒测试音频，M4A 样本应为 48 kHz、约 2.1 秒。幅度回归使用 24 位 FLAC，例如 `ffmpeg -i input.wav -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 lossless.flac`。
+- 切档响应携带当前服务端进度，连接旧版服务端时沿用本地播放进度。点歌 FLAC 流丢弃定位时间之前的样本，再把有符号样本按位深转换为 PCM16。旧的 24 位转换曾把振幅减半。`capture.tsv` 中的 `DECODER` 比对定位后的 PCM16，`LOSSLESS_SYNC` 检查原始流延迟起播后切档时，实际音频结束时间与服务端进度的偏差。
 
 ### 3.5 HUD 并存
 

@@ -27,10 +27,10 @@ import org.lwjgl.input.Mouse
 /** Server requests and this listener's playback controls. */
 class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
   private enum class Page(val title: String, val icon: String) {
-    QUEUE("Request queue", "?"),
-    LYRICS("Lyrics", "?"),
-    SEARCH("Search", "?"),
-    SETTINGS("Settings", "?"),
+    QUEUE("Request queue", "≡"),
+    LYRICS("Lyrics", "♫"),
+    SEARCH("Search", "⌕"),
+    SETTINGS("Settings", "⚙"),
   }
 
   private enum class Menu {
@@ -195,12 +195,12 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
 
   private fun drawRail(rail: LayoutBounds) {
     val back = LayoutBounds(rail.x, rail.y + 1f, 30f, 30f)
-    button(back, "?") { mc.displayGuiScreen(parent) }
+    button(back, "‹") { mc.displayGuiScreen(parent) }
     ui.text("FMusic", rail.x + 42f, rail.y + 3f, 25f, Theme.TEXT_PRIMARY, Theme.FONT_DISPLAY)
 
     searchBox = LayoutBounds(rail.x, rail.y + 52f, rail.width, 34f)
     ui.card(searchBox, if (editing) Theme.CARD_HOVER else Theme.CARD, 9f)
-    ui.icon("?", searchBox.x + 16f, searchBox.y + 17f, 14f, Theme.TEXT_SECONDARY)
+    ui.icon("⌕", searchBox.x + 16f, searchBox.y + 17f, 14f, Theme.TEXT_SECONDARY)
     val input =
         if (editing) query + if (caretVisible()) "|" else ""
         else query.ifBlank { tr("Search songs...") }
@@ -216,13 +216,13 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     ui.hits += searchBox to { editing = true }
     if (query.isNotBlank()) {
       val enter = LayoutBounds(searchBox.right - 26f, searchBox.y + 4f, 22f, 26f)
-      button(enter, "?") { startSearch() }
+      button(enter, "↵") { startSearch() }
       ui.tip(enter, tr("Search"))
     }
 
     val selectedSource = tr(PointSongSettings.values.searchSource.label)
     sourceAnchor = LayoutBounds(rail.x, rail.y + 94f, rail.width, 28f)
-    button(sourceAnchor, "$selectedSource  ?") { menu = Menu.SOURCE }
+    button(sourceAnchor, "$selectedSource  ⇄") { menu = Menu.SOURCE }
     captureControls?.add(tr("Switch search API") to sourceAnchor)
     ui.tip(sourceAnchor, tr("Switch search API"))
 
@@ -296,7 +296,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
       )
       val details =
           if (title.isEmpty()) PointSongText.format("started by %s", vote.sender)
-          else "$title  ?  ${PointSongText.format("started by %s", vote.sender)}"
+          else "$title  ·  ${PointSongText.format("started by %s", vote.sender)}"
       ui.text(
           ui.trim(details, bounds.width - 122f, 11f),
           bounds.x + 14f,
@@ -356,7 +356,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
                 item.author?.takeIf { it.isNotBlank() },
                 item.requester?.takeIf { it.isNotBlank() },
             )
-            .joinToString("  ?  ")
+            .joinToString("  ·  ")
     ui.text(ui.trim(details, available, 11f), x, row.y + yOffset + 18f, 11f, Theme.TEXT_SECONDARY)
   }
 
@@ -607,7 +607,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
           reported == PointSongQuality.SERVER ->
               tr("This song is using the server's original audio")
           reported != null -> tr("Audio quality")
-          else -> tr("Selecting audio quality?")
+          else -> tr("Selecting audio quality...")
         }
     ui.tip(qualityAnchor, qualityTip, above = true)
     val trackWidth = maxOf(0f, qualityAnchor.x - 18f - left)

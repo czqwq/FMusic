@@ -250,6 +250,11 @@ public final class PointSongChannel {
     }
 
     public static void sendQuality(EntityPlayerMP player, long serial, String url, Map<String, String> headers) {
+        sendQuality(player, serial, url, headers, -1L);
+    }
+
+    public static void sendQuality(EntityPlayerMP player, long serial, String url, Map<String, String> headers,
+        long positionMs) {
         FMLEventChannel bus = channel;
         if (bus == null || player == null) return;
         try {
@@ -264,6 +269,8 @@ public final class PointSongChannel {
                 writeString(buf, name);
                 writeString(buf, value);
             });
+            // Older clients stop reading after the headers.
+            if (positionMs >= 0) buf.writeLong(positionMs);
             bus.sendTo(packet(buf, Side.CLIENT), player);
         } catch (RuntimeException e) {
             LOGGER.warn("[PointSong] failed to send audio quality", e);
@@ -459,6 +466,7 @@ public final class PointSongChannel {
                     Map<String, String> headers = new LinkedHashMap<>();
                     for (int i = 0; i < headerCount; i++) headers.put(readString(buf), readString(buf));
                     message.headers = PlayHeaders.sanitize(headers);
+                    message.positionMs = buf.isReadable(Long.BYTES) ? buf.readLong() : -1L;
                     return message;
                 default:
                     return null;

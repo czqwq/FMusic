@@ -19,46 +19,44 @@ package com.Lilith.FMusic.client.core.player.decoder.flac;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.RandomAccessFile;
-
-import com.Lilith.FMusic.client.core.FMusicPlayer;
+import java.io.InputStream;
 
 /**
- * A FLAC input stream based on a {@link RandomAccessFile}.
+ * Buffered FLAC input for a sequential audio stream.
  */
 public final class SeekableFileFlacInput extends AbstractFlacLowLevelInput {
 
     /*---- Fields ----*/
 
     // The underlying byte-based input stream to read from.
-    private BufferedInputStream raf;
+    private BufferedInputStream stream;
 
     /*---- Constructors ----*/
 
-    public SeekableFileFlacInput(FMusicPlayer player) {
+    public SeekableFileFlacInput(InputStream stream) {
         super();
-        this.raf = new BufferedInputStream(player);
+        this.stream = new BufferedInputStream(stream);
     }
 
     /*---- Methods ----*/
 
     public long getLength() {
         try {
-            return raf.available();
+            return stream.available();
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
     }
 
     protected int readUnderlying(byte[] buf, int off, int len) throws IOException {
-        return raf.read(buf, off, len);
+        return stream.read(buf, off, len);
     }
 
-    // Closes the underlying RandomAccessFile stream (very important).
+    // Closes the underlying stream.
     public void close() throws IOException {
-        if (raf != null) {
-            raf.close();
-            raf = null;
+        if (stream != null) {
+            stream.close();
+            stream = null;
             super.close();
         }
     }

@@ -231,7 +231,8 @@ public class PointSongServerHandler {
                             player,
                             msg.serial,
                             variant == null ? null : variant.data,
-                            variant == null ? Collections.emptyMap() : variant.headers);
+                            variant == null ? Collections.emptyMap() : variant.headers,
+                            PlayMusic.musicNowTime);
                     }
                 }));
         } catch (RejectedExecutionException e) {

@@ -17,14 +17,12 @@
 
 package com.Lilith.FMusic.client.core.player.decoder.flac;
 
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.util.function.BooleanSupplier;
 
-import net.minecraft.util.StatCollector;
-
-import com.Lilith.FMusic.client.FMusic;
-import com.Lilith.FMusic.client.core.FMusicCore;
-import com.Lilith.FMusic.client.core.FMusicLog;
-import com.Lilith.FMusic.client.core.FMusicPlayer;
 import com.Lilith.FMusic.client.core.player.decoder.BuffPack;
 import com.Lilith.FMusic.client.core.player.decoder.IDecoder;
 
@@ -61,7 +59,8 @@ import com.Lilith.FMusic.client.core.player.decoder.IDecoder;
  */
 public final class FlacDecoder implements AutoCloseable, IDecoder {
 
-    private final FMusicPlayer player;
+    private final InputStream stream;
+    private final BooleanSupplier active;
     /*---- Fields ----*/
     private final BuffPack pack = new BuffPack();
     public StreamInfo streamInfo;
@@ -75,12 +74,17 @@ public final class FlacDecoder implements AutoCloseable, IDecoder {
     /*---- Methods ----*/
     private int[][] samples;
     private byte[] sampleBytes;
+    private long samplePosition;
+    private int frameSamples;
+    private int frameOffset;
 
-    // Constructs a new FLAC decoder to read the given file.
-    // This immediately reads the basic header but not metadata blocks.
-    public FlacDecoder(FMusicPlayer player) {
-        // Initialize streams
-        this.player = player;
+    public FlacDecoder(InputStream stream) {
+        this(stream, () -> true);
+    }
+
+    public FlacDecoder(InputStream stream, BooleanSupplier active) {
+        this.stream = stream;
+        this.active = active;
     }
 
     // Reads, handles, and returns the next metadata block. Returns a pair (Integer type, byte[] data) if the
@@ -123,6 +127,7 @@ public final class FlacDecoder implements AutoCloseable, IDecoder {
     // All metadata blocks must be read before starting to read audio blocks.
     public int readAudioBlock(int[][] samples, int off) throws IOException {
         if (frameDec == null) throw new IllegalStateException("Metadata blocks not fully consumed yet");
+        if (!active.getAsBoolean()) throw new InterruptedIOException("FLAC playback cancelled");
 
         FrameInfo frame = frameDec.readFrame(samples, off);
         if (frame == null) return 0;
@@ -131,27 +136,29 @@ public final class FlacDecoder implements AutoCloseable, IDecoder {
         }
     }
 
-    @Override
-    public BuffPack decodeFrame() throws Exception {
-        int blockSamples = readAudioBlock(samples, 0);
-        if (blockSamples == 0) {
-            // 流结束
-            return null;
+    private boolean hasSamples() throws IOException {
+        if (frameOffset == frameSamples) {
+            frameSamples = readAudioBlock(samples, 0);
+            frameOffset = 0;
         }
+        return frameOffset < frameSamples;
+    }
+
+    @Override
+    public BuffPack decodeFrame() throws IOException {
+        if (!hasSamples()) return null;
+        int shift = streamInfo.sampleDepth - 16;
         int sampleBytesLen = 0;
-        for (int i = 0; i < blockSamples; i++) {
+        for (int i = frameOffset; i < frameSamples; i++) {
             for (int ch = 0; ch < streamInfo.numChannels; ch++) {
                 int val = samples[ch][i];
-                if (streamInfo.sampleDepth == 24) {
-                    float temp = val / 16777216f;
-                    val = (int) (temp * 0x7FFF);
-                } else if (streamInfo.sampleDepth == 32) {
-                    float temp = val / 1099511627776f;
-                    val = (int) (temp * 0x7FFF);
-                }
-                for (int j = 0; j < 2; j++, sampleBytesLen++) sampleBytes[sampleBytesLen] = (byte) (val >>> (j << 3));
+                val = shift >= 0 ? val >> shift : val << -shift;
+                sampleBytes[sampleBytesLen++] = (byte) val;
+                sampleBytes[sampleBytesLen++] = (byte) (val >>> 8);
             }
         }
+        samplePosition += frameSamples - frameOffset;
+        frameOffset = frameSamples;
         pack.len = sampleBytesLen;
         pack.buff = sampleBytes;
         return pack;
@@ -171,7 +178,7 @@ public final class FlacDecoder implements AutoCloseable, IDecoder {
 
     @Override
     public boolean set() throws Exception {
-        input = new SeekableFileFlacInput(player);
+        input = new SeekableFileFlacInput(stream);
 
         // Read basic header
         if (input.readUint(32) != 0x664C6143) // Magic string "fLaC"
@@ -183,9 +190,11 @@ public final class FlacDecoder implements AutoCloseable, IDecoder {
         while (readAndHandleMetadataBlock() != null) {
 
         }
-        int bytesPerSample = streamInfo.sampleDepth / 8;
         samples = new int[streamInfo.numChannels][65536];
-        sampleBytes = new byte[65536 * streamInfo.numChannels * bytesPerSample];
+        sampleBytes = new byte[65536 * streamInfo.numChannels * 2];
+        samplePosition = 0;
+        frameSamples = 0;
+        frameOffset = 0;
 
         return true;
     }
@@ -201,8 +210,14 @@ public final class FlacDecoder implements AutoCloseable, IDecoder {
     }
 
     @Override
-    public void set(int time) {
-        FMusicLog.warn(FMusic.LOGGER, StatCollector.translateToLocalFormatted("fmusic.log.player.no_seek_log", time));
-        FMusicCore.bridge.sendMessage(StatCollector.translateToLocal("fmusic.player.no_seek"));
+    public void set(int time) throws IOException {
+        long target = (long) Math.max(0, time) * streamInfo.sampleRate / 1000L;
+        if (target < samplePosition) throw new IOException("Reopen the FLAC stream to seek backwards");
+        while (samplePosition < target) {
+            if (!hasSamples()) throw new EOFException("FLAC ended before the requested playback position");
+            int skip = (int) Math.min(target - samplePosition, frameSamples - frameOffset);
+            samplePosition += skip;
+            frameOffset += skip;
+        }
     }
 }
