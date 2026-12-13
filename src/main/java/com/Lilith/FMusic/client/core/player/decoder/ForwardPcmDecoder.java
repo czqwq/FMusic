@@ -54,7 +54,8 @@ public abstract class ForwardPcmDecoder implements IDecoder {
 
     private BuffPack readChecked() throws Exception {
         BuffPack block = readPcm();
-        if (block != null && (block.buff == null || block.len < 0 || block.len > block.buff.length
+        if (block != null && (block.buff == null || block.len < 0
+            || block.len > block.buff.length
             || block.len % (2 * getOutputChannels()) != 0)) throw new IOException("Invalid decoded PCM block");
         return block;
     }

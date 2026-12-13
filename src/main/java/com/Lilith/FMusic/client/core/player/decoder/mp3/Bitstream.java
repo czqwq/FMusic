@@ -31,6 +31,7 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PushbackInputStream;
+
 /**
  * The <code>Bistream</code> class is responsible for parsing
  * an MPEG audio bitstream.
