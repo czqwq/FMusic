@@ -174,6 +174,12 @@ public final class FrameDecoder {
             throw new DataFormatException("Reserved channel assignment");
     }
 
+    // A 32-bit stereo difference channel can require one more bit than either source channel.
+    private long readSample(int depth) throws IOException {
+        if (depth == 33) return ((long) in.readSignedInt(32) << 1) | in.readUint(1);
+        return in.readSignedInt(depth);
+    }
+
     // Reads one subframe from the bit input stream, decodes it, and writes to result[0 : currentBlockSize].
     private void decodeSubframe(int sampleDepth, long[] result) throws IOException {
         // Check arguments
@@ -196,9 +202,9 @@ public final class FrameDecoder {
 
         // Read sample data based on type
         if (type == 0) // Constant coding
-            Arrays.fill(result, 0, currentBlockSize, in.readSignedInt(sampleDepth));
+            Arrays.fill(result, 0, currentBlockSize, readSample(sampleDepth));
         else if (type == 1) { // Verbatim coding
-            for (int i = 0; i < currentBlockSize; i++) result[i] = in.readSignedInt(sampleDepth);
+            for (int i = 0; i < currentBlockSize; i++) result[i] = readSample(sampleDepth);
         } else if (8 <= type && type <= 12) decodeFixedPredictionSubframe(type - 8, sampleDepth, result);
         else if (32 <= type && type <= 63) decodeLinearPredictiveCodingSubframe(type - 31, sampleDepth, result);
         else throw new DataFormatException("Reserved subframe type");
@@ -220,7 +226,7 @@ public final class FrameDecoder {
 
         // Read and compute various values
         for (int i = 0; i < predOrder; i++) // Non-Rice-coded warm-up samples
-            result[i] = in.readSignedInt(sampleDepth);
+            result[i] = readSample(sampleDepth);
         readResiduals(predOrder, result);
         restoreLpc(result, FIXED_PREDICTION_COEFFICIENTS[predOrder], sampleDepth, 0);
     }
@@ -235,7 +241,7 @@ public final class FrameDecoder {
         if (result.length < currentBlockSize) throw new IllegalArgumentException();
 
         // Read non-Rice-coded warm-up samples
-        for (int i = 0; i < lpcOrder; i++) result[i] = in.readSignedInt(sampleDepth);
+        for (int i = 0; i < lpcOrder; i++) result[i] = readSample(sampleDepth);
 
         // Read parameters for the LPC coefficients
         int precision = in.readUint(4) + 1;
@@ -271,7 +277,7 @@ public final class FrameDecoder {
         if (result.length < currentBlockSize) throw new IllegalArgumentException();
         if (sampleDepth < 1 || sampleDepth > 33) throw new IllegalArgumentException();
         if (shift < 0 || shift > 63) throw new IllegalArgumentException();
-        long lowerBound = (-1) << (sampleDepth - 1);
+        long lowerBound = -1L << (sampleDepth - 1);
         long upperBound = -(lowerBound + 1);
 
         for (int i = coefs.length; i < currentBlockSize; i++) {

@@ -423,19 +423,21 @@ private class LegacyOpenAlOutput private constructor(
         check(alive()) { "Game audio was restarted" }
     }
 
-    override fun drain() {
+    override fun drain(progress: (Long) -> Unit) {
         if (pending.position() > 0) {
             // 最后不满一块的也送进去
             submit()
         }
         while (true) {
-            synchronized(lock) {
+            val empty = synchronized(lock) {
                 if (closed) return
                 checkContext()
                 reclaim()
-                if (queuedFrames.isEmpty()) return
-                if (running && AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE) != AL10.AL_PLAYING) AL10.alSourcePlay(source)
+                if (queuedFrames.isNotEmpty() && running && AL10.alGetSourcei(source, AL10.AL_SOURCE_STATE) != AL10.AL_PLAYING) AL10.alSourcePlay(source)
+                queuedFrames.isEmpty()
             }
+            progress(positionMicros)
+            if (empty) return
             Thread.sleep(10)
         }
     }

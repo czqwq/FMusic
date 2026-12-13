@@ -27,13 +27,10 @@
 
 package com.Lilith.FMusic.client.core.player.decoder.mp3;
 
-import java.io.ByteArrayInputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PushbackInputStream;
-
-import com.Lilith.FMusic.client.core.FMusicPlayer;
-
 /**
  * The <code>Bistream</code> class is responsible for parsing
  * an MPEG audio bitstream.
@@ -76,8 +73,7 @@ public final class Bitstream implements BitstreamErrors {
     private final Crc16[] crc = new Crc16[1];
     // private int current_frame_number;
     // private int last_frame_number;
-    public long local = 0;
-    private PushbackInputStream source;
+    private final PushbackInputStream source;
     /**
      * Number of valid bytes in the frame buffer.
      */
@@ -99,88 +95,46 @@ public final class Bitstream implements BitstreamErrors {
      *
      */
     private boolean single_ch_mode;
-    private byte[] rawid3v2 = null;
     private boolean firstframe;
 
     /**
      * Construct a IBitstream that reads data from a
      * given InputStream.
      */
-    public Bitstream(FMusicPlayer player) {
-        loadID3v2(player);
+    public Bitstream(InputStream player) throws IOException {
         firstframe = true;
         source = new PushbackInputStream(player, BUFFER_INT_SIZE * 4);
-
+        skipId3();
         closeFrame();
     }
 
-    public int getframesize() {
-        return framesize;
-    }
-
-    /**
-     * Load ID3v2 frames.
-     *
-     * @param in MP3 InputStream.
-     * @author JavaZOOM
-     */
-    private void loadID3v2(InputStream in) {
-        int size = -1;
-        try {
-            // Read ID3v2 header (10 bytes).
-            in.mark(10);
-            local += 10;
-            size = readID3v2Header(in);
-            /*
-             * Audio header position in stream.
-             */
-            int header_pos = size;
-        } catch (IOException ignored) {} finally {
-            try {
-                // Unread ID3v2 header (10 bytes).
-                in.reset();
-            } catch (IOException ignored) {}
+    // FMusicPlayer does not support mark/reset. Preserve the first MPEG header even on short reads.
+    private void skipId3() throws IOException {
+        byte[] header = new byte[10];
+        int n = 0;
+        while (n < header.length) {
+            int count = source.read(header, n, header.length - n);
+            if (count <= 0) break;
+            n += count;
         }
-        // Load ID3v2 tags.
-        try {
-            if (size > 0) {
-                rawid3v2 = new byte[size];
-                in.read(rawid3v2, 0, rawid3v2.length);
-                local += rawid3v2.length;
+        if (n < 10 || header[0] != 'I' || header[1] != 'D' || header[2] != '3') {
+            source.unread(header, 0, n);
+            return;
+        }
+        int remaining = 0;
+        for (int i = 6; i < 10; i++) {
+            if (header[i] < 0) throw new IOException("Invalid ID3 size");
+            remaining = (remaining << 7) | header[i];
+        }
+        while (remaining > 0) {
+            int count = source.read(frame_bytes, 0, Math.min(frame_bytes.length, remaining));
+            if (count <= 0) throw new EOFException("Truncated ID3 tag");
+            remaining -= count;
+        }
+        if (header[3] == 4 && (header[5] & 0x10) != 0) {
+            for (int i = 0; i < 10; i++) {
+                if (source.read() < 0) throw new EOFException("Truncated ID3 footer");
             }
-        } catch (IOException ignored) {}
-    }
-
-    /**
-     * Parse ID3v2 tag header to find out size of ID3v2 frames.
-     *
-     * @param in MP3 InputStream
-     * @return size of ID3v2 frames + header
-     * @throws IOException
-     * @author JavaZOOM
-     */
-    private int readID3v2Header(InputStream in) throws IOException {
-        byte[] id3header = new byte[4];
-        int size = -10;
-        in.read(id3header, 0, 3);
-        // Look for ID3v2
-        if ((id3header[0] == 'I') && (id3header[1] == 'D') && (id3header[2] == '3')) {
-            in.read(id3header, 0, 3);
-            in.read(id3header, 0, 4);
-            size = (id3header[0] << 21) + (id3header[1] << 14) + (id3header[2] << 7) + (id3header[3]);
-        }
-        return (size + 10);
-    }
-
-    /**
-     * Return raw ID3v2 frames + header.
-     *
-     * @return ID3v2 InputStream or null if ID3v2 frames are not available.
-     */
-    public InputStream getRawID3v2() {
-        if (rawid3v2 == null) return null;
-        else {
-            return new ByteArrayInputStream(rawid3v2);
         }
     }
 
@@ -266,7 +220,6 @@ public final class Bitstream implements BitstreamErrors {
         if (wordpointer == -1 && bitindex == -1 && (framesize > 0)) {
             try {
                 source.unread(frame_bytes, 0, framesize);
-                local -= framesize;
             } catch (IOException ex) {
                 throw newBitstreamException(STREAM_ERROR);
             }
@@ -294,7 +247,6 @@ public final class Bitstream implements BitstreamErrors {
 
         try {
             source.unread(syncbuf, 0, read);
-            local -= read;
         } catch (IOException ignored) {}
 
         boolean sync = false;
@@ -468,7 +420,6 @@ public final class Bitstream implements BitstreamErrors {
         int nRead = 0;
         while (len > 0) {
             int bytesread = source.read(b, offs, len);
-            local += bytesread;
             if (bytesread == -1) {
                 while (len-- > 0) {
                     b[offs++] = 0;
@@ -490,7 +441,6 @@ public final class Bitstream implements BitstreamErrors {
         int totalBytesRead = 0;
         while (len > 0) {
             int bytesread = source.read(b, offs, len);
-            local += bytesread;
             if (bytesread == -1) {
                 break;
             }

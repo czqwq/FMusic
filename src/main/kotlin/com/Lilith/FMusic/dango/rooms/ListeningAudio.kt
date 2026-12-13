@@ -186,6 +186,26 @@ internal object ListeningAudio {
             }
             var bytes = ByteArray(0)
             var appliedVolume = -1f
+            fun sample(micros: Long) = synchronized(this) {
+                if (token != generation) return@synchronized
+                if (micros > 0) outputGeneration = token
+                samplePosition = beginAt + (micros / 1000.0 * playbackSpeed).toLong()
+                sampleAt = System.nanoTime()
+            }
+            fun write(samples: ShortArray, count: Int) {
+                if (count == 0 || token != generation) return
+                if (bytes.size < count * 2) bytes = ByteArray(count * 2)
+                for (i in 0 until count) {
+                    val pcm = samples[i].toInt()
+                    bytes[2 * i] = pcm.toByte()
+                    bytes[2 * i + 1] = (pcm shr 8).toByte()
+                }
+                val micros = playbackStep(OUTPUT_ERROR) {
+                    opened.write(bytes, 0, count * 2)
+                    opened.positionMicros
+                }
+                sample(micros)
+            }
             while (token == generation) {
                 if (frame.rate == format.sampleRate.toInt() && frame.channels == format.channels) {
                     val currentVolume = volume
@@ -195,28 +215,15 @@ internal object ListeningAudio {
                     }
                     val samples = stretch?.process(frame.samples, frame.length) ?: frame.samples
                     val count = stretch?.lastLength ?: frame.length
-                    if (bytes.size < count * 2) bytes = ByteArray(count * 2)
-                    for (i in 0 until count) {
-                        val sample = samples[i].toInt()
-                        bytes[2 * i] = sample.toByte()
-                        bytes[2 * i + 1] = (sample shr 8).toByte()
-                    }
-                    val outputMicros = playbackStep(OUTPUT_ERROR) {
-                        opened.write(bytes, 0, count * 2)
-                        opened.positionMicros
-                    }
-                    if (token != generation) break
-                    if (outputMicros > 0) outputGeneration = token
-                    samplePosition = beginAt + (outputMicros / 1000 * playbackSpeed).toLong()
-                    sampleAt = System.nanoTime()
+                    write(samples, count)
                 }
                 frame = playbackStep(DECODER_ERROR) { decoder.read() } ?: break
             }
             if (token == generation) {
-                playbackStep(OUTPUT_ERROR) { opened.drain() }
+                if (stretch != null) write(stretch.finish(), stretch.lastLength)
+                playbackStep(OUTPUT_ERROR) { opened.drain(::sample) }
                 synchronized(this) {
                     if (token == generation) {
-                        samplePosition = position
                         endedAt = samplePosition
                         message = "The shared audio has ended"
                         state = MusicPlayer.State.PAUSED

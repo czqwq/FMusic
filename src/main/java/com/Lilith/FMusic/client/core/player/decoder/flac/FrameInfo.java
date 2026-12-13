@@ -34,7 +34,7 @@ public final class FrameInfo {
 
     private static final int[][] BLOCK_SIZE_CODES = { { 192, 1 }, { 576, 2 }, { 1152, 3 }, { 2304, 4 }, { 4608, 5 },
         { 256, 8 }, { 512, 9 }, { 1024, 10 }, { 2048, 11 }, { 4096, 12 }, { 8192, 13 }, { 16384, 14 }, { 32768, 15 }, };
-    private static final int[][] SAMPLE_DEPTH_CODES = { { 8, 1 }, { 12, 2 }, { 16, 4 }, { 20, 5 }, { 24, 6 }, };
+    private static final int[][] SAMPLE_DEPTH_CODES = { { 8, 1 }, { 12, 2 }, { 16, 4 }, { 20, 5 }, { 24, 6 }, { 32, 7 }, };
     private static final int[][] SAMPLE_RATE_CODES = { { 88200, 1 }, { 176400, 2 }, { 192000, 3 }, { 8000, 4 },
         { 16000, 5 }, { 22050, 6 }, { 24000, 7 }, { 32000, 8 }, { 44100, 9 }, { 48000, 10 }, { 96000, 11 }, };
     /**
@@ -223,7 +223,7 @@ public final class FrameInfo {
         }
     }
 
-    // Argument is a uint3 value. Pure function and performs no I/O. Return value is in the range [-1, 24].
+    // Argument is a uint3 value. Pure function and performs no I/O. Return value is in the range [-1, 32].
     private static int decodeSampleDepth(int code) {
         if ((code >>> 3) != 0) throw new IllegalArgumentException();
         else if (code == 0) return -1; // Caller should obtain value from stream info metadata block

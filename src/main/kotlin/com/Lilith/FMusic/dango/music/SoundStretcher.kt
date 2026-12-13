@@ -71,6 +71,39 @@ class SoundStretcher(private val channels: Int, rate: Int) {
             stretch(tempo)
         }
         resample(pr)
+        return resultPcm()
+    }
+
+    /** Complete the final WSOLA window and cubic lookahead. Only return real song time, never padding. */
+    fun finish(): ShortArray {
+        val ratio = pitch.coerceIn(0.25f, 4f).toDouble()
+        val tempo = speed.coerceIn(0.25f, 4f) / ratio
+        val remaining = if (stretching) ((inBase + inLen - readPos) / tempo).coerceAtLeast(0.0) else 0.0
+        val wanted = ((midLen - midPos + remaining) / ratio).roundToLong().coerceAtLeast(0L).toInt()
+        if (stretching && remaining > 0) {
+            // Supply enough lookahead for the last real analysis position, including the search radius.
+            val padding = seq + seek + 1
+            appendInput(ShortArray(padding * channels), padding * channels)
+            stretch(tempo)
+        }
+        ensureMid(midLen + 3)
+        java.util.Arrays.fill(mid, midLen * channels, (midLen + 3) * channels, 0f)
+        midLen += 3
+        resample(ratio)
+        outLen = minOf(outLen, wanted)
+        midLen = 1
+        midPos = 1.0
+        inLen = 0
+        inBase = 0L
+        readPos = 0.0
+        prevPos = -1L
+        stretching = false
+        java.util.Arrays.fill(mid, 0, channels, 0f)
+        java.util.Arrays.fill(tail, 0f)
+        return resultPcm()
+    }
+
+    private fun resultPcm(): ShortArray {
         val frames = outLen
         if (result.size < frames * channels) result = ShortArray(frames * channels + 1024)
         for (i in 0 until frames * channels) {
@@ -242,7 +275,7 @@ class SoundStretcher(private val channels: Int, rate: Int) {
         }
         outLen = n
         // 留下 p-1 起的部分
-        val keep = (midPos.toInt() - 1).coerceAtLeast(0)
+        val keep = (midPos.toInt() - 1).coerceIn(0, midLen - 1)
         if (keep > 0) {
             System.arraycopy(mid, keep * channels, mid, 0, (midLen - keep) * channels)
             midLen -= keep

@@ -112,7 +112,7 @@ public class VorbisFile {
     public VorbisFile(InputStream is, byte[] initial, int ibytes) throws JOrbisException {
         super();
         int ret = open(is, initial, ibytes);
-        if (ret == -1) {}
+        if (ret != 0) throw new JOrbisException("Invalid Vorbis headers: " + ret);
     }
 
     static int fseek(InputStream fis, long off, int whence) {
@@ -157,10 +157,8 @@ public class VorbisFile {
         } catch (Exception e) {
             return OV_EREAD;
         }
+        if (bytes <= 0) return 0;
         oy.wrote(bytes);
-        if (bytes == -1) {
-            bytes = 0;
-        }
         return bytes;
     }
 
@@ -375,7 +373,7 @@ public class VorbisFile {
     }
 
     private int make_decode_ready() {
-        if (decode_ready) System.exit(1);
+        if (decode_ready) throw new IllegalStateException("Vorbis decoder already initialized");
         vd.synthesis_init(vi[0]);
         vb.init(vd);
         decode_ready = true;
@@ -445,7 +443,8 @@ public class VorbisFile {
 
         // Try to fetch the headers, maintaining all the storage
         int[] foo = new int[1];
-        if (fetch_headers(vi[0], vc[0], foo, null) == -1) return (-1);
+        int result = fetch_headers(vi[0], vc[0], foo, null);
+        if (result != 0) return result;
         current_serialno = foo[0];
         make_decode_ready();
         return 0;
@@ -523,7 +522,8 @@ public class VorbisFile {
             }
 
             if (readp == 0) return (0);
-            if (get_next_page(og, -1) < 0) return (0); // eof. leave unitialized
+            int page = get_next_page(og, -1);
+            if (page < 0) return page == OV_EOF ? 0 : page;
 
             // bitrate tracking; add the header's bytes here, the body bytes
             // are done by packet above

@@ -18,13 +18,11 @@
 
 package com.Lilith.FMusic.client.core.player.decoder.mp3;
 
-import net.minecraft.util.StatCollector;
+import java.io.InputStream;
+import java.util.function.BooleanSupplier;
 
-import com.Lilith.FMusic.client.FMusic;
-import com.Lilith.FMusic.client.core.FMusicLog;
-import com.Lilith.FMusic.client.core.FMusicPlayer;
 import com.Lilith.FMusic.client.core.player.decoder.BuffPack;
-import com.Lilith.FMusic.client.core.player.decoder.IDecoder;
+import com.Lilith.FMusic.client.core.player.decoder.ForwardPcmDecoder;
 
 /**
  * The <code>Decoder</code> class encapsulates the details of
@@ -34,10 +32,10 @@ import com.Lilith.FMusic.client.core.player.decoder.IDecoder;
  * @version 0.0.7 12/12/99
  * @since 0.0.5
  */
-public class Mp3Decoder implements DecoderErrors, IDecoder {
+public class Mp3Decoder extends ForwardPcmDecoder implements DecoderErrors {
 
     static private final Params DEFAULT_PARAMS = new Params();
-    private final FMusicPlayer player;
+    private final InputStream player;
     private final BuffPack pack = new BuffPack();
     /**
      * The Obuffer instance that will receive the decoded
@@ -69,7 +67,8 @@ public class Mp3Decoder implements DecoderErrors, IDecoder {
      * parameters.
      */
 
-    public Mp3Decoder(FMusicPlayer player) {
+    public Mp3Decoder(InputStream player, BooleanSupplier active) {
+        super(active);
         this.player = player;
         Equalizer eq = DEFAULT_PARAMS.getInitialEqualizerSettings();
         if (eq != null) {
@@ -106,22 +105,24 @@ public class Mp3Decoder implements DecoderErrors, IDecoder {
      *
      * @return A SampleBuffer containing the decoded samples.
      */
-    public BuffPack decodeFrame() throws Exception {
-        Header header = bitstream.readFrame();
-        if (header == null) return null;
-        int layer = header.layer();
-        output.clear_buffer();
-        FrameDecoder decoder = retrieveDecoder(header, bitstream, layer);
-        decoder.decodeFrame();
-        bitstream.closeFrame();
-        pack.buff = toByteArray(output.getBuffer(), 0, output.getBufferLength());
-        pack.len = output.getBufferLength() * 2;
-        return pack;
+    @Override
+    protected BuffPack readPcm() throws Exception {
+        try {
+            Header header = bitstream.readFrame();
+            if (header == null) return null;
+            output.clear_buffer();
+            retrieveDecoder(header, bitstream, header.layer()).decodeFrame();
+            pack.buff = toByteArray(output.getBuffer(), 0, output.getBufferLength());
+            pack.len = output.getBufferLength() * 2;
+            return pack;
+        } finally {
+            bitstream.closeFrame();
+        }
     }
 
     @Override
     public void close() throws Exception {
-        bitstream.close();
+        if (bitstream != null) bitstream.close();
     }
 
     @Override
@@ -157,38 +158,6 @@ public class Mp3Decoder implements DecoderErrors, IDecoder {
      */
     public int getOutputChannels() {
         return outputChannels;
-    }
-
-    @Override
-    public void set(int time) {
-        try {
-            FMusicLog.debug(FMusic.LOGGER, StatCollector.translateToLocalFormatted("fmusic.log.player.mp3_seek", time));
-            int frameSize = bitstream.getframesize();
-            if (frameSize <= 0) {
-                // 解码器刚构造 (closeFrame 后 framesize=-1) 时不能直接算偏移,
-                // 否则 time/26 * -1 得到负数, seek 会从头/错误位置播放 (闪开头音)
-                FMusicLog.warn(
-                    FMusic.LOGGER,
-                    StatCollector.translateToLocalFormatted("fmusic.log.player.mp3_frame", frameSize));
-                Header h = bitstream.readFrame();
-                if (h == null) {
-                    FMusicLog.warn(FMusic.LOGGER, StatCollector.translateToLocal("fmusic.log.player.mp3_frame_fail"));
-                    return;
-                }
-                frameSize = h.framesize;
-            }
-            long data = ((time / 26) * (long) frameSize) + bitstream.local;
-            FMusicLog.debug(
-                FMusic.LOGGER,
-                StatCollector
-                    .translateToLocalFormatted("fmusic.log.player.mp3_data", frameSize, bitstream.local, data));
-            player.setLocal(data);
-        } catch (Exception e) {
-            FMusicLog.warn(
-                FMusic.LOGGER,
-                StatCollector.translateToLocalFormatted("fmusic.log.player.mp3_exception", e.toString()));
-            e.printStackTrace();
-        }
     }
 
     protected DecoderException newDecoderException() {

@@ -25,7 +25,8 @@ interface AudioOutput {
     fun write(data: ByteArray, offset: Int, length: Int)
 
     /** 等已经送进去的数据全部放完 */
-    fun drain()
+    fun drain() = drain { }
+    fun drain(progress: (Long) -> Unit)
 
     fun flush()
     fun close()
@@ -211,13 +212,17 @@ class JavaSoundOutput(private val line: SourceDataLine) : AudioOutput {
         }
     }
 
-    override fun drain() {
+    override fun drain(progress: (Long) -> Unit) {
         // 等缓冲放空（同样检查卡住），剩下的交给 line.drain
         while (line.isOpen && line.available() < line.bufferSize) {
             checkStall()
+            progress(positionMicros)
             Thread.sleep(10)
         }
-        if (line.isOpen) line.drain()
+        if (line.isOpen) {
+            line.drain()
+            progress(positionMicros)
+        }
     }
     override fun flush() = line.flush()
     override fun close() = line.close()

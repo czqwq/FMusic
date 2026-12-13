@@ -112,14 +112,11 @@ public final class OpenAlWorker {
                         break;
                     case DRAIN:
                         // Submit the final partial block, including songs shorter than the prebuffer.
-                        worker.submit();
-                        worker.ensurePlaying(true);
-                        while (!worker.frames.isEmpty()) {
-                            worker.reclaim();
+                        if (worker.running) {
+                            worker.submit();
                             worker.ensurePlaying(true);
-                            worker.check();
-                            if (!worker.frames.isEmpty()) Thread.sleep(5);
                         }
+                        // The parent polls DRAIN and can issue STOP/START between replies.
                         break;
                     case FLUSH:
                         worker.stop.invoke(null, worker.source);

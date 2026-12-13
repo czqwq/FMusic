@@ -124,6 +124,8 @@ internal class JniCallbackOutput private constructor(nativeHandle: Long, private
             sent += accepted
             if (accepted > 0) lastProgress = System.nanoTime()
             else {
+                // Stopping the callback deliberately leaves a full ring unchanged.
+                if (!running) lastProgress = System.nanoTime()
                 if (System.nanoTime() - lastProgress >= 8_000_000_000L) {
                     dead = true
                     error("Native audio queue stalled")
@@ -134,7 +136,7 @@ internal class JniCallbackOutput private constructor(nativeHandle: Long, private
         }
     }
 
-    override fun drain() {
+    override fun drain(progress: (Long) -> Unit) {
         val version = epoch.get()
         control(5)
         var lastPosition = -1L
@@ -142,13 +144,17 @@ internal class JniCallbackOutput private constructor(nativeHandle: Long, private
         while (handle.get() != 0L && epoch.get() == version) {
             val status = streamStatus()
             check(!status.lost) { "Native audio output disconnected" }
+            progress((status.position - status.latencyFrames * 1_000_000L / rate).coerceAtLeast(0L))
             if (status.bufferedFrames == 0L) {
                 // Callback consumption precedes the device: allow its pending hardware period to finish.
                 LockSupport.parkNanos((status.latencyFrames + status.callbackFrames) * 1_000_000_000L / rate)
-                if (epoch.get() == version) drained = true
+                if (epoch.get() == version && handle.get() != 0L) {
+                    drained = true
+                    progress(status.position)
+                }
                 return
             }
-            if (status.position != lastPosition) { lastPosition = status.position; lastProgress = System.nanoTime() }
+            if (!running || status.position != lastPosition) { lastPosition = status.position; lastProgress = System.nanoTime() }
             if (System.nanoTime() - lastProgress >= 8_000_000_000L) {
                 dead = true
                 error("Native audio drain stalled")
