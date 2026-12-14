@@ -19,18 +19,6 @@ internal object Fanqie : MusicSourceApi {
         val dir = System.getProperty("fmusic.fanqie.dir")?.let(::File)
             ?: com.Lilith.FMusic.dango.FancyMusic.instance.clientDir.resolveSibling("fanqie").toFile()
         dir.resolve("cache").mkdirs()
-        val legacy = File("E:/claude_work/fmusic-fanqie")
-        val marker = dir.resolve(".imported")
-        if (!marker.exists() && legacy.isAbsolute && legacy.isDirectory && dir != legacy) {
-            runCatching {
-                for (name in listOf("voice.txt","shelf.properties","queue.txt","cache/queue-book.txt","cache/covers.properties")) {
-                    val src = legacy.resolve(name)
-                    val dest = dir.resolve(name)
-                    if (src.isFile && !dest.exists()) Files.copy(src.toPath(),dest.toPath())
-                }
-                marker.createNewFile()
-            }.onFailure { notice="旧书架导入未完成，请检查目录权限" }
-        }
         dir
     }
     private val cache get() = root.resolve("cache")
@@ -420,7 +408,12 @@ internal object Fanqie : MusicSourceApi {
         } else MusicPlayer.playQueue(tracks,0)
     }
     fun replay(){
-        val rows=root.resolve("queue.txt").readLines().filter{it.isNotBlank()}.map(::item)
+        val rows=root.resolve("queue.txt").takeIf { it.isFile }?.readLines().orEmpty()
+            .filter { it.isNotBlank() }.map(::item)
+        if(rows.isEmpty()){
+            notice="暂无收听记录，请先选择章节播放"
+            return
+        }
         val meta=cache.resolve("queue-book.txt")
         val book=history().firstOrNull{ b-> val id=mark(b).getOrNull(1); rows.any{it.id==id} }
             ?: if(meta.isFile)item(meta.readLines().last()) else return
