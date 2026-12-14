@@ -2,6 +2,7 @@ package com.Lilith.FMusic.dango.fanqie
 
 import com.Lilith.FMusic.dango.music.*
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption.*
@@ -152,8 +153,59 @@ internal object Fanqie : MusicSourceApi {
     }
     private val digits = Regex("[1-9][0-9]{14,18}")
     private fun item(line: String) = Item(line.substringBefore(' '), line.substringAfter(' '))
-    fun cover(id: String) = art.getProperty(id, "").takeIf { it.matches(Regex("https://[a-zA-Z0-9.-]+[.]byteimg[.]com/[^ ]+")) }.orEmpty()
+    fun cover(id: String) = art.getProperty(id, "").takeIf { it.matches(Regex("https://[a-zA-Z0-9.-]+[.](byteimg|fqnovelpic)[.]com/[^ ]+")) }.orEmpty()
     private fun JsonObject.str(key: String) = get(key)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty().replace('\n',' ').replace('\r',' ')
+    private val glyphs by lazy {
+        Regex("""(\d{5}): "(.)"""").findAll(resource("fanqie_font.dart"))
+            .associate { it.groupValues[1].toInt().toChar() to it.groupValues[2][0] }
+    }
+    private fun decoded(text:String)=buildString {
+        for(c in text) append(if(c in '\uE000'..'\uF8FF') glyphs[c] ?: c else c)
+    }
+    private fun webState(path:String):JsonObject {
+        val home="https://fanqienovel.com/"
+        val html=String(checkNotNull(SourceHttp.bytes(home+path,home,8*1024*1024)),Charsets.UTF_8)
+        val state=html.substringAfter("window.__INITIAL_STATE__=","").substringBefore("</script>")
+        return JsonParser().parse(com.google.gson.stream.JsonReader(state.reader())).asJsonObject
+    }
+    private fun bookInfo(row:JsonObject):Item {
+        val id=row.str("bookId")
+        require(digits.matches(id) && row.str("bookName").isNotBlank())
+        val url=row.str("thumbUri").replaceFirst("http://","https://")
+        if(url.isNotBlank())art.setProperty(id,url)
+        return Item(id,decoded(row.str("bookName")+" · "+row.str("author")))
+    }
+    fun ranking():Results {
+        val rows=webState("rank").getAsJsonObject("rank").getAsJsonArray("book_list")
+        val books=rows.map { bookInfo(it.asJsonObject) }.distinctBy { it.id }
+        saveArt()
+        return Results(books)
+    }
+    fun details(id:String):String {
+        require(digits.matches(id))
+        val row=webState("page/$id").getAsJsonObject("page")
+        require(row.str("bookId")==id)
+        val book=bookInfo(row)
+        saveArt()
+        val state=when(row.str("creationStatus")) { "0"->"已完结"; "1"->"连载中"; else->"" }
+        val stats=listOf(state,row.str("category"),row.str("wordNumber").let { if(it.isEmpty())"" else it+" 字" })
+        return listOf(book.name,stats.filter { it.isNotBlank() }.joinToString(" · "),
+            decoded(row.str("lastChapterTitle")).let { if(it.isBlank())"" else "最新章节 · "+it },
+            decoded(row.str("abstract"))).filter { it.isNotBlank() }.joinToString("\n")
+    }
+    fun chapterText(id:String):String {
+        require(digits.matches(id))
+        val row=webState("reader/$id").getAsJsonObject("reader").getAsJsonObject("chapterData")
+        require(row.str("itemId")==id)
+        if(listOf("needPay","isChapterLock").any { row.str(it) in listOf("true","1") })return ""
+        return decoded(row.str("content").replace(Regex("(?i)</p>|<br\\s*/?>"),"\n")
+            .replace(Regex("<[^>]*>"),"").replace("&nbsp;"," ").replace("&quot;","\"")
+            .replace("&lt;","<").replace("&gt;",">").replace("&amp;","&").trim())
+    }
+    @Synchronized private fun saveArt() {
+        cache.mkdirs()
+        cache.resolve("covers.properties").outputStream().use { art.store(it,null) }
+    }
     data class Results(val items: List<Item>, val next: Int? = null)
     fun lookup(query: String, directory: Boolean, offset: Int = 0): Results {
         val home = "https://fanqienovel.com/"
@@ -177,8 +229,7 @@ internal object Fanqie : MusicSourceApi {
                 ?.let { u -> art.setProperty(key,u.replaceFirst("http://","https://")) }
             Item(key,b.str("title")+" · "+b.str("author"))
         }
-        cache.mkdirs()
-        cache.resolve("covers.properties").outputStream().use { art.store(it,null) }
+        saveArt()
         val next = data.str("offset").toIntOrNull() ?: (offset + results.size())
         val more = data.str("has_more") !in listOf("false","0") && results.size()>0 && next>offset
         return Results(books, next.takeIf { more })

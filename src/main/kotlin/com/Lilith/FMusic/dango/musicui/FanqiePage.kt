@@ -16,6 +16,17 @@ internal class FanqiePage(private val ui: Ui) {
     private var query=""
     private var jump=""
     private var book:Item?=null
+    private var ranked=false
+    private var reading=false
+    private var detail=false
+    private var textTask:CompletableFuture<String>?=null
+    private var textId=""
+    private var textOffset=0
+    private var textLimit=0
+    private var follow=true
+    private var lines=emptyList<String>()
+    private var lineEnds=emptyList<Int>()
+    private var lineWidth=0f
     private var results:List<Item>?=null
     private var chapters=emptyList<Item>()
     private var pending:CompletableFuture<F.Results>?=null
@@ -50,6 +61,8 @@ internal class FanqiePage(private val ui: Ui) {
         try { action() } catch(e:Exception){status="操作失败，请检查本地听书目录";e.printStackTrace()}
     }
     private fun show(target:Item?, search:Boolean=false){
+        closeText()
+        if(target==null)ranked=false
         focused=false
         pending?.cancel(false)
         pending=null
@@ -79,6 +92,10 @@ internal class FanqiePage(private val ui: Ui) {
     }
     fun replay() = guard { F.replay() }
     fun key(c:Char,key:Int,repeat:Boolean):Boolean {
+        if(reading || detail){
+            if(key==Keys.ESCAPE){closeText();return true}
+            return false
+        }
         if(!focused){
             if(key==66){if(!repeat)replay();return true}
             if(key==Keys.ESCAPE && (book!=null || results!=null)){back();return true}
@@ -100,11 +117,18 @@ internal class FanqiePage(private val ui: Ui) {
     }
     private fun back(){
         val previous=if(book!=null)results else null
+        val restoreRank=ranked && previous!=null
         show(null)
+        ranked=restoreRank
         results=previous
         if(previous!=null)offset=previousOffset
     }
     fun scroll(step:Int){
+        if(reading || detail){
+            follow=false
+            textOffset=(textOffset+step).coerceIn(0,textLimit)
+            return
+        }
         val old=offset
         offset=(offset+step*columns).coerceIn(0,limit)
         if(step>0 && offset==limit)more(if(old==limit)step*columns else 0)
@@ -132,8 +156,93 @@ internal class FanqiePage(private val ui: Ui) {
             status=""
         }
     }
+    private fun closeText(){
+        reading=false
+        detail=false
+        textTask?.cancel(false)
+        textTask=null
+        textId=""
+    }
+    private fun drawText(bounds:LayoutBounds){
+        val t=MusicPlayer.shownTrack?.takeIf(F::owns)
+        val id=if(detail)book?.id.orEmpty() else t?.let { (-it.id).toString() }.orEmpty()
+        val x=bounds.x+10
+        val y=bounds.y+9
+        val w=bounds.width-20
+        val rows=((bounds.bottom-ui.bottomInset-y-80)/23).toInt().coerceAtLeast(1)
+        if(id!=textId){
+            textTask?.cancel(false)
+            textId=id
+            textOffset=0
+            follow=true
+            lineWidth=0f
+            val info=detail
+            textTask=if(id.isEmpty())null else CompletableFuture.supplyAsync {
+                if(info)F.details(id) else F.chapterText(id)
+            }
+        }
+        button(x,y,50f,"返回"){closeText()}
+        label(if(detail)"书籍详情" else t?.name.orEmpty(),x+60,y+3,w-150,15f)
+        if(reading)button(x+w-84,y,84f,if(follow)"估算同步" else "回到当前"){follow=true}
+        val task=textTask
+        val text=if(task?.isDone==true)runCatching { task.join() }.getOrNull() else null
+        if(text.isNullOrBlank()){
+            label(when{
+                task==null -> "请先播放小说"
+                !task.isDone -> "加载中…"
+                detail -> "书籍详情暂不可用"
+                else -> "本章暂无可用公开正文，可继续听书"
+            },x,y+44,w,13f,muted)
+            return
+        }
+        if(lineWidth!=w){
+            lineWidth=w
+            val wrapped=mutableListOf<String>()
+            val ends=mutableListOf<Int>()
+            var total=0
+            for(p in text.lineSequence()){
+                var start=0
+                while(start<p.length){
+                    var end=start
+                    var used=0f
+                    while(end<p.length){
+                        val next=p.offsetByCodePoints(end,1)
+                        val width=ui.width(p.substring(end,next),14f,Theme.FONT_MEDIUM)
+                        if(end>start && used+width>w-28)break
+                        used+=width
+                        end=next
+                    }
+                    wrapped+=p.substring(start,end)
+                    total+=end-start
+                    ends+=total
+                    start=end
+                }
+            }
+            lines=wrapped
+            lineEnds=ends
+        }
+        val duration=MusicPlayer.shownDurationMs
+        val active=if(reading && duration>0 && lines.isNotEmpty()){
+            val pos=MusicPlayer.shownPositionMs.coerceIn(0L,duration)
+            val char=(pos*lineEnds.last()/duration).toInt()
+            lineEnds.indexOfFirst { it>char }.let { if(it<0)lines.lastIndex else it }
+        }else -1
+        textLimit=(lines.size-rows).coerceAtLeast(0)
+        if(follow && active>=0)textOffset=active-rows/2
+        textOffset=textOffset.coerceIn(0,textLimit)
+        for(i in textOffset until minOf(lines.size,textOffset+rows)){
+            val top=y+37+(i-textOffset)*23
+            if(i==active)ui.card(LayoutBounds(x,top,w,22f),ui.colors.hover,6f)
+            ui.text(lines[i],x+12,top+4,14f,if(i==active)accent else ink,Theme.FONT_MEDIUM)
+        }
+        val bottom=bounds.bottom-ui.bottomInset-32
+        label(if(reading)"按字数估算进度 · 滚轮浏览" else "书籍简介",x,bottom+6,w-124,11f,muted)
+        button(x+w-114,bottom,54f,"上页"){scroll(-rows)}
+        button(x+w-54,bottom,54f,"下页"){scroll(rows)}
+    }
     fun draw(bounds:LayoutBounds){
         area=bounds
+        if(reading || detail){drawText(bounds);return}
         checking?.takeIf { it.isDone }?.let {
             checking=null
             if(book==null && results==null)status=runCatching { it.join() }.getOrDefault("检查更新失败")
@@ -163,7 +272,7 @@ internal class FanqiePage(private val ui: Ui) {
         val y=bounds.y+9f
         val w=bounds.width-20f
         val bottom=bounds.bottom-ui.bottomInset-32f
-        val heading=if(b!=null)"章节目录" else if(results==null)"我的书架" else "搜索结果"
+        val heading=if(b!=null)"章节目录" else if(results==null)"我的书架" else if(ranked)"排行榜" else "搜索结果"
         if(b!=null || results!=null)button(x,y,50f,"返回"){back()}
         label(heading,x+if(b!=null || results!=null)60f else 0f,y+2,100f,18f)
         val sw=(w-228).coerceIn(82f,230f)
@@ -191,9 +300,21 @@ internal class FanqiePage(private val ui: Ui) {
             if(listed)button(x+88,top,76f,if(F.pinned(b))"取消置顶" else "置顶"){
                 F.togglePin(b)
             }
+            button(x+170,top,64f,"详情"){detail=true}
+            if(MusicPlayer.shownTrack?.albumId==b.id)button(x+240,top,64f,"跟读"){reading=true}
             top+=32
-        }else if(results==null && items.isNotEmpty()){
-            button(x,top,86f,if(checking!=null)"检查中…" else "检查更新"){
+        }else if(results==null){
+            button(x,top,76f,"排行榜"){
+                results=emptyList()
+                ranked=true
+                offset=0
+                next=null
+                F.notice=""
+                status="加载中…"
+                pending=CompletableFuture.supplyAsync { F.ranking() }
+            }
+            if(MusicPlayer.shownTrack?.let(F::owns)==true)button(x+174,top,90f,"正文跟读"){reading=true}
+            if(items.isNotEmpty())button(x+82,top,86f,if(checking!=null)"检查中…" else "检查更新"){
                 if(checking==null){
                     F.notice=""
                     status=""
@@ -229,7 +350,8 @@ internal class FanqiePage(private val ui: Ui) {
                 art(v,left+9,rowY+9,72f)
                 val tx=left+92
                 val tw=cell-112
-                label(v.name.substringBefore(" · "),tx,rowY+12,tw,15f)
+                val rank=if(ranked)"${i+1}. " else ""
+                label(rank+v.name.substringBefore(" · "),tx,rowY+12,tw,15f)
                 val badge=F.badge(v)
                 label(badge.ifEmpty { v.name.substringAfter(" · ","番茄小说") },tx,rowY+35,tw,11f,if(badge.isEmpty())muted else accent)
                 val m=F.mark(v)
