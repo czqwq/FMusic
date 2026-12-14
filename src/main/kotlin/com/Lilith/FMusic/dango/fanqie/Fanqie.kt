@@ -45,8 +45,6 @@ internal object Fanqie : MusicSourceApi {
     private val choice get() = root.resolve("voice.txt")
     private val aiKey = Regex("Fanqie[1-9][0-9]{0,5}")
     private val humanKey = Regex("Real[0-9]{15,19}")
-    private var overrideVoice:String? = null
-    private val voice get() = overrideVoice ?: savedVoice
     private val savedVoice by lazy { runCatching { choice.readText().trim() }.getOrNull()?.takeIf { key ->
         local.any{it.key==key} || aiKey.matches(key)
     } ?: "Huihui" }
@@ -103,18 +101,38 @@ internal object Fanqie : MusicSourceApi {
         }
         return options
     }
-    private var realBook=""
-    private fun keyFor(book:String)=if(voice.startsWith("Real") && realBook!=book) "Huihui" else voice
+    private val settingsFile get() = root.resolve("books.properties")
+    private val settings by lazy { read(settingsFile) }
+    @Synchronized private fun update(change: Properties.()->Unit) {
+        val copy=Properties().apply { putAll(settings); change() }
+        if(copy == settings)return
+        val tmp=root.resolve("books.tmp")
+        tmp.outputStream().use { copy.store(it,null) }
+        Files.move(tmp.toPath(),settingsFile.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
+        synchronized(settings){ settings.clear(); settings.putAll(copy) }
+    }
+    private fun keyFor(book:String)=settings.getProperty("voice.$book")?.takeIf { key ->
+        local.any { it.key==key } || aiKey.matches(key) || humanKey.matches(key)
+    } ?: savedVoice
     private fun label(key:String,book:String)=(menus[book]?:options).firstOrNull{it.key==key}?.label
-        ?: defaults.firstOrNull{it.key==key}?.label ?: if(key.startsWith("Real"))"真人讲书" else key
-    fun selected(t:NeteaseTrack?)=t?.nativeId?.substringAfter('-', "Huihui") ?: voice
+        ?: settings.getProperty("label.$book.$key") ?: defaults.firstOrNull{it.key==key}?.label ?: if(key.startsWith("Real"))"真人讲书" else key
+    fun selected(t:NeteaseTrack?)=t?.nativeId?.substringAfter('-', "Huihui") ?: savedVoice
     fun speaker(t:NeteaseTrack?)=label(selected(t),t?.albumId.orEmpty())
+    fun rememberVoice(id:String,tone:Tone)=update {
+        require(digits.matches(id) && (local.any { it.key==tone.key } || aiKey.matches(tone.key) || humanKey.matches(tone.key)))
+        setProperty("voice.$id",tone.key)
+        setProperty("label.$id.${tone.key}",tone.label)
+    }
     fun selectVoice(tone:Tone) {
         try {
-            root.mkdirs()
-            if(!tone.key.startsWith("Real"))choice.writeText(tone.key)
-            realBook=MusicPlayer.current?.albumId.orEmpty()
-            overrideVoice=tone.key
+            val track=MusicPlayer.current ?: return
+            val id=track.albumId
+            if(!owns(track) || !digits.matches(id))return
+            if(MusicPlayer.state==MusicPlayer.State.LOADING){
+                notice="加载完成后请再次选择音色"
+                return
+            }
+            rememberVoice(id,tone)
             notice=""
             MusicPlayer.switchNarrator()
         } catch(e:java.io.IOException){notice="音色设置保存失败"}
@@ -265,10 +283,61 @@ internal object Fanqie : MusicSourceApi {
         file.readBytes().also { refreshCache() }
     }
 
-    fun books()=shelf.stringPropertyNames().sortedByDescending { shelf.getProperty(it) }.map(::item)
+    private fun history()=synchronized(shelf) { shelf.stringPropertyNames().sortedByDescending { shelf.getProperty(it) }.map(::item) }
+    fun pinned(b:Item)=settings.containsKey("pin."+b.id)
+    fun onShelf(b:Item)=!settings.containsKey("hidden."+b.id) &&
+        (settings.containsKey("added."+b.id) || mark(b).isNotEmpty())
+    fun books()=(history()+settings.stringPropertyNames().filter { it.startsWith("added.") }
+        .sortedDescending().map { item(settings.getProperty(it)) })
+        .distinctBy { it.id }.filterNot { settings.containsKey("hidden."+it.id) }.sortedByDescending(::pinned)
+    fun setListed(b:Item,listed:Boolean)=update {
+        if(listed){
+            remove("hidden."+b.id)
+            setProperty("added."+b.id,b.line)
+        } else {
+            remove("pin."+b.id)
+            remove("added."+b.id)
+            setProperty("hidden."+b.id,"1")
+        }
+    }
+    fun togglePin(b:Item)=update {
+        val key="pin."+b.id
+        if(remove(key)==null)setProperty(key,"1")
+    }
+    fun badge(b:Item)=listOfNotNull(if(pinned(b))"置顶" else null,
+        settings.getProperty("new."+b.id)?.let { "新增 ${it} 章" }).joinToString(" · ")
+    fun recordDirectory(id:String,rows:List<Item>,opened:Boolean) {
+        if(rows.isEmpty())return
+        update {
+            val key="last.$id"
+            val last=getProperty(key)
+            if(opened || last==null){
+                setProperty(key,rows.last().id)
+                remove("new.$id")
+            } else {
+                val index=rows.indexOfLast { it.id==last }
+                if(index in 0 until rows.lastIndex)setProperty("new.$id",(rows.lastIndex-index).toString())
+                else remove("new.$id")
+            }
+        }
+    }
+    fun checkUpdates():String {
+        val list=books()
+        var failed=0
+        var changed=0
+        for(b in list){
+            try {
+                val rows=lookup(b.id,true).items
+                check(rows.isNotEmpty())
+                recordDirectory(b.id,rows,false)
+                if(settings.containsKey("new."+b.id))changed++
+            } catch(e:Exception){failed++}
+        }
+        return "已检查 ${list.size} 本，$changed 本有更新" + if(failed>0)"，$failed 本检查失败" else ""
+    }
     fun mark(book:Item):List<String> {
         val key=shelf.stringPropertyNames().firstOrNull{ it.startsWith(book.id+" ") } ?: return emptyList()
-        return shelf.getProperty(key).split(" ",limit=5)
+        return shelf.getProperty(key)?.split(" ",limit=5).orEmpty()
     }
     private var playing:Item?=null
 
@@ -276,10 +345,10 @@ internal object Fanqie : MusicSourceApi {
         checkpoint()
         val saved=mark(book)
         val coverUrl = cover(book.id)
+        val key=keyFor(book.id)
+        val speaker=label(key,book.id)
+        val suffix=if(key=="Huihui") "" else "-$key"
         val tracks=chapters.map {
-            val key=keyFor(book.id)
-            val speaker=label(key,book.id)
-            val suffix=if(key=="Huihui") "" else "-$key"
             NeteaseTrack(-it.id.toLong(),it.name,listOf(book.name.substringBefore(" · ")+" · "+speaker),0L,
                 coverUrl,source=MusicSource.FANQIE,nativeId="fanqie:"+it.id+suffix,albumId=book.id)
         }
@@ -302,7 +371,7 @@ internal object Fanqie : MusicSourceApi {
     fun replay(){
         val rows=root.resolve("queue.txt").readLines().filter{it.isNotBlank()}.map(::item)
         val meta=cache.resolve("queue-book.txt")
-        val book=books().firstOrNull{ b-> val id=mark(b).getOrNull(1); rows.any{it.id==id} }
+        val book=history().firstOrNull{ b-> val id=mark(b).getOrNull(1); rows.any{it.id==id} }
             ?: if(meta.isFile)item(meta.readLines().last()) else return
         val id=mark(book).getOrNull(1)
         play(book,rows.drop(rows.indexOfFirst{it.id==id}.coerceAtLeast(0)),true)
@@ -329,7 +398,7 @@ internal object Fanqie : MusicSourceApi {
     @Synchronized fun checkpoint(){
         val t=MusicPlayer.current ?: return
         if(!owns(t) || MusicPlayer.state !in listOf(MusicPlayer.State.PLAYING,MusicPlayer.State.PAUSED))return
-        val book=playing?.takeIf{ it.id == t.albumId } ?: books().firstOrNull{it.id==t.albumId} ?: return
+        val book=playing?.takeIf{ it.id == t.albumId } ?: history().firstOrNull{it.id==t.albumId} ?: return
         val ms=MusicPlayer.positionMs
         if(ms<=0 || MusicPlayer.current !== t)return
         val pos=" ${-t.id} $ms ${t.durationMs} ${t.name}"
@@ -340,7 +409,6 @@ internal object Fanqie : MusicSourceApi {
         copy.setProperty(book.line,System.currentTimeMillis().toString()+pos)
         tmp.outputStream().use{copy.store(it,null)}
         Files.move(tmp.toPath(),shelfFile.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
-        shelf.clear()
-        shelf.putAll(copy)
+        synchronized(shelf){ shelf.clear(); shelf.putAll(copy) }
     }
 }

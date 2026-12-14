@@ -36,6 +36,7 @@ internal class FanqiePage(private val ui: Ui) {
         advance=step
         pending=CompletableFuture.supplyAsync{ F.lookup(searched,false,cursor) }
     }
+    private var checking:CompletableFuture<String>?=null
     private var status=""
     private var offset=0
     private var limit=0
@@ -133,6 +134,10 @@ internal class FanqiePage(private val ui: Ui) {
     }
     fun draw(bounds:LayoutBounds){
         area=bounds
+        checking?.takeIf { it.isDone }?.let {
+            checking=null
+            if(book==null && results==null)status=runCatching { it.join() }.getOrDefault("检查更新失败")
+        }
         pending?.takeIf{it.isDone}?.let {
             pending=null
             try{
@@ -143,8 +148,13 @@ internal class FanqiePage(private val ui: Ui) {
                     next=page.next
                     if(append && merged.size>prior.size && offset==limit)offset+=advance
                     results=merged
-                }else {chapters=page.items;locate=true}
-                status=if(page.items.isEmpty() && !append)"暂无结果，换个关键词试试" else ""
+                }else {
+                    chapters=page.items
+                    locate=true
+                    status=""
+                    guard { F.recordDirectory(book!!.id,chapters,true) }
+                }
+                if(book==null || page.items.isEmpty())status=if(page.items.isEmpty() && !append)"暂无结果，换个关键词试试" else ""
             }catch(e:Exception){status="加载失败，请检查网络后重试";e.printStackTrace()}
         }
         val b=book
@@ -172,12 +182,31 @@ internal class FanqiePage(private val ui: Ui) {
             label(b.name.substringAfter(" · ","番茄小说")+"   ·   共 ${items.size} 章",x+72,top+34,w-200,12f,muted)
             if(saved>=0)button(x+w-123,top+17,123f,"续听  "+fmtTime(mark[2].toLong())){play(saved,true)}
             top+=72
+            val listed=F.onShelf(b)
+            button(x,top,82f,if(listed)"移出书架" else "加入书架"){
+                F.setListed(b,!listed)
+                F.notice=""
+                status=if(listed)"已移出书架，收听进度已保留" else "已加入书架"
+            }
+            if(listed)button(x+88,top,76f,if(F.pinned(b))"取消置顶" else "置顶"){
+                F.togglePin(b)
+            }
+            top+=32
+        }else if(results==null && items.isNotEmpty()){
+            button(x,top,86f,if(checking!=null)"检查中…" else "检查更新"){
+                if(checking==null){
+                    F.notice=""
+                    status=""
+                    checking=CompletableFuture.supplyAsync { F.checkUpdates() }
+                }
+            }
+            top+=32
         }
         val message=F.notice.ifEmpty{status}
         if(b==null && results!=null && next==null && items.isNotEmpty() && w>480)
             label("共 ${items.size} 本",x+144,y+5,70f,11f,muted)
         if(message.isNotEmpty() || items.isEmpty()){
-            label(message.ifEmpty{"输入书名搜索，播放后自动加入书架"},x,top,w,12f,muted)
+            label(message.ifEmpty{"搜索书名，进入目录后可加入书架"},x,top,w,12f,muted)
             top+=22
         }
         columns=if(b==null)(w/245).toInt().coerceIn(1,3) else 1
@@ -201,7 +230,8 @@ internal class FanqiePage(private val ui: Ui) {
                 val tx=left+92
                 val tw=cell-112
                 label(v.name.substringBefore(" · "),tx,rowY+12,tw,15f)
-                label(v.name.substringAfter(" · ","番茄小说"),tx,rowY+35,tw,11f,muted)
+                val badge=F.badge(v)
+                label(badge.ifEmpty { v.name.substringAfter(" · ","番茄小说") },tx,rowY+35,tw,11f,if(badge.isEmpty())muted else accent)
                 val m=F.mark(v)
                 val ms=m.getOrNull(2)?.toLongOrNull()?:0L
                 val length=m.getOrNull(3)?.toLongOrNull()?:0L
