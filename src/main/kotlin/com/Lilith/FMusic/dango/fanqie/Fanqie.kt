@@ -14,10 +14,26 @@ internal object Fanqie : MusicSourceApi {
     override fun search(query: String) = emptyList<NeteaseTrack>()
     override fun songUrl(track: NeteaseTrack, quality: AudioQuality, active: () -> Boolean) = null
     override fun lyrics(track: NeteaseTrack) = null
-    // Reuse the companion's existing local voice installation and library.
-    private val root = File("E:/claude_work/fmusic-fanqie")
-    private val cache = root.resolve("cache")
-    private val shelfFile = root.resolve("shelf.properties")
+    private val root by lazy {
+        val dir = System.getProperty("fmusic.fanqie.dir")?.let(::File)
+            ?: com.Lilith.FMusic.dango.FancyMusic.instance.clientDir.resolveSibling("fanqie").toFile()
+        dir.resolve("cache").mkdirs()
+        val legacy = File("E:/claude_work/fmusic-fanqie")
+        val marker = dir.resolve(".imported")
+        if (!marker.exists() && legacy.isAbsolute && legacy.isDirectory && dir != legacy) {
+            runCatching {
+                for (name in listOf("voice.txt","shelf.properties","queue.txt","cache/queue-book.txt","cache/covers.properties")) {
+                    val src = legacy.resolve(name)
+                    val dest = dir.resolve(name)
+                    if (src.isFile && !dest.exists()) Files.copy(src.toPath(),dest.toPath())
+                }
+                marker.createNewFile()
+            }.onFailure { notice="旧书架导入未完成，请检查目录权限" }
+        }
+        dir
+    }
+    private val cache get() = root.resolve("cache")
+    private val shelfFile get() = root.resolve("shelf.properties")
     private fun read(file: File) = Properties().apply {
         if (file.isFile) file.inputStream().use { load(it) }
     }
@@ -26,12 +42,14 @@ internal object Fanqie : MusicSourceApi {
     data class Tone(val key:String, val label:String, val tag:String)
     private val local = listOf(Tone("Huihui","慧慧","离线朗读"), Tone("Yaoyao","瑶瑶","离线朗读"), Tone("Kangkang","康康","离线朗读"))
     private val defaults = listOf(Tone("Fanqie74","成熟大叔音升级版","智能朗读"), Tone("Fanqie6","温柔淑女音","智能朗读"))
-    private val choice = root.resolve("voice.txt")
+    private val choice get() = root.resolve("voice.txt")
     private val aiKey = Regex("Fanqie[1-9][0-9]{0,5}")
     private val humanKey = Regex("Real[0-9]{15,19}")
-    private var voice = runCatching { choice.readText().trim() }.getOrNull()?.takeIf { key ->
+    private var overrideVoice:String? = null
+    private val voice get() = overrideVoice ?: savedVoice
+    private val savedVoice by lazy { runCatching { choice.readText().trim() }.getOrNull()?.takeIf { key ->
         local.any{it.key==key} || aiKey.matches(key)
-    } ?: "Huihui"
+    } ?: "Huihui" }
     private val catalogs = java.util.concurrent.ConcurrentHashMap<String, List<Item>>()
     private val prefix = Regex("""^\s*第?\s*[0-9]+\s*[集章回]?\s*[.、:：-]?\s*""")
     private fun title(s:String) = s.replaceFirst(prefix,"").trim()
@@ -96,7 +114,7 @@ internal object Fanqie : MusicSourceApi {
             root.mkdirs()
             if(!tone.key.startsWith("Real"))choice.writeText(tone.key)
             realBook=MusicPlayer.current?.albumId.orEmpty()
-            voice=tone.key
+            overrideVoice=tone.key
             notice=""
             MusicPlayer.switchNarrator()
         } catch(e:java.io.IOException){notice="音色设置保存失败"}
@@ -154,6 +172,30 @@ internal object Fanqie : MusicSourceApi {
     @Volatile private var transfer: Pair<String,String>? = null
     fun progress(track:NeteaseTrack): String = transfer?.takeIf { it.first == track.key }?.second ?: "加载中…"
 
+    private val audioName = Regex("""[1-9]\d{14,18}(-(?:Fanqie\d{1,6}|Yaoyao|Kangkang))?\.(mp3|mp4|wav)""")
+    @Volatile private var sizeLabel = "缓存"
+    private val scan by lazy { java.util.concurrent.CompletableFuture.runAsync { refreshCache() } }
+    val cacheLabel:String get() { scan; return sizeLabel }
+    fun clearAudio() {
+        java.util.concurrent.CompletableFuture.runAsync { refreshCache(true) }
+    }
+    private fun refreshCache(clear:Boolean=false) = synchronized(synthesisLock) {
+        val files = cache.listFiles { f -> audioName.matches(f.name) && f.isFile && !Files.isSymbolicLink(f.toPath()) }
+            ?: return@synchronized
+        var size = files.sumOf { it.length() }
+        val limit = if (clear) 0L else 1024L*1024*1024
+        if (size > limit) {
+            for (f in files.sortedBy { it.lastModified() }) {
+                if (size <= limit) break
+                val bytes = f.length()
+                if (f.delete()) size -= bytes
+            }
+        }
+        sizeLabel = "缓存 " + (size / 1048576) + "M"
+        if (clear) notice = if (size == 0L) "音频缓存已清理" else "部分音频缓存无法清理"
+    }
+    private fun resource(name:String) = javaClass.getResourceAsStream("/fanqie/$name")!!
+        .bufferedReader().use { it.readText().removePrefix("\uFEFF") }
     private fun official(track:NeteaseTrack, book:String, id:String, v:String, active:()->Boolean): ByteArray? {
         require(digits.matches(book))
         val legacy = cache.resolve("$id-$v.mp3")
@@ -167,10 +209,15 @@ internal object Fanqie : MusicSourceApi {
         }
         if(!active())return null
         require(file.length() in 4096..67108864L)
-        return file.readBytes()
+        return file.readBytes().also { refreshCache() }
     }
 
-    fun audio(t: NeteaseTrack, active: () -> Boolean): ByteArray? = synchronized(synthesisLock) {
+    fun preload(t:NeteaseTrack, active:()->Boolean) {
+        if (aiKey.matches(selected(t)) || humanKey.matches(selected(t))) audio(t,active,true)
+    }
+
+    fun audio(t: NeteaseTrack, active: () -> Boolean) = audio(t,active,false)
+    private fun audio(t: NeteaseTrack, active: () -> Boolean, background:Boolean): ByteArray? = synchronized(synthesisLock) {
         val id=(-t.id).toString()
         require(digits.matches(id))
         var v=t.nativeId.substringAfter('-',"Huihui")
@@ -186,7 +233,7 @@ internal object Fanqie : MusicSourceApi {
                 }
                 return official(t,t.albumId,id,v,active)
             } catch(e:Exception){
-                if(!active())return null
+                if(background || !active())return null
                 v="Huihui"
             } finally { transfer=null; notice="" }
         }
@@ -194,13 +241,15 @@ internal object Fanqie : MusicSourceApi {
         val file = cache.resolve("$base.mp3").takeIf { it.isFile } ?: cache.resolve("$base.wav")
         if (!active()) return null
         if (!file.isFile) {
-            check(root.resolve("voice-wave.ps1").isFile) { "缺少本地朗读脚本 voice-wave.ps1" }
             cache.mkdirs()
             notice="正在生成朗读音频"
             transfer=t.key to notice
             try {
+                val script = "\$Item='$id';\$Voice='$v';\$FontMap=@'\n" + resource("fanqie_font.dart") +
+                    "\n'@\n" + resource("voice.ps1")
+                val encoded = java.util.Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
                 val pb=ProcessBuilder(System.getenv("SystemRoot")+"/System32/WindowsPowerShell/v1.0/powershell.exe",
-                    "-NoProfile","-NonInteractive","-File","voice-wave.ps1","-Item",id,"-Voice",v,"-UseCache")
+                    "-NoProfile","-NonInteractive","-EncodedCommand",encoded)
                     .directory(root).inheritIO()
                 pb.environment().putAll(mapOf("TEMP" to root.path,"TMP" to root.path))
                 val p=pb.start()
@@ -213,7 +262,7 @@ internal object Fanqie : MusicSourceApi {
         if(!active())return null
         require(file.length() in 1..67108864L)
         if(remote)notice="番茄音轨不可用，已改用慧慧朗读"
-        file.readBytes()
+        file.readBytes().also { refreshCache() }
     }
 
     fun books()=shelf.stringPropertyNames().sortedByDescending { shelf.getProperty(it) }.map(::item)
@@ -226,12 +275,13 @@ internal object Fanqie : MusicSourceApi {
     fun play(book:Item, chapters:List<Item>, resume:Boolean) {
         checkpoint()
         val saved=mark(book)
+        val coverUrl = cover(book.id)
         val tracks=chapters.map {
             val key=keyFor(book.id)
             val speaker=label(key,book.id)
             val suffix=if(key=="Huihui") "" else "-$key"
             NeteaseTrack(-it.id.toLong(),it.name,listOf(book.name.substringBefore(" · ")+" · "+speaker),0L,
-                cover(book.id),source=MusicSource.FANQIE,nativeId="fanqie:"+it.id+suffix,albumId=book.id)
+                coverUrl,source=MusicSource.FANQIE,nativeId="fanqie:"+it.id+suffix,albumId=book.id)
         }
         root.mkdirs()
         root.resolve("queue.txt").writeText(chapters.joinToString("\n"){it.line})

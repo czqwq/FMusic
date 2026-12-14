@@ -12,6 +12,7 @@ import java.util.concurrent.CompletableFuture
 internal class FanqiePage(private val ui: Ui) {
     var area=LayoutBounds()
     var focused=false
+    private var clearUntil = 0L
     private var query=""
     private var jump=""
     private var book:Item?=null
@@ -126,7 +127,7 @@ internal class FanqiePage(private val ui: Ui) {
         if(i !in chapters.indices)return
         focused=false
         guard{
-            F.play(b,chapters.drop(i).take(20),resume)
+            F.play(b,chapters.drop(i),resume)
             status=""
         }
     }
@@ -224,6 +225,15 @@ internal class FanqiePage(private val ui: Ui) {
             }
         }
         button(x,bottom,98f,if(F.remaining>0)"定时 "+fmtTime(F.remaining) else "定时暂停"){F.cycleTimer()}
+        if (w >= 325f) {
+            val confirm = System.nanoTime() < clearUntil
+            button(x+104,bottom,92f,if (confirm) "确认清理？" else F.cacheLabel) {
+                if (System.nanoTime() < clearUntil) {
+                    clearUntil = 0L
+                    F.clearAudio()
+                } else clearUntil = System.nanoTime() + 3000000000L
+            }
+        }
         val searchable=b==null && results!=null
         val canLoad=searchable && next!=null
         if(limit>0 || canLoad){

@@ -1264,6 +1264,9 @@ object MusicPlayer {
                     if (advanceRequest()) return
                     // 复用已下载的音频，从头解码，不重新请求播放地址或下载。
                     seek(0L)
+                } else if (!playingRequest && !shuffle && current?.let(Fanqie::owns) == true &&
+                    index == queue.lastIndex) {
+                    if (!advanceRequest()) stop(clearResume = false)
                 } else {
                     next()
                 }
@@ -1310,6 +1313,8 @@ object MusicPlayer {
         val request = PrefetchRequest(key)
         prefetchRequest = request
         val requested = qualityFor(track)
+        val following = if (requestTrack == null && Fanqie.owns(track))
+            queue.getOrNull(index + 2)?.takeIf(Fanqie::owns) else null
         prefetcher.execute {
             val alive = { prefetchRequest === request }
             try {
@@ -1319,6 +1324,7 @@ object MusicPlayer {
                     prepared = Prepared(track.key, tag, fetched.copy(prefetched = true), System.currentTimeMillis())
                 }
                 FancyLogger.info("Prefetched next track ({} KB)", fetched.bytes.size / 1024)
+                if (following != null && alive()) Fanqie.preload(following, alive)
             } catch (e: Throwable) {
                 if (alive()) FancyLogger.info("Prefetch skipped: {}", e.javaClass.simpleName)
             } finally {
