@@ -44,7 +44,8 @@ object ResumeStore {
         val artistIds: List<String> = emptyList(),
     ) {
         fun toTrack(): NeteaseTrack? {
-            val kind = MusicSource.values().firstOrNull { it.key == source } ?: return null
+            val kind = if (id < 0 && nativeId.startsWith("fanqie:")) MusicSource.FANQIE
+                else MusicSource.values().firstOrNull { it.key == source } ?: return null
             if (name.isEmpty()) return null
             return NeteaseTrack(
                 id, name, artists, durationMs, coverUrl, kind,

@@ -100,8 +100,10 @@ class MusicScreen(
     private val songMenu = ContextMenu(ui)
 
     /** 有输入框在打字（搜索、筛选、设置里改数值 / 颜色、评论输入）：平台层据此让系统输入法可用 */
+    internal val fanqie by lazy { com.Lilith.FMusic.dango.musicui.FanqiePage(ui) }
     val textInputActive: Boolean
         get() = sidebar.searchFocused || tracks.filterFocused || settings.editing || comments.editing ||
+            (ScreenState.page == Page.FANQIE && fanqie.focused) ||
             (ScreenState.page == Page.LISTENING && listeningPage.focused) ||
             (ScreenState.page == Page.REQUESTS && requestsPage.focused)
     private val bar = PlayerBar(this, module)
@@ -124,6 +126,10 @@ class MusicScreen(
         openedAt = System.currentTimeMillis()
         if (captureSample != null) return
         Library.ensureSource()
+        if (MusicSources.selected == MusicSource.FANQIE) {
+            if (ScreenState.page != Page.FANQIE) go(Page.FANQIE)
+            return
+        }
         refreshAccount(MusicSources.selected)
         if (Library.playlists.isEmpty()) Library.reloadPlaylists()
         else if (Library.stale) Library.softRefresh()
@@ -164,11 +170,13 @@ class MusicScreen(
     }
 
     private fun refreshAccount(source: MusicSource) {
+        if (source == MusicSource.FANQIE) return
         if (source == MusicSource.APPLE) AppleWebPlayer.restoreNativeIfNeeded()
         else NativeAccounts.refreshProfile(source)
     }
 
     internal fun go(p: Page) {
+        if (p == Page.HOME && MusicSources.selected == MusicSource.FANQIE) return go(Page.FANQIE)
         songMenu.close()
         comments.close()
         tracks.clearFilter()
@@ -779,6 +787,7 @@ class MusicScreen(
             Page.SETTINGS -> settings.draw(body)
             Page.ARTIST -> artistPage.draw(body)
             Page.COMMENTS -> comments.draw(body)
+            Page.FANQIE -> fanqie.draw(body)
             Page.LISTENING -> listeningPage.draw(body)
             Page.LYRICS -> lyricsPage.draw(body)
             Page.REQUESTS -> requestsPage.draw(body)
@@ -844,6 +853,7 @@ class MusicScreen(
         if (bar.mouseDown(mx, my)) return
         if (tracks.scrollbarDown(mx, my)) return
         val hit = ui.hits.firstOrNull { it.first.contains(mx, my) }
+        if (ScreenState.page == Page.FANQIE) fanqie.focused = false
         settings.onClickElsewhere(hit)
         listeningPage.click(hit)
         requestsPage.click(hit)
@@ -901,6 +911,7 @@ class MusicScreen(
         when {
             bar.add.open && bar.add.panelRect.contains(lx, ly) -> bar.add.scroll(wheel)
             settings.area.contains(lx, ly) -> settings.scroll(wheel)
+            ScreenState.page == Page.FANQIE && fanqie.area.contains(lx, ly) -> fanqie.scroll(step)
             listeningPage.area.contains(lx, ly) -> listeningPage.scroll(wheel)
             lyricsPage.area.contains(lx, ly) -> lyricsPage.scroll(wheel)
             requestsPage.area.contains(lx, ly) -> requestsPage.scroll(wheel)
@@ -933,11 +944,16 @@ class MusicScreen(
         if (handleDebugKey(keyCode, repeat)) return
         // 正在输入 / 录按键的地方先拿走按键
         if (settings.keyTyped(typedChar, keyCode)) return
+        if (ScreenState.page == Page.FANQIE && !sidebar.searchFocused && fanqie.key(typedChar,keyCode,repeat)) return
         if (ScreenState.page == Page.LISTENING && listeningPage.keyTyped(typedChar, keyCode)) return
         if (ScreenState.page == Page.REQUESTS && requestsPage.keyTyped(typedChar, keyCode)) return
         if (sidebar.keyTyped(typedChar, keyCode)) return
         if (tracks.filterKeyTyped(typedChar, keyCode)) return
         if (comments.keyTyped(typedChar, keyCode)) return
+        if (keyCode == 66 && !textInputActive) {
+            if (!repeat) fanqie.replay()
+            return
+        }
         if (keyCode != Keys.NONE && keyCode == module.openKey.value) {
             if (!openKeyHeld) {
                 openKeyHeld = true

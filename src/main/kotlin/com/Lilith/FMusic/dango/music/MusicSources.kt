@@ -7,7 +7,7 @@ import java.security.MessageDigest
 
 /** Persistent provider names; never use a process-local counter as a song identifier. */
 enum class MusicSource(val key: String, val label: String) {
-    NETEASE("netease", "NetEase"), QQ("qq", "QQ Music"), KUGOU("kugou", "Kugou"), APPLE("apple", "Apple Music");
+    NETEASE("netease", "NetEase"), QQ("qq", "QQ Music"), KUGOU("kugou", "Kugou"), APPLE("apple", "Apple Music"), FANQIE("fanqie", "番茄听书");
 }
 
 /** Only locally-authored public messages belong here; never include a token or request URL. */
@@ -98,6 +98,7 @@ object MusicSources {
         MusicSource.QQ -> QqMusicSource
         MusicSource.KUGOU -> KugouMusicSource
         MusicSource.APPLE -> AppleMusicSource
+        MusicSource.FANQIE -> com.Lilith.FMusic.dango.fanqie.Fanqie
     }
 
     /** Compatibility ID for existing numeric UI fields. Identity is always [NeteaseTrack.key]. */

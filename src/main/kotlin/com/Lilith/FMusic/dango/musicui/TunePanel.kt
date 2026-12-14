@@ -40,13 +40,15 @@ internal class TunePanel(private val ui: Ui) {
 
     /** 当前这首（Fancy Music 自己放的）；显示别的播放器时不能调 */
     private val key: String? get() = if (MusicPlayer.external) null else MusicPlayer.current?.key
+    private val book get() = SoundTuning.isBook(key)
+    private val presets = floatArrayOf(0.5f, 0.75f, 0.9f, 1f, 1.1f, 1.2f, 1.25f, 1.3f, 1.4f, 1.5f, 1.75f, 2f, 2.25f, 2.5f, 3f)
     private val available: Boolean get() = !MusicPlayer.external
 
     fun drawButton(b: LayoutBounds, cy: Float) {
         buttonRect = b
         val enabled = available
         if (!enabled) open = false
-        if (!open) ui.tip(b, I18n.text("Sound tuning"), above = true)
+        if (!open) ui.tip(b, if (book) "听书倍速" else I18n.text("Sound tuning"), above = true)
         val s = SoundTuning.get(key)
         val o = onA.tick(if (enabled && !s.isDefault) 1f else 0f).coerceIn(0f, 1f)
         val h = hoverA.tick(if (enabled && (ui.hover(b) || open)) 1f else 0f).coerceIn(0f, 1f)
@@ -56,6 +58,10 @@ internal class TunePanel(private val ui: Ui) {
         // 图标：三道横线，上面的圆钮错开（像调音台的推子）
         val c = if (enabled) ui.colors.text else ui.colors.disabled
         val cx = b.x + b.width / 2f
+        if (book) {
+            val label = fmtSpeed(s.speed)
+            ui.text(label, cx - ui.width(label, 10f, Theme.FONT_SEMIBOLD) / 2f, cy - 5f, 10f, c, Theme.FONT_SEMIBOLD)
+        } else {
         val lw = 14f * k
         // 三道线的间距和粗细取整到屏幕像素：全屏时才一样粗、间隔一样
         val step = ui.snapLength(4.5f * k, 3f)
@@ -65,6 +71,7 @@ internal class TunePanel(private val ui: Ui) {
             ui.crispLine(cx - lw / 2f + 0.8f, y, cx + lw / 2f - 0.8f, y, 1.6f * k, c)
             val kx = cx - lw / 2f + lw * f
             ui.ctx.drawShape(LayoutBounds(kx - 2f * k, y - 2f * k, 4f * k, 4f * k), ShapeStyle(c, 2f * k))
+        }
         }
         if (enabled) ui.hits += b to {
             pressA.v -= 7f
@@ -84,9 +91,9 @@ internal class TunePanel(private val ui: Ui) {
         val s = SoundTuning.get(key)
         val locked = SoundTuning.speedLocked
         val w = 268f
-        val h = 276f
+        val h = if (book) 354f else 276f
         val right = min(bar.right - 6f, buttonRect.x + buttonRect.width / 2f + w / 2f)
-        val p = LayoutBounds(right - w, bar.y - 10f - h + (1f - a) * 10f, w, h)
+        val p = LayoutBounds(right - w, max(4f, bar.y - 10f - h + (1f - a) * 10f), w, h)
         panelRect = p
         ctx.pushOpacity(a)
         ui.panel(p, PANEL_GLASS)
@@ -94,7 +101,7 @@ internal class TunePanel(private val ui: Ui) {
         val x1 = p.right - 18f
 
         // 标题 + 恢复默认
-        ui.text(I18n.text("Sound tuning"), x0, p.y + 16f, 14f, ui.colors.text, Theme.FONT_SEMIBOLD)
+        ui.text(if (book) "听书倍速" else I18n.text("Sound tuning"), x0, p.y + 16f, 14f, ui.colors.text, Theme.FONT_SEMIBOLD)
         ui.text(I18n.text("Speed · Pitch"), x0, p.y + 35f, 10f, ui.colors.secondary, Theme.FONT_SEMIBOLD)
         if (!s.isDefault) {
             val label = I18n.text("Reset")
@@ -114,6 +121,15 @@ internal class TunePanel(private val ui: Ui) {
         val speedF = if (locked) frac(1f) else frac(s.speed)
         slider(speedRect, speedF, frac(1f), !locked, drag == Drag.SPEED)
 
+        if (book) {
+            for ((i, speed) in presets.withIndex()) {
+                val box = LayoutBounds(x0 + i % 5 * 47f, y + 42f + i / 5 * 26f, 43f, 22f)
+                ui.pill(box, if (s.speed == speed) RED else ui.colors.hover, fmtSpeed(speed)) {
+                    SoundTuning.update(key, s.with(speed = speed))
+                }
+            }
+            y += 78f
+        }
         // 音调
         y += 54f
         ui.text(I18n.text("Pitch"), x0, y, 11.5f, ui.colors.secondary, Theme.FONT_SEMIBOLD)
@@ -135,9 +151,9 @@ internal class TunePanel(private val ui: Ui) {
         y += 34f
         val canRemember = key != null
         val remembered = SoundTuning.isRemembered(key)
-        ui.text(I18n.text("Remember for this song"), x0, y + 10f - 12f * 0.39f - 0.5f, 12f,
+        ui.text(if (book) "单独记住本章设置" else I18n.text("Remember for this song"), x0, y + 10f - 12f * 0.39f - 0.5f, 12f,
             if (canRemember) ui.colors.text else ui.colors.tertiary, Theme.FONT_SEMIBOLD)
-        ui.text(ui.trim(I18n.text("Use this EQ, speed and pitch next time this song plays"), x1 - x0 - 46f, 9.5f, Theme.FONT_SEMIBOLD),
+        ui.text(ui.trim(if (book) "关闭时，所有章节共用听书设置" else I18n.text("Use this EQ, speed and pitch next time this song plays"), x1 - x0 - 46f, 9.5f, Theme.FONT_SEMIBOLD),
             x0, y + 23f, 9.5f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
         if (canRemember) ui.toggleSwitch(LayoutBounds(x1 - 36f, y, 36f, 20f), remembered, p, "tune.remember") {
             SoundTuning.setRemembered(key!!, !remembered)
@@ -163,7 +179,7 @@ internal class TunePanel(private val ui: Ui) {
             ShapeStyle(if (enabled) ui.colors.text else ui.colors.secondary, ks / 2f))
     }
 
-    private fun frac(speed: Float) = (speed - SoundTuning.MIN_SPEED) / (SoundTuning.MAX_SPEED - SoundTuning.MIN_SPEED)
+    private fun frac(speed: Float) = (speed - SoundTuning.MIN_SPEED) / (SoundTuning.maxSpeed(key) - SoundTuning.MIN_SPEED)
 
     private fun fmtSpeed(v: Float): String {
         val r = (v * 100f).roundToInt()
@@ -208,7 +224,7 @@ internal class TunePanel(private val ui: Ui) {
         when (drag) {
             Drag.SPEED -> {
                 val f = ((mx - speedRect.x) / speedRect.width).coerceIn(0f, 1f)
-                val v = SoundTuning.clampSpeed(SoundTuning.MIN_SPEED + f * (SoundTuning.MAX_SPEED - SoundTuning.MIN_SPEED))
+                val v = SoundTuning.clampSpeed(SoundTuning.MIN_SPEED + f * (SoundTuning.maxSpeed(key) - SoundTuning.MIN_SPEED))
                 if (v != s.speed) SoundTuning.update(key, s.with(speed = v))
             }
             Drag.PITCH -> {

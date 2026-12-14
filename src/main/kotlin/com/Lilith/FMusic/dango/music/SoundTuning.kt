@@ -17,7 +17,7 @@ import kotlin.math.pow
 object SoundTuning {
 
     /**
-     * [speed] 0.5..2；[semitones] -12..12；[linked] = 音调跟着速度走（像黑胶变速），这时 semitones 不用。
+     * [speed] 0.5..2（听书最高 3）；[semitones] -12..12；[linked] = 音调跟着速度走（像黑胶变速），这时 semitones 不用。
      * [eqOn] 均衡器开关；[eq] 10 段增益（dB，-12..12，关着时也留着）
      */
     class Setting(
@@ -41,14 +41,18 @@ object SoundTuning {
 
     const val MIN_SPEED = 0.5f
     const val MAX_SPEED = 2f
+    const val BOOK_MAX_SPEED = 3f
+    fun isBook(key: String?) = key?.startsWith("fanqie:") == true
+    fun maxSpeed(key: String?) = if (isBook(key)) BOOK_MAX_SPEED else MAX_SPEED
     const val MAX_SEMITONES = 12f
 
-    fun clampSpeed(v: Float) = (Math.round(v.coerceIn(MIN_SPEED, MAX_SPEED) * 20f) / 20f)
+    fun clampSpeed(v: Float) = (Math.round(v.coerceIn(MIN_SPEED, BOOK_MAX_SPEED) * 20f) / 20f)
     fun clampSemitones(v: Float) = Math.round(v.coerceIn(-MAX_SEMITONES, MAX_SEMITONES)).toFloat()
     /** 均衡器每段：-12..12 dB，0.5 一档 */
     fun clampGain(v: Float) = Math.round(v.coerceIn(-Equalizer.MAX_GAIN, Equalizer.MAX_GAIN) * 2f) / 2f
 
     @Volatile private var global = Setting()
+    @Volatile private var narration = Setting()
     /** 记住的歌（按最近改的顺序，太多了扔最早的） */
     private val tracks = LinkedHashMap<String, Setting>()
     @Volatile private var loaded = false
@@ -59,7 +63,7 @@ object SoundTuning {
     fun get(key: String?): Setting {
         load()
         if (key != null) synchronized(tracks) { tracks[key] }?.let { return it }
-        return global
+        return if (isBook(key)) narration else global
     }
 
     fun isRemembered(key: String?): Boolean {
@@ -73,7 +77,9 @@ object SoundTuning {
         val own = key != null && synchronized(tracks) {
             if (tracks.containsKey(key)) { tracks.remove(key); tracks[key] = s; true } else false
         }
-        if (!own) global = s
+        if (!own) {
+            if (isBook(key)) narration = s else global = s
+        }
         save()
     }
 
@@ -82,7 +88,7 @@ object SoundTuning {
         load()
         synchronized(tracks) {
             if (on) {
-                tracks[key] = tracks[key] ?: global
+                tracks[key] = tracks[key] ?: if (isBook(key)) narration else global
                 while (tracks.size > MAX_TRACKS) tracks.remove(tracks.keys.first())
             } else tracks.remove(key)
         }
@@ -117,9 +123,10 @@ object SoundTuning {
                 if (!f.isFile) return
                 val root = JsonParser().parse(f.readText(Charsets.UTF_8)).asJsonObject
                 global = parse(root)
+                root.get("narration")?.takeIf { it.isJsonObject }?.let { narration = parse(it.asJsonObject, BOOK_MAX_SPEED) }
                 val t = root.get("tracks")
                 if (t != null && t.isJsonObject) synchronized(tracks) {
-                    for ((k, v) in t.asJsonObject.entrySet()) if (v.isJsonObject) tracks[k] = parse(v.asJsonObject)
+                    for ((k, v) in t.asJsonObject.entrySet()) if (v.isJsonObject) tracks[k] = parse(v.asJsonObject, maxSpeed(k))
                 }
             } catch (e: Exception) {
                 // FancyMusic 还没初始化好时拿不到目录，下次再读
@@ -129,8 +136,8 @@ object SoundTuning {
         }
     }
 
-    private fun parse(o: JsonObject) = Setting(
-        clampSpeed(num(o, "speed", 1f)),
+    private fun parse(o: JsonObject, max: Float = MAX_SPEED) = Setting(
+        clampSpeed(num(o, "speed", 1f)).coerceAtMost(max),
         clampSemitones(num(o, "semitones", 0f)),
         o.get("linked")?.let { it.isJsonPrimitive && it.asBoolean } ?: false,
         o.get("eqOn")?.let { it.isJsonPrimitive && it.asBoolean } ?: false,
@@ -160,6 +167,7 @@ object SoundTuning {
             try {
                 val root = JsonObject()
                 put(root, global)
+                root.add("narration", JsonObject().also { put(it, narration) })
                 val t = JsonObject()
                 synchronized(tracks) { for ((k, v) in tracks) t.add(k, JsonObject().also { put(it, v) }) }
                 root.add("tracks", t)

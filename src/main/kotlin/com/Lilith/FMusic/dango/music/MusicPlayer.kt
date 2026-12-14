@@ -2,6 +2,7 @@ package com.Lilith.FMusic.dango.music
 
 import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.FancyMusic
+import com.Lilith.FMusic.dango.fanqie.Fanqie
 
 import java.util.Random
 import java.util.concurrent.Executors
@@ -416,6 +417,28 @@ object MusicPlayer {
     }
 
     /** 音质设置变了：按新档位重新加载当前这首，保持播放位置和暂停状态 */
+    @Synchronized internal fun switchNarrator() {
+        val old = current ?: return
+        if (!Fanqie.owns(old) || external || listening || queue.getOrNull(index) !== old) return
+        if (state == State.LOADING) {
+            Fanqie.notice = "加载完成后请再次选择音色"
+            return
+        }
+        if (state != State.PLAYING && state != State.PAUSED) return
+        val replacement = Fanqie.voiced(old)
+        if (replacement.key == old.key) return
+        val ms = positionMs
+        val duration = old.durationMs
+        val paused = state == State.PAUSED
+        queue = queue.mapIndexed { i, t -> if (i == index) replacement else Fanqie.voiced(t) }
+        reorderedPlaylist = null
+        prepared = null
+        prefetchRequest = null
+        startTrack(replacement, {
+            if (duration > 0) ms * replacement.durationMs / duration else ms
+        }, paused)
+    }
+
     @Synchronized private fun reloadCurrent() {
         if (external) return
         val track = current ?: return
@@ -730,6 +753,7 @@ object MusicPlayer {
                 if (fetched.measuredDuration > 0) track.durationMs = fetched.measuredDuration
                 audio = bytes
                 message = when {
+                    Fanqie.owns(track) -> ""
                     url.trialOnly -> "Preview only: membership is needed for the full song"
                     url.replaced -> "The original was unavailable, playing another version"
                     actualQuality.ordinal < requestedQuality.ordinal -> "Requested quality unavailable; playing a lower quality"
@@ -774,6 +798,12 @@ object MusicPlayer {
      * 正常播放和下一首预取共用这一条链路，所以预取好的音频和现下的完全一样。
      */
     private fun fetch(track: NeteaseTrack, requestedQuality: AudioQuality, active: () -> Boolean): Fetched? {
+        if (Fanqie.owns(track)) {
+            val bytes = Fanqie.audio(track, active) ?: return null
+            val duration = AudioAnalysis.duration(bytes, active)
+            require(duration > 0) { "无法识别章节音频" }
+            return Fetched(NeteaseApi.SongUrl(track.nativeId, false), bytes, AudioQuality.STANDARD, duration, null, true, false)
+        }
         if (track.source == MusicSource.APPLE) return null
         val cache = if (requestedQuality.cacheEnabled) MusicCache.access() else null
         val identity = cacheIdentity(track)
@@ -1336,6 +1366,7 @@ object MusicPlayer {
 
     /** 退出游戏时同步写一次，保证最后落盘的是最终进度 */
     @Synchronized fun saveResumeNow() {
+        runCatching { Fanqie.checkpoint() }.onFailure { FancyLogger.warn("Fanqie save failed", it) }
         if (!ResumeStore.enabled || playingRequest) return
         if (current == null || state == State.STOPPED) return
         val q = queue

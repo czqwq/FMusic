@@ -22,6 +22,8 @@ internal object AudioAnalysis {
                     if (rate in 8000..192000 && samples > 0) samples * 1000 / rate else 0L
                 }
             }
+            "riff" -> SpeechWave(bytes).use { it.durationMs }
+            "mp4" -> com.Lilith.FMusic.dango.fanqie.ChapterTrack(bytes).let { it.samples * 1000L / it.rate }
             "ogg-vorbis" -> vorbisDuration(bytes, active)
             "id3", "mpeg-like" -> {
                 val stream = Bitstream(ByteArrayInputStream(bytes))
