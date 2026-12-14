@@ -424,7 +424,10 @@ internal class TracksPage(private val screen: MusicScreen) {
             val ink = if (ui.modern) Color.WHITE else ui.colors.text
             ui.icon("▶", pb.x + 17f, pb.y + 15f, 11f, ink)
             ui.text(label, pb.x + 30f, pb.y + 9f, 12f, ink, Theme.FONT_SEMIBOLD)
-            ui.hits += pb to { MusicPlayer.playQueue(tracks, if (MusicPlayer.shuffle && radio() == null) (tracks.indices).random() else 0, radio()) }
+            ui.hits += pb to {
+                val random = MusicPlayer.shuffle && tracks.firstOrNull()?.source != MusicSource.FANQIE && radio() == null
+                MusicPlayer.playQueue(tracks, if (random) tracks.indices.random() else 0, radio())
+            }
             if (headerH < 100f) headerH = 92f
         }
 

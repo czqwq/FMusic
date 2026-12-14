@@ -254,7 +254,7 @@ internal class FanqiePage(private val ui: Ui) {
                 label(badge,left+w-66,rowY+8,64f,11f,if(now)accent else muted)
             }
         }
-        button(x,bottom,98f,if(F.remaining>0)"定时 "+fmtTime(F.remaining) else "定时暂停"){F.cycleTimer()}
+        button(x,bottom,98f,F.timerLabel.ifEmpty { "定时暂停" }){F.cycleTimer()}
         if (w >= 325f) {
             val confirm = System.nanoTime() < clearUntil
             button(x+104,bottom,92f,if (confirm) "确认清理？" else F.cacheLabel) {

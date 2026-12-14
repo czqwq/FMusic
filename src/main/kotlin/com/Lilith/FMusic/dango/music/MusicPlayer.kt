@@ -291,6 +291,7 @@ object MusicPlayer {
         stopLine()
         audio = null
         current = track
+        Fanqie.trackChanged(track)
         state = State.LOADING
         message = "加载中…"
         currentQuality = null
@@ -504,7 +505,9 @@ object MusicPlayer {
             }
             return
         }
-        playIndex(if (shuffle && q.size > 1) pickRandom(q.size) else index + 1)
+        if (q.getOrNull(index)?.let(Fanqie::owns) == true) {
+            if (index < q.lastIndex) playIndex(index + 1) else stop(clearResume = false)
+        } else playIndex(if (shuffle && q.size > 1) pickRandom(q.size) else index + 1)
     }
 
     @Synchronized internal fun playRequest(request: BilibiliRequests.Request) {
@@ -539,7 +542,7 @@ object MusicPlayer {
             seek(0)
             return
         }
-        playIndex(index - 1)
+        if (index == 0 && current?.let(Fanqie::owns) == true) seek(0) else playIndex(index - 1)
     }
 
     private fun pickRandom(size: Int): Int {
@@ -645,6 +648,7 @@ object MusicPlayer {
         stopLine()
         audio = null
         current = null
+        Fanqie.trackChanged(null)
         playingRequest = false
         prefetchedRequest = null
         currentQuality = null
@@ -885,7 +889,9 @@ object MusicPlayer {
                 if (gen == generation && state == State.ERROR && failedTracks.size < 10) {
                     val candidates = queue.indices.filter { queue[it].key !in failedTracks }
                     if (candidates.isNotEmpty()) {
-                        val next = if (shuffle) candidates[random.nextInt(candidates.size)]
+                        val next = if (current?.let(Fanqie::owns) == true)
+                            candidates.firstOrNull { it > index } ?: return@schedule
+                            else if (shuffle) candidates[random.nextInt(candidates.size)]
                             else candidates.firstOrNull { it > index } ?: candidates.first()
                         skipNotice = System.nanoTime()
                         playIndexInternal(next)
@@ -1260,13 +1266,28 @@ object MusicPlayer {
         if (finished) {
             synchronized(this) {
                 if (gen != generation) return
-                if (!playingRequest && repeatOne) {
+                val book = !playingRequest && current?.let(Fanqie::owns) == true
+                if (book && Fanqie.pauseAtEnd()) {
+                    if (index == queue.lastIndex) return stop(clearResume = false)
+                    // Defer loading until resume so a failed download cannot auto-skip the sleep pause.
+                    ++generation
+                    audio = null
+                    prefetchRequest = null
+                    index++
+                    current = queue[index]
+                    Fanqie.trackChanged(current)
+                    currentQuality = null
+                    fromCache = false
+                    pausedAtMs = 0L
+                    state = State.PAUSED
+                    message = ""
+                    saveResume()
+                    runCatching { Fanqie.checkpoint(allowStart = true) }
+                        .onFailure { FancyLogger.warn("Fanqie save failed", it) }
+                } else if (!playingRequest && (if (book) Fanqie.repeatChapter else repeatOne)) {
                     if (advanceRequest()) return
                     // 复用已下载的音频，从头解码，不重新请求播放地址或下载。
                     seek(0L)
-                } else if (!playingRequest && !shuffle && current?.let(Fanqie::owns) == true &&
-                    index == queue.lastIndex) {
-                    if (!advanceRequest()) stop(clearResume = false)
                 } else {
                     next()
                 }
@@ -1302,7 +1323,10 @@ object MusicPlayer {
         if (gen != generation || !prefetchEnabled) return
         val requestTrack = BilibiliRequests.first()?.track
         val track = requestTrack ?: run {
-            if (radio != null || shuffle || repeatOne) return
+            if (radio != null) return
+            if (current?.let(Fanqie::owns) == true) {
+                if (Fanqie.repeatChapter) return
+            } else if (shuffle || repeatOne) return
             queue.getOrNull(index + 1) ?: return
         }
         val tag = qualityTag(track)

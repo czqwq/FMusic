@@ -14,6 +14,7 @@ import com.Lilith.FMusic.dango.module.values.FloatValue
 import com.Lilith.FMusic.dango.module.values.ModuleValue
 import com.Lilith.FMusic.dango.music.CoverCache
 import com.Lilith.FMusic.dango.music.MusicPlayer
+import com.Lilith.FMusic.dango.fanqie.Fanqie
 import com.Lilith.FMusic.dango.ui.LayoutBounds
 import com.Lilith.FMusic.dango.ui.ShadowStyle
 import com.Lilith.FMusic.dango.ui.ShapeStyle
@@ -170,7 +171,7 @@ class SongCardModule : Module() {
         val tx = cover.right + 12f * k
         val tw = waveRight - bars * (bw + gap) - 10f * k - tx
         text(ctx, trim(t.name, tw, 15f * k, Theme.FONT_SEMIBOLD), tx, cover.y + 8f * k, 15f * k, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
-        text(ctx, trim(t.artists.joinToString(" / "), waveRight - tx, 13f * k), tx, cover.y + 28f * k, 13f * k, Theme.TEXT_SECONDARY)
+        text(ctx, trim(Fanqie.hud(t), waveRight - tx, 13f * k), tx, cover.y + 28f * k, 13f * k, Theme.TEXT_SECONDARY)
 
         // 进度：左边已播放，右边剩余（负号），中间粗进度条
         val dur = MusicPlayer.shownDurationMs

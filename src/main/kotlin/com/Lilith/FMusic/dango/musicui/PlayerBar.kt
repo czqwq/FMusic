@@ -5,6 +5,7 @@ import com.Lilith.FMusic.dango.i18n.I18n
 import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 import com.Lilith.FMusic.dango.music.CoverCache
 import com.Lilith.FMusic.dango.music.MusicPlayer
+import com.Lilith.FMusic.dango.fanqie.Fanqie
 import com.Lilith.FMusic.dango.music.MusicScreen
 import com.Lilith.FMusic.dango.music.MusicSource
 import com.Lilith.FMusic.dango.music.MusicSources
@@ -322,8 +323,9 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
      */
     private fun drawModeButton(b: LayoutBounds, cy: Float) {
         val k = button(b, modeA)
-        val shuffle = MusicPlayer.shuffle
-        val one = MusicPlayer.repeatOne
+        val book = MusicPlayer.shownTrack?.let(Fanqie::owns) == true
+        val shuffle = !book && MusicPlayer.shuffle
+        val one = if (book) Fanqie.repeatChapter else MusicPlayer.repeatOne
         val o = modeA.on.tick(if (shuffle || one) 1f else 0f).coerceIn(0f, 1f)
         val c = mixColor(ui.colors.text, RED, o)
         val mx = b.x + b.width / 2f
@@ -374,6 +376,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             }
         }
         val modeName = when {
+            book -> if (one) "单章循环" else "顺序播放"
             one -> "Repeat one"
             shuffle -> "Shuffle"
             else -> "Play in order"
@@ -381,7 +384,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         ui.tip(b, I18n.text("Play mode") + " · " + I18n.text(modeName), above = true)
         ui.hits += b to {
             modeA.press.v -= 7f
-            Library.showTemporaryStatus(I18n.text(module.cyclePlayMode()), 1_500L)
+            Library.showTemporaryStatus(if (book) Fanqie.cycleMode() else I18n.text(module.cyclePlayMode()), 1_500L)
         }
     }
 

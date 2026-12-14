@@ -376,31 +376,46 @@ internal object Fanqie : MusicSourceApi {
         val id=mark(book).getOrNull(1)
         play(book,rows.drop(rows.indexOfFirst{it.id==id}.coerceAtLeast(0)),true)
     }
-    private val times=listOf(0,15,30,45,60,90)
-    private var timer=0
-    private var until=0L
-    val remaining get()=if(timer==0)0L else (until-System.nanoTime()/1000000).coerceAtLeast(1)
-    fun cycleTimer(){
-        if(MusicPlayer.current?.let(::owns)!=true){notice="请先播放小说";return}
-        notice=""
-        timer=(timer+1)%times.size
-        until=System.nanoTime()/1000000+times[timer]*60000L
+    val repeatChapter get() = settings.getProperty("repeatChapter") == "true"
+    fun cycleMode():String {
+        try { update { setProperty("repeatChapter",(!repeatChapter).toString()) } }
+        catch(e:java.io.IOException){return "播放模式保存失败"}
+        return if(repeatChapter)"单章循环" else "顺序播放"
     }
-    fun tick(){
-        if(timer==0)return
+    private val sleep=BookTimer()
+    private fun now()=System.nanoTime()/1000000
+    val timerLabel get()=synchronized(MusicPlayer){ sleep.label(now()) }
+    fun cycleTimer()=synchronized(MusicPlayer){
         val t=MusicPlayer.current
-        if(t==null || !owns(t) || MusicPlayer.external)timer=0
-        else if(remaining<=1 && MusicPlayer.state!=MusicPlayer.State.LOADING){
-            timer=0
+        if(t==null || !owns(t) || MusicPlayer.external || MusicPlayer.listening){
+            notice="请先播放小说"
+        }else{
+            notice=""
+            sleep.cycle(t.albumId,now())
+        }
+    }
+    fun trackChanged(t:NeteaseTrack?) { sleep.retain(t?.takeIf(::owns)?.albumId.orEmpty()) }
+    fun pauseAtEnd()=sleep.due(now(),true)
+    fun tick()=synchronized(MusicPlayer){
+        trackChanged(MusicPlayer.current?.takeUnless { MusicPlayer.external || MusicPlayer.listening })
+        if(MusicPlayer.state!=MusicPlayer.State.LOADING && sleep.due(now(),false)){
             MusicPlayer.pauseForListening()
         }
     }
-    @Synchronized fun checkpoint(){
+    fun hud(t:NeteaseTrack):String {
+        val artist=t.artists.joinToString(" / ")
+        if(!owns(t))return artist
+        if(MusicPlayer.shownState==MusicPlayer.State.LOADING)return progress(t)
+        val speed=SoundTuning.get(t.key).speed.toString().removeSuffix(".0")
+        val timer=timerLabel
+        return speed+"× · "+(if(timer.isEmpty())"" else "$timer · ")+artist
+    }
+    @Synchronized fun checkpoint(allowStart:Boolean=false){
         val t=MusicPlayer.current ?: return
         if(!owns(t) || MusicPlayer.state !in listOf(MusicPlayer.State.PLAYING,MusicPlayer.State.PAUSED))return
         val book=playing?.takeIf{ it.id == t.albumId } ?: history().firstOrNull{it.id==t.albumId} ?: return
         val ms=MusicPlayer.positionMs
-        if(ms<=0 || MusicPlayer.current !== t)return
+        if((ms<=0 && !allowStart) || MusicPlayer.current !== t)return
         val pos=" ${-t.id} $ms ${t.durationMs} ${t.name}"
         if(shelf.getProperty(book.line,"").endsWith(pos))return
         val tmp=root.resolve("shelf-native.tmp")
