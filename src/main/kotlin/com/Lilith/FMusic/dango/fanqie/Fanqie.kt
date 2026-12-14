@@ -31,6 +31,23 @@ internal object Fanqie : MusicSourceApi {
     data class Tone(val key:String, val label:String, val tag:String)
     private val local = listOf(Tone("Huihui","慧慧","离线朗读"), Tone("Yaoyao","瑶瑶","离线朗读"), Tone("Kangkang","康康","离线朗读"))
     private val defaults = listOf(Tone("Fanqie74","成熟大叔音升级版","智能朗读"), Tone("Fanqie6","温柔淑女音","智能朗读"))
+    private val powershell by lazy {
+        System.getenv("SystemRoot")?.let { File(it,"System32/WindowsPowerShell/v1.0/powershell.exe") }?.takeIf { it.isFile }
+    }
+    private val installed by lazy {
+        runCatching {
+            val exe=powershell ?: return@runCatching emptyList<Tone>()
+            val command="[Windows.Media.SpeechSynthesis.SpeechSynthesizer,Windows.Media.SpeechSynthesis,ContentType=WindowsRuntime]::AllVoices | ForEach-Object { \$_.DisplayName }"
+            val builder=ProcessBuilder(exe.path,"-NoProfile","-NonInteractive","-Command",command).directory(root)
+            builder.environment().putAll(mapOf("TEMP" to root.path,"TMP" to root.path))
+            val p=builder.start()
+            try {
+                check(p.waitFor(8,TimeUnit.SECONDS) && p.exitValue()==0)
+                val names=p.inputStream.bufferedReader().use { it.readLines() }
+                local.filter { "Microsoft "+it.key in names }
+            } finally { if(p.isAlive)p.destroyForcibly() }
+        }.getOrDefault(emptyList())
+    }
     private val choice get() = root.resolve("voice.txt")
     private val aiKey = Regex("Fanqie[1-9][0-9]{0,5}")
     private val humanKey = Regex("Real[0-9]{15,19}")
@@ -62,15 +79,15 @@ internal object Fanqie : MusicSourceApi {
             val id=row.str("abook_id")
             if(!digits.matches(id))null else Tone("Real"+id,row.str("title").removePrefix("主播："),"真人讲书")
         }
-        return (real+ai+local).distinctBy{it.key}
+        return (real+ai).distinctBy{it.key}
     }
     fun available(book:String,chapter:String):List<Tone> {
         val menu=menus.computeIfAbsent(book){loadMenu(it)}
-        return menu.filter { !it.key.startsWith("Real") || runCatching { match(it.key.drop(4),chapter)!=null }.getOrDefault(false) }
+        return (menu.ifEmpty { defaults }+installed).filter { !it.key.startsWith("Real") || runCatching { match(it.key.drop(4),chapter)!=null }.getOrDefault(false) }
     }
     private var pending:java.util.concurrent.CompletableFuture<List<Tone>>?=null
     private var target=""
-    private var options=defaults+local
+    private var options=defaults
     var menuStatus=""
         private set
     fun optionsFor(t:NeteaseTrack?):List<Tone> {
@@ -78,15 +95,18 @@ internal object Fanqie : MusicSourceApi {
         val token=id+":"+t?.id
         if(target!=token){
             target=token
-            options=local
+            options=defaults
             val name=t?.name.orEmpty()
             menuStatus=if(digits.matches(id))"正在查询本书音色…" else "播放章节后显示在线音色"
-            pending=if(digits.matches(id))java.util.concurrent.CompletableFuture.supplyAsync{available(id,name)} else null
+            pending=if(digits.matches(id))java.util.concurrent.CompletableFuture.supplyAsync {
+                installed
+                available(id,name)
+            } else null
         }
         pending?.takeIf{it.isDone}?.let {
             pending=null
-            options=try { it.join().also { menuStatus="" } }
-                catch(e:Exception){menuStatus="查询失败，显示常用音色";defaults+local}
+            options=try { it.join().also { menuStatus=if(installed.isEmpty())"未检测到兼容的 Windows 离线语音" else "" } }
+                catch(e:Exception){menuStatus="查询失败，显示常用音色";defaults+installed}
         }
         return options
     }
@@ -104,7 +124,7 @@ internal object Fanqie : MusicSourceApi {
         local.any { it.key==key } || aiKey.matches(key) || humanKey.matches(key)
     } ?: savedVoice
     private fun label(key:String,book:String)=(menus[book]?:options).firstOrNull{it.key==key}?.label
-        ?: settings.getProperty("label.$book.$key") ?: defaults.firstOrNull{it.key==key}?.label ?: if(key.startsWith("Real"))"真人讲书" else key
+        ?: local.firstOrNull{it.key==key}?.label ?: settings.getProperty("label.$book.$key") ?: defaults.firstOrNull{it.key==key}?.label ?: if(key.startsWith("Real"))"真人讲书" else key
     fun selected(t:NeteaseTrack?)=t?.nativeId?.substringAfter('-', "Huihui") ?: savedVoice
     fun speaker(t:NeteaseTrack?)=label(selected(t),t?.albumId.orEmpty())
     fun rememberVoice(id:String,tone:Tone)=update {
@@ -253,20 +273,27 @@ internal object Fanqie : MusicSourceApi {
     }
     private fun resource(name:String) = javaClass.getResourceAsStream("/fanqie/$name")!!
         .bufferedReader().use { it.readText().removePrefix("\uFEFF") }
-    private fun official(track:NeteaseTrack, book:String, id:String, v:String, active:()->Boolean): ByteArray? {
+    data class Audio(val bytes:ByteArray,val duration:Long)
+    private fun cached(file:File,active:()->Boolean):Audio? {
+        if(!active() || !file.isFile || file.length() !in 4096..67108864L)return null
+        val bytes=file.readBytes()
+        val duration=AudioAnalysis.duration(bytes,active)
+        if(duration<=0 || !active())return null
+        return Audio(bytes,duration)
+    }
+    private fun official(track:NeteaseTrack, book:String, id:String, v:String, active:()->Boolean): Audio? {
         require(digits.matches(book))
-        val legacy = cache.resolve("$id-$v.mp3")
-        val file = if (legacy.isFile) legacy else cache.resolve("$id-$v.mp4")
-        if(!file.isFile){
-            cache.mkdirs()
-            notice="正在加载番茄音轨"
-            ChapterAudio.fetch(book, id, v.removePrefix("Fanqie"), file.toPath(), { active() }) {
-                transfer = track.key to it
-            }
+        val file=cache.resolve("$id-$v.mp4")
+        cached(file,active)?.let { return it }
+        cached(cache.resolve("$id-$v.mp3"),active)?.let { return it }
+        if(!active())return null
+        cache.mkdirs()
+        notice="正在加载番茄音轨"
+        ChapterAudio.fetch(book,id,v.removePrefix("Fanqie"),file.toPath(),{active()}) {
+            transfer=track.key to it
         }
         if(!active())return null
-        require(file.length() in 4096..67108864L)
-        return file.readBytes().also { refreshCache() }
+        return checkNotNull(cached(file,active)).also { refreshCache() }
     }
 
     fun preload(t:NeteaseTrack, active:()->Boolean) {
@@ -274,7 +301,7 @@ internal object Fanqie : MusicSourceApi {
     }
 
     fun audio(t: NeteaseTrack, active: () -> Boolean) = audio(t,active,false)
-    private fun audio(t: NeteaseTrack, active: () -> Boolean, background:Boolean): ByteArray? = synchronized(synthesisLock) {
+    private fun audio(t: NeteaseTrack, active: () -> Boolean, background:Boolean): Audio? = synchronized(synthesisLock) {
         val id=(-t.id).toString()
         require(digits.matches(id))
         var v=t.nativeId.substringAfter('-',"Huihui")
@@ -289,15 +316,35 @@ internal object Fanqie : MusicSourceApi {
                     return official(t,real,mapped.id,"Fanqie0",active)
                 }
                 return official(t,t.albumId,id,v,active)
-            } catch(e:Exception){
+            } catch(e:java.util.concurrent.CancellationException){throw e}
+            catch(e:Exception){
                 if(background || !active())return null
                 v="Huihui"
             } finally { transfer=null; notice="" }
         }
-        val base = id + if (v == "Huihui") "" else "-$v"
-        val file = cache.resolve("$base.mp3").takeIf { it.isFile } ?: cache.resolve("$base.wav")
-        if (!active()) return null
-        if (!file.isFile) {
+        fun base(key:String)=id+if(key=="Huihui")"" else "-$key"
+        fun existing(key:String)=cached(cache.resolve(base(key)+".wav"),active)
+            ?: cached(cache.resolve(base(key)+".mp3"),active)
+        val requested=v
+        var audio=existing(v)
+        if(audio==null && active()){
+            val supported=installed
+            if(supported.none { it.key==v }){
+                if(supported.isEmpty()){
+                    if(!remote){
+                        notice="未检测到本地语音，尝试在线朗读"
+                        try { return official(t,t.albumId,id,"Fanqie74",active) }
+                        finally { transfer=null;notice="未检测到兼容的 Windows 语音，请选择在线音色" }
+                    }
+                    notice="在线音轨不可用，且未检测到兼容的 Windows 语音"
+                    error(notice)
+                }
+                v=supported.first().key
+                audio=existing(v)
+            }
+        }
+        if(!active())return null
+        if(audio==null){
             cache.mkdirs()
             notice="正在生成朗读音频"
             transfer=t.key to notice
@@ -305,21 +352,29 @@ internal object Fanqie : MusicSourceApi {
                 val script = "\$Item='$id';\$Voice='$v';\$FontMap=@'\n" + resource("fanqie_font.dart") +
                     "\n'@\n" + resource("voice.ps1")
                 val encoded = java.util.Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
-                val pb=ProcessBuilder(System.getenv("SystemRoot")+"/System32/WindowsPowerShell/v1.0/powershell.exe",
+                val pb=ProcessBuilder(checkNotNull(powershell).path,
                     "-NoProfile","-NonInteractive","-EncodedCommand",encoded)
                     .directory(root).inheritIO()
                 pb.environment().putAll(mapOf("TEMP" to root.path,"TMP" to root.path))
                 val p=pb.start()
-                try { check(p.waitFor(90,TimeUnit.SECONDS) && p.exitValue()==0) }
+                try {
+                    val deadline=System.nanoTime()+TimeUnit.SECONDS.toNanos(90)
+                    while(!p.waitFor(200,TimeUnit.MILLISECONDS)){
+                        if(!active())return null
+                        check(System.nanoTime()<deadline)
+                    }
+                    check(p.exitValue()==0)
+                }
                 finally { if(p.isAlive)p.destroyForcibly() }
                 notice=""
             } catch(e:Exception){notice="朗读失败，请检查章节和本地语音";throw e}
             finally { transfer=null }
+            audio=cached(cache.resolve(base(v)+".wav"),active)
+            refreshCache()
         }
         if(!active())return null
-        require(file.length() in 1..67108864L)
-        if(remote)notice="番茄音轨不可用，已改用慧慧朗读"
-        file.readBytes().also { refreshCache() }
+        if(remote || requested!=v)notice="原音色不可用，已改用"+label(v,t.albumId)+"朗读"
+        checkNotNull(audio) { "无法识别章节音频" }
     }
 
     private fun history()=synchronized(shelf) { shelf.stringPropertyNames().sortedByDescending { shelf.getProperty(it) }.map(::item) }
@@ -391,15 +446,14 @@ internal object Fanqie : MusicSourceApi {
             NeteaseTrack(-it.id.toLong(),it.name,listOf(book.name.substringBefore(" · ")+" · "+speaker),0L,
                 coverUrl,source=MusicSource.FANQIE,nativeId="fanqie:"+it.id+suffix,albumId=book.id)
         }
-        root.mkdirs()
-        root.resolve("queue.txt").writeText(chapters.joinToString("\n"){it.line})
-        cache.mkdirs()
-        cache.resolve("queue-book.txt").writeText(chapters.first().line+"\n"+book.line)
+        val tmp=root.resolve("queue.tmp")
+        tmp.writeText("#book "+book.line+"\n"+chapters.joinToString("\n"){it.line})
+        Files.move(tmp.toPath(),root.resolve("queue.txt").toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
         playing=book
 
         notice=""
-        if (resume && saved.getOrNull(1)==chapters.first().id) {
-            val ms=saved[2].toLong()
+        val ms=saved.getOrNull(2)?.toLongOrNull()
+        if (resume && ms!=null && saved.getOrNull(1)==chapters.first().id) {
             val old=saved.getOrNull(3)?.toLongOrNull()?:0L
             MusicPlayer.playTrackAt(tracks.first(),{
                 if(old>0)ms*tracks.first().durationMs/old else ms
@@ -407,18 +461,32 @@ internal object Fanqie : MusicSourceApi {
             MusicPlayer.growQueue(MusicPlayer.queue,tracks)
         } else MusicPlayer.playQueue(tracks,0)
     }
+    private fun queueItem(line:String):Item? {
+        if(' ' !in line)return null
+        return item(line).takeIf { digits.matches(it.id) && it.id.toLongOrNull()!=null && it.name.isNotBlank() }
+    }
+    fun readQueue():Pair<Item,List<Item>>? {
+        val file=root.resolve("queue.txt")
+        if(!file.isFile || file.length()>16*1024*1024)return null
+        val lines=file.readLines()
+        val rows=lines.mapNotNull(::queueItem).distinctBy { it.id }
+        if(rows.isEmpty())return null
+        val header=lines.firstOrNull()?.takeIf { it.startsWith("#book ") }?.drop(6)?.let(::queueItem)
+        val meta=cache.resolve("queue-book.txt")
+        val book=header ?: history().firstOrNull{ b-> val id=mark(b).getOrNull(1); rows.any{it.id==id} }
+            ?: meta.takeIf { it.isFile && it.length()<=65536 }?.readLines()?.let {
+                if(it.size==2 && queueItem(it.first())?.id==rows.first().id)queueItem(it.last()) else null
+            } ?: return null
+        val id=mark(book).getOrNull(1)
+        return book to rows.drop(rows.indexOfFirst { it.id==id }.coerceAtLeast(0))
+    }
     fun replay(){
-        val rows=root.resolve("queue.txt").takeIf { it.isFile }?.readLines().orEmpty()
-            .filter { it.isNotBlank() }.map(::item)
-        if(rows.isEmpty()){
-            notice="暂无收听记录，请先选择章节播放"
+        val queue=readQueue()
+        if(queue==null){
+            notice="暂无可续听的队列，请从书架选择章节"
             return
         }
-        val meta=cache.resolve("queue-book.txt")
-        val book=history().firstOrNull{ b-> val id=mark(b).getOrNull(1); rows.any{it.id==id} }
-            ?: if(meta.isFile)item(meta.readLines().last()) else return
-        val id=mark(book).getOrNull(1)
-        play(book,rows.drop(rows.indexOfFirst{it.id==id}.coerceAtLeast(0)),true)
+        play(queue.first,queue.second,true)
     }
     val repeatChapter get() = settings.getProperty("repeatChapter") == "true"
     fun cycleMode():String {

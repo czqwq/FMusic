@@ -56,6 +56,8 @@ public final class ChapterAudio {
                     url=new URL(url,c.getHeaderField("Location"));
                     continue;
                 }
+                if(code==408 || code==502 || code==503 || code==504 || code==500)
+                    throw new SocketException("Audio HTTP "+code);
                 if(code!=200)throw new IOException("Audio HTTP "+code);
                 long size=c.getContentLengthLong(), done=0, last=0, start=System.nanoTime();
                 if(size>limit || size==0)throw new IOException("Invalid response size: "+size);
@@ -105,6 +107,25 @@ public final class ChapterAudio {
         if(!book.matches("[0-9]{15,19}") || !id.matches("[0-9]{15,19}") || !tone.matches("[0-9]{1,6}"))
             throw new IllegalArgumentException("Invalid chapter");
         long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
+        for(int attempt=0;;attempt++){
+            check(active,end);
+            try {
+                download(book,id,tone,target,active,status,end);
+                return;
+            } catch(SocketException | SocketTimeoutException | UnknownHostException | EOFException e){
+                if(attempt>=2)throw e;
+                check(active,end);
+                status.accept("网络中断，正在重试 "+(attempt+1)+"/2");
+                for(int n=0;n<(5<<attempt);n++){
+                    Thread.sleep(100);
+                    check(active,end);
+                }
+            }
+        }
+    }
+
+    private static void download(String book,String id,String tone,Path target,BooleanSupplier active,
+                                 Consumer<String> status,long end) throws Exception {
         status.accept("正在获取音轨…");
         URL endpoint=new URL("https://"+HOST+"/reading/reader/audio/playinfo/?book_id="+book+"&item_ids="+id+"&tone_id="+tone+PARAMS);
         ByteArrayOutputStream meta=new ByteArrayOutputStream();

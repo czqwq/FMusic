@@ -803,9 +803,7 @@ object MusicPlayer {
      */
     private fun fetch(track: NeteaseTrack, requestedQuality: AudioQuality, active: () -> Boolean): Fetched? {
         if (Fanqie.owns(track)) {
-            val bytes = Fanqie.audio(track, active) ?: return null
-            val duration = AudioAnalysis.duration(bytes, active)
-            require(duration > 0) { "无法识别章节音频" }
+            val (bytes, duration) = Fanqie.audio(track, active) ?: return null
             return Fetched(NeteaseApi.SongUrl(track.nativeId, false), bytes, AudioQuality.STANDARD, duration, null, true, false)
         }
         if (track.source == MusicSource.APPLE) return null
