@@ -2,7 +2,10 @@ package com.Lilith.FMusic.dango.mc1710
 
 import com.Lilith.FMusic.client.core.FMusicCore
 import com.Lilith.FMusic.client.core.player.decoder.flac.FlacDecoder
+import com.Lilith.FMusic.client.core.player.decoder.ForwardPcmDecoder
 import com.Lilith.FMusic.client.core.player.decoder.m4a.M4ADecoder
+import com.Lilith.FMusic.client.core.player.decoder.mp3.Mp3Decoder
+import com.Lilith.FMusic.client.core.player.decoder.ogg.OggDecoder
 import com.Lilith.FMusic.client.pointsong.PointSongAudio
 import com.Lilith.FMusic.client.pointsong.PointSongScreen
 import com.Lilith.FMusic.client.pointsong.PointSongSettings
@@ -18,6 +21,7 @@ import com.Lilith.FMusic.dango.music.MusicSource
 import com.Lilith.FMusic.dango.music.MusicSources
 import com.Lilith.FMusic.dango.music.NeteaseTrack
 import com.Lilith.FMusic.dango.music.PlayerAppearance
+import com.Lilith.FMusic.dango.music.SoundStretcher
 import com.Lilith.FMusic.dango.musicui.Page
 import com.Lilith.FMusic.network.PointSongQuality
 import com.Lilith.FMusic.server.core.FMusic
@@ -38,12 +42,14 @@ import net.minecraft.world.WorldSettings
 import net.minecraft.world.WorldType
 import java.io.ByteArrayInputStream
 import java.io.EOFException
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.function.BooleanSupplier
 import javax.imageio.ImageIO
 
 /** Runs only with FMUSIC_DEBUG_SCENARIO=point-song and a local fixture directory. */
@@ -324,12 +330,88 @@ internal class PointSongDebugCapture(private val destination: Path) {
             check(runCatching { short.decodeFrame() }.exceptionOrNull() is EOFException)
         } finally { short.close() }
         checked += "short reads and skip returning zero | finite EOF"
-        checked += checkFlac()
+        checked += checkFlac("lossless.flac")
+        checked += checkForwardSeek("default.mp3", ::Mp3Decoder)
+        for (name in listOf("seek-32k.mp3", "seek-48k-vbr.mp3", "seek.ogg")) {
+            if (!Files.exists(fixtures.resolve(name))) continue
+            checked += if (name.endsWith(".ogg")) checkForwardSeek(name, ::OggDecoder)
+            else checkForwardSeek(name, ::Mp3Decoder)
+        }
+        if (Files.exists(fixtures.resolve("seek.ogg"))) checked += checkOggReadFailure()
+        if (Files.exists(fixtures.resolve("stereo-32.flac"))) checked += checkFlac("stereo-32.flac")
+        checked += checkStretcherTail()
         return checked
     }
 
-    private fun checkFlac(): String {
-        val bytes = Files.readAllBytes(fixtures.resolve("lossless.flac"))
+    private fun checkForwardSeek(
+        name: String,
+        factory: (java.io.InputStream, BooleanSupplier) -> ForwardPcmDecoder,
+    ): String {
+        val bytes = Files.readAllBytes(fixtures.resolve(name))
+        val seek = 1_417
+        val decoder = factory(object : ByteArrayInputStream(bytes) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, minOf(len, 227))
+            override fun markSupported() = false
+            override fun reset() = error("Sequential input cannot rewind")
+        }, BooleanSupplier { true })
+        val reference = factory(bytes.inputStream(), BooleanSupplier { true })
+        try {
+            check(decoder.set() && reference.set())
+            decoder.set(1_400)
+            decoder.set(seek)
+            var offset = seek * reference.outputFrequency / 1_000 * reference.outputChannels * 2
+            var block = checkNotNull(reference.decodeFrame())
+            while (offset >= block.len) {
+                offset -= block.len
+                block = checkNotNull(reference.decodeFrame())
+            }
+            val actual = checkNotNull(decoder.decodeFrame())
+            check(actual.len == block.len - offset)
+            check((0 until actual.len).all { actual.buff[it] == block.buff[offset + it] }) { "$name PCM mismatch after seek" }
+            check(runCatching { decoder.set(seek - 100) }.exceptionOrNull() is IOException)
+        } finally {
+            try { decoder.close() } finally { reference.close() }
+        }
+        return "$name | sequential seek on a short-reading unseekable stream matched continuous PCM"
+    }
+
+    private fun checkOggReadFailure(): String {
+        val bytes = Files.readAllBytes(fixtures.resolve("seek.ogg"))
+        var breakReads = false
+        val input = object : ByteArrayInputStream(bytes) {
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (breakReads) throw IOException("Simulated Ogg connection loss")
+                return super.read(b, off, minOf(len, 227))
+            }
+        }
+        val decoder = OggDecoder(input) { true }
+        try {
+            check(decoder.set())
+            checkNotNull(decoder.decodeFrame())
+            breakReads = true
+            val failure = runCatching { while (decoder.decodeFrame() != null) Unit }.exceptionOrNull()
+            check(failure is IOException) { "Vorbis input error was lost or mistaken for EOF" }
+        } finally { decoder.close() }
+        return "seek.ogg | an input error after valid PCM terminated decoding"
+    }
+
+    private fun checkStretcherTail(): String {
+        val input = ShortArray(1_000) { 1_000 }
+        for ((speed, pitch) in listOf(1.5f to 1f, 1.5f to 1.5f, 0.75f to 1f)) {
+            val stretch = SoundStretcher(1, 48_000).apply { this.speed = speed; this.pitch = pitch }
+            stretch.process(input, input.size)
+            val emitted = stretch.lastLength
+            val tail = stretch.finish()
+            check(stretch.lastLength > 0 && (0 until stretch.lastLength).any { tail[it] != 0.toShort() })
+            check(kotlin.math.abs(emitted + stretch.lastLength - input.size / speed) <= 2f)
+            stretch.finish()
+            check(stretch.lastLength == 0)
+        }
+        return "Stretcher | WSOLA and resampler tails preserve the output duration"
+    }
+
+    private fun checkFlac(name: String): String {
+        val bytes = Files.readAllBytes(fixtures.resolve(name))
         FlacDecoder(bytes.inputStream()).use { decoder ->
             check(decoder.set())
             decoder.set(1_400)
@@ -354,7 +436,7 @@ internal class PointSongDebugCapture(private val destination: Path) {
                     break
                 }
             }
-            return "lossless.flac | ${decoder.streamInfo.sampleDepth}-bit FLAC matched reference PCM16 at $seek ms"
+            return "$name | ${decoder.streamInfo.sampleDepth}-bit FLAC matched reference PCM16 at $seek ms"
         }
     }
 

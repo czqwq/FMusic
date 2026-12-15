@@ -427,11 +427,22 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
                                 output.write(full, 0, full.size)
                             }
                             check(entered.await(2, TimeUnit.SECONDS)) { "Producer did not start" }
-                            Thread.sleep(50)
-                            check(!blocked.isDone) { "Paused queue did not apply backpressure" }
+                            Thread.sleep(8_300)
+                            check(!blocked.isDone && !output.lost) { "A paused full queue was treated as a device failure" }
                             output.flush()
                             blocked.get(2, TimeUnit.SECONDS)
                             check(output.streamStatus().bufferedFrames == 0L) { "Stale PCM survived concurrent flush" }
+                            output.write(full, 0, full.size)
+                            val drainStarted = CountDownLatch(1)
+                            val draining = CompletableFuture.runAsync {
+                                output.drain { drainStarted.countDown() }
+                            }
+                            check(drainStarted.await(2, TimeUnit.SECONDS)) { "Drain did not report progress" }
+                            Thread.sleep(8_300)
+                            check(!draining.isDone && !output.lost) { "Paused drain finished or lost the device" }
+                            output.start()
+                            draining.get(5, TimeUnit.SECONDS)
+                            check(output.positionMicros == 1_000_000L) { "Resuming a paused drain lost PCM" }
                             // Repeat on the actual default output, which can behave differently
                             // from a virtual device (notably DirectSound's native mixer ring).
                             // ASIO permits one active stream; release the selected-device stream first.
@@ -459,7 +470,7 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
                                 check(defaultMs in 3800..4500) { "Default output took $defaultMs ms for 4000 ms of PCM" }
                                 "default_elapsed_ms=$defaultMs; default_underruns=${defaultStatus.underruns}; callback_frames=${defaultStatus.callbackFrames}; device_latency_frames=${defaultStatus.latencyFrames}; device_xruns=${defaultStatus.deviceXruns}"
                             } finally { defaultOutput.close() }
-                            "played_us=$played; GC/producer_stall_callbacks=${afterGc.callbacks - beforeGc.callbacks}; pause/resume/flush/close; concurrent_flush=PASS; continuous_us=4000000; elapsed_ms=$elapsedMs; underruns=${status.underruns}; starts=${status.starts - startsBefore}; short_tail_us=1000; $defaultDetails"
+                            "played_us=$played; GC/producer_stall_callbacks=${afterGc.callbacks - beforeGc.callbacks}; long_paused_write_and_drain=PASS; concurrent_flush=PASS; continuous_us=4000000; elapsed_ms=$elapsedMs; underruns=${status.underruns}; starts=${status.starts - startsBefore}; short_tail_us=1000; $defaultDetails"
                         } finally { output.close() }
                     }
                 }

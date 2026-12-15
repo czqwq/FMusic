@@ -591,9 +591,11 @@ object MusicPlayer {
                 val l = line
                 if (l != null) {
                     // 声卡输出只是停住了，接着放就行；解码线程看到状态变回 PLAYING 会继续写数据
-                    state = State.PLAYING
                     l.start()
+                    positionSampledAt = System.nanoTime()
+                    state = State.PLAYING
                 } else if (audio != null) {
+                    state = State.LOADING
                     seekLocal(pausedAtMs)
                 } else {
                     // 续播恢复出来的暂停状态：音频还没下载，按保存的位置重新加载后再出声
@@ -984,12 +986,24 @@ object MusicPlayer {
         }
         // 重开时用和 decodeLoop 一样的缓冲（缓冲长度是设置项，默认 1 秒，见「音频缓冲」）
         if (out == null) out = openOutput(format, bufferBytes(format))
-        line = out
-        // 新输出从 0 开始：位置采样的基准也要跟着归零（见 positionMs 的说明）
+        try {
+            if (publishOutput(gen, out)) return out
+        } catch (failure: Throwable) {
+            try { out.close() } catch (cleanup: Exception) { failure.addSuppressed(cleanup) }
+            throw failure
+        }
+        out.close()
+        return null
+    }
+
+    @Synchronized private fun publishOutput(gen: Int, out: AudioOutput): Boolean {
+        if (gen != generation) return false
+        if (state != State.PAUSED) out.start()
         positionMicrosAt = 0L
         positionSampledAt = System.nanoTime()
-        if (state == State.PAUSED) out.stop() else out.start()
-        return out
+        line = out
+        if (state != State.PAUSED) state = State.PLAYING
+        return true
     }
 
     private fun platformOutput(format: AudioFormat): AudioOutput? = try {
@@ -1091,62 +1105,68 @@ object MusicPlayer {
             val decoder = started.decoder
             source = decoder
             val skipped = started.skippedMs
-            val first = started.first
-            if (gen != generation) return
-            seekBaseMs = skipped.toLong()
-            clearBeats()
-            EnvironmentAudio.reset()
+            val first = started.first ?: run {
+                fail(gen, "No decodable audio was found.")
+                return
+            }
+            val (trackKey, gain) = synchronized(this) {
+                if (gen != generation) return
+                seekBaseMs = skipped.toLong()
+                clearBeats()
+                clearAnchors()
+                EnvironmentAudio.reset()
+                current?.key to (trackGain.takeIf { it.isFinite() } ?: 1f)
+            }
             var decodedMs = skipped
             // 变速变调：写进声卡的每一块都记一笔"声卡时间 ↔ 歌曲时间"，进度按它算
-            val trackKey = current?.key
             val endAt=current?.let { track ->
                 val tail=Fanqie.skipMs(track,"outro")
                 if(tail>0 && startMs<track.durationMs-tail)track.durationMs-tail else Long.MAX_VALUE
             } ?: Long.MAX_VALUE
-            val gain = trackGain.takeIf { it.isFinite() } ?: 1f
             var stretcher: SoundStretcher? = null
+            var stretchTune: SoundTuning.Effective? = null
             var equalizer: Equalizer? = null
             val limiter = SoftLimiter()
             var processed = FloatArray(0)
             var data = ByteArray(0)
             var outUs = 0L
             var songOutMs = skipped.toDouble()
-            clearAnchors()
             var lowPass = 0f
             var avgEnergy = 0f
             var lastBeatMs = -1000f
 
             var appliedVolume = -1f
             var prefetchScheduled = false
-            var pending = first
+            var pending: AudioDecoder.Frame? = first
             while (gen == generation) {
-                val frame = pending ?: decoder.read()
+                val input = if (decodedMs >= endAt) null else pending ?: decoder.read()
                 pending = null
-                if (frame == null || decodedMs>=endAt) {
+                val requested = SoundTuning.effective(trackKey)
+                val oldStretch = stretcher
+                val tail = oldStretch != null && (input == null || requested.bypass)
+                if (input == null && !tail) {
                     finished = true
                     break
                 }
+                val frame = if (tail && oldStretch != null) {
+                    pending = input
+                    stretcher = null
+                    val pcm = oldStretch.finish()
+                    AudioDecoder.Frame(pcm, oldStretch.lastLength, first.rate, first.channels)
+                } else checkNotNull(input)
+                check(frame.rate == first.rate && frame.channels == first.channels) { "PCM format changed during playback" }
                 if (out == null) {
                     val format = AudioFormat(frame.rate.toFloat(), 16, frame.channels, true, false)
                     // 缓冲长度来自设置「音频缓冲」。默认 1 秒：解码线程一旦被 GC 或游戏线程挤一下
                     // （单机下客户端和内置服务器共用一个 JVM），声卡就会 underrun，
                     // 听感就是"播放卡一下 / 爆音"。音乐不需要低延迟，缓冲给足更稳。
                     out = openOutput(format, bufferBytes(format))
-                    line = out
-                    positionMicrosAt = 0L
-                    positionSampledAt = System.nanoTime()
-                    if (state == State.PAUSED) {
-                        out.stop()
-                    } else {
-                        out.start()
-                        state = State.PLAYING
-                    }
+                    if (!publishOutput(gen, out)) return
                 }
                 // 暂停：不再往声卡写数据，原地等待。
                 // （Java Sound 在输出停止时被写数据会自动重新开始或直接返回，
                 //   不这样等的话会一口气把整首歌"读完"，然后误以为放完了跳下一首）
                 while (state == State.PAUSED && gen == generation) {
-                    if (out.isRunning) out.stop()   // 写数据时可能被自动重新开始，确保停住
                     Thread.sleep(15)
                 }
                 if (gen != generation) break
@@ -1159,7 +1179,7 @@ object MusicPlayer {
                 val pcm = frame.samples
 
                 // 鼓点：低频（底鼓）能量比最近一秒的平均值突然高出很多
-                val frameMs = frame.durationMs
+                val frameMs = if (tail) 0f else frame.durationMs
                 val ch = frame.channels.coerceAtLeast(1)
                 var energy = 0f
                 var k = 0
@@ -1172,7 +1192,7 @@ object MusicPlayer {
                     k += ch
                 }
                 energy /= (len / ch).coerceAtLeast(1)
-                if (avgEnergy > 0f && energy > avgEnergy * 1.7f && energy > 2e-4f && decodedMs - lastBeatMs > 170f) {
+                if (!tail && avgEnergy > 0f && energy > avgEnergy * 1.7f && energy > 2e-4f && decodedMs - lastBeatMs > 170f) {
                     val strength = ((energy / avgEnergy - 1.7f) / 2f + 0.45f).coerceIn(0f, 1f)
                     synchronized(beats) {
                         beats.addLast(Beat(decodedMs.toLong(), strength))
@@ -1182,27 +1202,31 @@ object MusicPlayer {
                 }
                 avgEnergy = if (avgEnergy == 0f) energy else avgEnergy + (energy - avgEnergy) * (frameMs / 1000f).coerceAtMost(1f)
                 decodedMs += frameMs
-                // 变速变调：都是 1 就不经过它（没有延迟）；从 1 调开时新建，调回 1 时扔掉，歌曲时间直接对回解码位置
-                val tune = SoundTuning.effective(trackKey)
+                val tune = if (tail) checkNotNull(stretchTune) else requested
                 var outPcm = pcm
                 var outLen = len
-                if (tune.bypass) {
-                    if (stretcher != null) stretcher = null
+                if (tail) {
+                    stretchTune = null
+                } else if (tune.bypass) {
                     songOutMs = (decodedMs - frameMs).toDouble()
                 } else {
                     val st = stretcher ?: SoundStretcher(ch, frame.rate).also { stretcher = it }
+                    stretchTune = tune
                     st.speed = tune.speed
                     st.pitch = tune.pitch
                     outPcm = st.process(pcm, len)
                     outLen = st.lastLength
                 }
+                if (outLen == 0) continue
                 val outFrames = outLen / ch
                 val outMs = outFrames * 1000f / frame.rate
                 val chunkSongMs = songOutMs
-                anchor(outUs, chunkSongMs, tune.speed)
+                synchronized(this) {
+                    if (gen != generation) return
+                    anchor(outUs, chunkSongMs, tune.speed)
+                }
                 outUs += outFrames * 1_000_000L / frame.rate
                 songOutMs += outMs * tune.speed
-                if (outLen == 0) continue
                 // 变速变调之后用浮点处理增益、均衡与混响，写入声卡时才量化为 16 位。
                 if (processed.size < outLen) processed = FloatArray(outLen)
                 for (i in 0 until outLen) processed[i] = outPcm[i] * gain
@@ -1234,10 +1258,12 @@ object MusicPlayer {
                     // 游戏重启了声音系统：换一个新的输出，从这一块接着放（缓冲里没放完的零点几秒丢掉）
                     val reopened = reopenOutput(gen, out, frame.rate, frame.channels) ?: throw e
                     out = reopened
-                    seekBaseMs = (decodedMs - frameMs).toLong()
-                    // 新的输出从 0 开始计时
-                    clearAnchors()
-                    anchor(0L, chunkSongMs, tune.speed)
+                    synchronized(this) {
+                        if (gen != generation) return
+                        seekBaseMs = chunkSongMs.toLong()
+                        clearAnchors()
+                        anchor(0L, chunkSongMs, tune.speed)
+                    }
                     outUs = outFrames * 1_000_000L / frame.rate
                     appliedVolume = -1f
                     if (reopened.lost) throw e
@@ -1247,21 +1273,21 @@ object MusicPlayer {
                 }
                 // 顺便把声卡的实际播放位置记下来给渲染线程用（见 positionMs 的说明）：
                 // 只有解码线程碰声卡，渲染线程永远不会被阻塞的 write() 挡住。
-                positionMicrosAt = out.positionMicros
-                positionSampledAt = System.nanoTime()
+                sampleOutput(gen, out, out.positionMicros)
                 // 已经放出去 5 秒：在后台准备下一首，切歌时直接用（只在内存里，失败就当没预取）
                 if (!prefetchScheduled && decodedMs - skipped >= 5_000f) {
                     prefetchScheduled = true
                     schedulePrefetch(gen)
                 }
             }
-            if (finished && out == null && gen == generation) {
-                finished = false
-                fail(gen, "No decodable audio was found.")
-            }
             if (finished && gen == generation) {
                 // 最后一点正在放的时候声音系统重启了：就当放完了
-                try { out?.drain() } catch (e: Throwable) { if (out?.lost != true) throw e }
+                val tailOutput = out
+                if (tailOutput != null) {
+                    try { tailOutput.drain { sampleOutput(gen, tailOutput, it) } }
+                    catch (e: Throwable) { if (!tailOutput.lost) throw e }
+                }
+                while (state == State.PAUSED && gen == generation) Thread.sleep(15)
                 synchronized(this) { if (gen == generation) failedTracks.clear() }
             }
         } catch (e: Throwable) {
@@ -1272,16 +1298,12 @@ object MusicPlayer {
             }
         } finally {
             try { source?.close() } catch (_: Exception) {}
-            if (line === out) line = null
-            try {
-                out?.stop()
-                out?.close()
-            } catch (_: Exception) {
-            }
+            synchronized(this) { if (line === out) line = null }
+            try { out?.close() } catch (_: Exception) {}
         }
         if (finished) {
             synchronized(this) {
-                if (gen != generation) return
+                if (gen != generation || state == State.PAUSED) return
                 val book = !playingRequest && current?.let(Fanqie::owns) == true
                 if (book && Fanqie.pauseAtEnd()) {
                     if (index == queue.lastIndex) return stop(clearResume = false)
@@ -1311,17 +1333,18 @@ object MusicPlayer {
         }
     }
 
+    @Synchronized private fun sampleOutput(gen: Int, out: AudioOutput, micros: Long) {
+        if (gen != generation || line !== out) return
+        positionMicrosAt = micros
+        positionSampledAt = System.nanoTime()
+    }
+
     private fun stopLine() {
         val l = line
         line = null
         positionMicrosAt = 0L
         positionSampledAt = System.nanoTime()
-        try {
-            l?.stop()
-            l?.flush()
-            l?.close()
-        } catch (_: Exception) {
-        }
+        try { l?.close() } catch (_: Exception) {}
     }
 
     // ---------------------------------------------------------------- 音质 / 缓冲 / 预取 / 续播

@@ -132,6 +132,7 @@ FLAC 用上游自带的 `FlacReader`（自包含，无外部依赖）。
 - 设置 `FMUSIC_DEBUG_CAPTURE` 为输出目录，选择 `FMUSIC_DEBUG_SCENARIO=modern`，使用本地 Wrapper 执行 `runClient25`。场景读取截图像素验证两个最新收藏封面对背景的取色。两张封面只进入高清缓存，其中一张为低饱和封面。场景也覆盖歌词页和三种外观切换。
 - `FMUSIC_DEBUG_SCENARIO=point-song` 从 `FMUSIC_POINT_SONG_FIXTURES` 读取 `default.mp3`、`lossless.flac` 和 `fast.m4a`、`tail.m4a`、`fragmented.m4a`、`mono.m4a`。MP3 和 FLAC 可用同一段 45 秒测试音频，M4A 样本应为 48 kHz、约 2.1 秒。幅度回归使用 24 位 FLAC，例如 `ffmpeg -i input.wav -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 lossless.flac`。
 - 切档响应携带当前服务端进度，连接旧版服务端时沿用本地播放进度。点歌 FLAC 流丢弃定位时间之前的样本，再把有符号样本按位深转换为 PCM16。旧的 24 位转换曾把振幅减半。`capture.tsv` 中的 `DECODER` 比对定位后的 PCM16，`LOSSLESS_SYNC` 检查原始流延迟起播后切档时，实际音频结束时间与服务端进度的偏差。
+- 点歌 MP3 和 Ogg Vorbis 同样按解出的采样定位，支持前向连续定位；远距离跳转需要先读取目标之前的数据。`point-song` 会用短读、不能回退的输入检查 MP3 定位，也会检查变速器尾音。可在样本目录额外提供至少 3 秒的 `seek-32k.mp3`、`seek-48k-vbr.mp3`、`seek.ogg` 和 `stereo-32.flac`，覆盖不同 MP3 帧时长、VBR、Vorbis 断流，以及 32 位 FLAC。`audio-output` 场景另测 JNI 队列与排空分别暂停超过 8 秒后的行为。
 
 ### 3.5 HUD 并存
 
