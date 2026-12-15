@@ -30,6 +30,7 @@ import org.apache.logging.log4j.Logger;
 import com.Lilith.FMusic.Config;
 import com.Lilith.FMusic.client.core.objs.PlayTaskObj;
 import com.Lilith.FMusic.client.core.player.decoder.BuffPack;
+import com.Lilith.FMusic.client.core.player.decoder.ForwardPcmDecoder;
 import com.Lilith.FMusic.client.core.player.decoder.IDecoder;
 import com.Lilith.FMusic.client.core.player.decoder.flac.FlacDecoder;
 import com.Lilith.FMusic.client.core.player.decoder.m4a.FragmentedM4ADecoder;
@@ -83,8 +84,8 @@ public class FMusicPlayer extends InputStream {
     private volatile boolean reload = false;
     private IDecoder decoder;
     private volatile boolean isPlay = false;
-    /** A new POS must reopen the stream once FLAC positioning has started. Guarded by lock. */
-    private boolean positioningFlac;
+    /** A new POS must reopen the stream once sequential positioning has started. Guarded by lock. */
+    private boolean positioning;
     private long local;
     private long contentLength = -1;
     /** 文件总长度 (首次连接记录, 用于断流判断; contentLength 是本次响应的剩余长度, 坐标系不同) */
@@ -211,7 +212,7 @@ public class FMusicPlayer extends InputStream {
             }
             FMusicLog.debug(LOGGER, StatCollector.translateToLocalFormatted("fmusic.log.player.seek_request", time));
             setSyncPosition(task, time);
-            if ((!isPlay && !positioningFlac) || task != nowTask) {
+            if ((!isPlay && !positioning) || task != nowTask) {
                 // 任务仍在启动阶段 (连接/解码器初始化), run 线程会在解码器就绪后应用新的 time, 无需重启
                 return;
             }
@@ -342,7 +343,7 @@ public class FMusicPlayer extends InputStream {
         taskUrl = null;
         synchronized (lock) {
             isPlay = false;
-            positioningFlac = false;
+            positioning = false;
             if (nowTask == task) {
                 nowTask = null;
             }
@@ -404,10 +405,10 @@ public class FMusicPlayer extends InputStream {
         } else if (headRead >= 4 && head[0] == 'f' && head[1] == 'L' && head[2] == 'a' && head[3] == 'C') {
             decoder = new FlacDecoder(this, () -> !isCancelled(task));
         } else if (headRead >= 4 && head[0] == 'O' && head[1] == 'g' && head[2] == 'g' && head[3] == 'S') {
-            decoder = new OggDecoder(this);
+            decoder = new OggDecoder(this, () -> !isCancelled(task));
         } else if ((headRead >= 3 && head[0] == 'I' && head[1] == 'D' && head[2] == '3')
             || (headRead >= 2 && head[0] == (byte) 0xFF && (head[1] & 0xE0) == 0xE0)) {
-                decoder = new Mp3Decoder(this);
+                decoder = new Mp3Decoder(this, () -> !isCancelled(task));
             } else {
                 throw new IOException("Unrecognized audio container");
             }
@@ -425,22 +426,23 @@ public class FMusicPlayer extends InputStream {
             .open(task.outputRetries >= 2 ? new PointSongAudio.Routing(0, "") : routing, rate, channels, bufferMs);
         try {
             int seek;
-            boolean flac = decoder instanceof FlacDecoder;
+            boolean sequential = decoder instanceof FlacDecoder || decoder instanceof ForwardPcmDecoder;
             synchronized (lock) {
                 if (isCancelled(task)) return;
                 seek = startupPosition(task);
-                positioningFlac = flac;
-                if (!flac) startClock(task, seek);
+                positioning = sequential;
+                if (!sequential) startClock(task, seek);
             }
-            while (true) {
+            for (int pass = 0;; pass++) {
                 if (seek != 0) decoder.set(seek);
-                if (!flac) break;
-                // Discarding streamed FLAC samples takes time. Catch up before starting the output clock.
+                if (!sequential) break;
+                // Discarding streamed samples takes time. Catch up before starting the output clock.
                 synchronized (lock) {
                     if (isCancelled(task)) return;
                     int target = startupPosition(task);
-                    if (target - seek <= 10) {
-                        positioningFlac = false;
+                    // A connection that is slower than real time cannot close the gap indefinitely.
+                    if (target - seek <= 10 || pass >= 3) {
+                        positioning = false;
                         startClock(task, seek);
                         break;
                     }
@@ -706,7 +708,6 @@ public class FMusicPlayer extends InputStream {
 
     /**
      * 取当前音频流; 流已关闭时抛 IOException。
-     * 异步解码线程 (fmusic_ogg) 可能在播放线程关闭流之后还在读, 不能让它拿到 null 后 NPE。
      */
     private BufferedInputStream requireContent() throws IOException {
         BufferedInputStream stream = content;
@@ -824,6 +825,7 @@ public class FMusicPlayer extends InputStream {
     public synchronized int read(byte[] buf, int off, int len) throws IOException {
         if (len == 0) return 0;
         while (true) {
+            if (isClose) throw new java.io.InterruptedIOException("FMusic stream cancelled");
             try {
                 int count = requireContent().read(buf, off, len);
                 if (count >= 0) {

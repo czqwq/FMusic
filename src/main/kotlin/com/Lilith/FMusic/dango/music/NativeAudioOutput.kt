@@ -211,13 +211,47 @@ internal class NativeAudioOutput private constructor(private val process: Proces
         }
     }
 
-    override fun start() { command(OpenAlWorker.START); running = true }
-    override fun stop() { command(OpenAlWorker.STOP); running = false }
+    override fun start() = synchronized(commandLock) {
+        command(OpenAlWorker.START)
+        running = !closed
+    }
+    override fun stop() = synchronized(commandLock) {
+        command(OpenAlWorker.STOP)
+        running = false
+    }
     override fun write(data: ByteArray, offset: Int, length: Int) {
         require(offset >= 0 && length >= 0 && offset <= data.size - length && length <= 1024 * 1024)
-        command(OpenAlWorker.WRITE) { it.writeInt(length); it.write(data, offset, length) }
+        while (!closed) {
+            synchronized(commandLock) {
+                check(!lost) { "Native audio output disconnected" }
+                // The worker cannot read a START command while handling a WRITE to a paused queue.
+                if (running) {
+                    command(OpenAlWorker.WRITE) { it.writeInt(length); it.write(data, offset, length) }
+                    return
+                }
+            }
+            Thread.sleep(5)
+        }
     }
-    override fun drain() = command(OpenAlWorker.DRAIN)
+    override fun drain(progress: (Long) -> Unit) {
+        // Each reply includes position and queue depth. Release the command lock between polls
+        // so pause/resume and close can still reach the worker during a long tail.
+        var last = position
+        var moved = System.nanoTime()
+        while (!closed) {
+            command(OpenAlWorker.DRAIN)
+            progress(position)
+            if (status.bufferedFrames == 0L) return
+            if (!running || position != last) {
+                last = position
+                moved = System.nanoTime()
+            } else if (System.nanoTime() - moved >= 8_000_000_000L) {
+                dead = true
+                error("Native audio drain stalled")
+            }
+            Thread.sleep(10)
+        }
+    }
     override fun flush() = command(OpenAlWorker.FLUSH)
     override fun setVolume(volume: Float) = command(OpenAlWorker.GAIN) {
         it.writeFloat(if (volume.isFinite()) volume.coerceIn(0f, 1f) else 0f)
