@@ -31,7 +31,13 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
     /** 红心旁边的"+"：加到自建歌单 */
     val add: AddPanel = AddPanel(ui)
     /** 音质切换徽章 + 面板（均衡器左边的空位） */
-    val quality = QualityPanel(ui, module)
+    val quality = QualityPanel(ui, module) { tone ->
+        val t=MusicPlayer.shownTrack
+        if(t!=null && Fanqie.owns(t) && (tone.key.startsWith("Real") || Fanqie.edition(t)!=t.albumId)){
+            screen.go(Page.FANQIE)
+            screen.fanqie.switchEdition(t,tone)
+        }else Fanqie.selectVoice(tone)
+    }
 
     init {
         tune.onOpen = { eq.open = false; add.open = false; quality.open = false }
@@ -40,7 +46,10 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         quality.onOpen = { tune.open = false; eq.open = false; add.open = false }
     }
     /** 开着的那个面板（没开是空的）：画下面的内容时鼠标在这里不算悬停 */
-    val popupRect: LayoutBounds get() = listOf(eq.panelRect, tune.panelRect, add.panelRect, quality.panelRect).firstOrNull { it.width > 0f } ?: LayoutBounds()
+    var timerOpen=false
+    private var timerRect=LayoutBounds()
+    private var timerButton=LayoutBounds()
+    val popupRect: LayoutBounds get() = if(timerOpen)timerRect else listOf(eq.panelRect, tune.panelRect, add.panelRect, quality.panelRect).firstOrNull { it.width > 0f } ?: LayoutBounds()
 
     private var lastSubtitle = ""
     private var subtitleAt = 0L
@@ -78,6 +87,8 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         drawPanel(bar)
         val sample = screen.captureSample
         val t = screen.shownTrack
+        val book=t!=null && Fanqie.owns(t) && !MusicPlayer.external && !MusicPlayer.listening
+        if(!book)timerOpen=false
         // 上面一排放封面、按钮和音量（中线在 [ry]），下面是横贯整条栏的进度条
         val ry = bar.y + if (ui.modern) bar.height / 2f + 1f else 34f
 
@@ -88,16 +99,19 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val coverRadius = if (ui.modern) cs / 2f else 13f
         ui.drawCover(coverBox, t?.let { CoverCache.trackRounded(it, coverRadius / cs) }, coverRadius)
         ctx.drawShape(coverBox, ShapeStyle(Color.TRANSPARENT, coverRadius, 1f, ui.colors.line))
-        if (t != null) {
+        if (book && t!=null) {
+            ui.hits+=coverBox to { screen.go(Page.FANQIE); screen.fanqie.openCurrent(t,true) }
+            ui.tip(coverBox,"正文跟读",above=true)
+        } else if (t != null) {
             ui.hits += coverBox to { screen.toggleLyricsPage() }
             ui.tip(coverBox, I18n.text(if (ui.darkPlayer) "Back" else "Open lyrics"), above = true)
         }
         val infoX = coverBox.right + 12f
         // 窗口窄时歌名区跟着缩短，别压到中间的按钮上（红心也要留位置）
         // 左边界：播放模式按钮（中间那组最左边）再留一点空
-        val controlSpacing = if (ui.modern) 47f else 62f
-        val queueSpacing = if (ui.modern) 90f else 112f
-        val leftLimit = bar.x + bar.width / 2f - queueSpacing - 24f
+        val controlSpacing = if(book) 79f else if (ui.modern) 47f else 62f
+        val queueSpacing = if(book) 114f else if (ui.modern) 90f else 112f
+        val leftLimit = bar.x + bar.width / 2f - queueSpacing - (if(book)84f else 24f)
         // 歌名后面的小按钮：网易云红心、加到歌单的 +、评论；放不下（窗口太窄）就不显示，免得压到播放模式按钮
         val likeWanted = sample == null && t != null && !MusicPlayer.external && MusicSources.api(t.source).canLike
         val addWanted = sample == null && add.available(t)
@@ -115,13 +129,18 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val extras = used
         val infoW = (leftLimit - infoX - extras - (if (extras > 0f) 12f else 8f)).coerceIn(40f, 220f)
         val title = t?.name ?: I18n.text("Not playing")
+        if(book && t!=null){
+            val link=LayoutBounds(infoX,coverBox.y+4,infoW,40f)
+            ui.hits+=link to { screen.go(Page.FANQIE); screen.fanqie.openCurrent(t,false) }
+            ui.tip(link,"定位当前章节",above=true)
+        }
         ui.text(ui.trim(title, infoW, 13f, Theme.FONT_SEMIBOLD), infoX, coverBox.y + 9f, 13f, ui.colors.text, Theme.FONT_SEMIBOLD)
         val playerMessage = if (t?.source == MusicSource.FANQIE && MusicPlayer.shownState == MusicPlayer.State.LOADING)
             com.Lilith.FMusic.dango.fanqie.Fanqie.progress(t) else MusicPlayer.shownMessage
         val sub = when {
             t == null -> "-"
             playerMessage.isNotEmpty() -> I18n.message(playerMessage)
-            else -> t.artists.joinToString(" / ")
+            else -> Fanqie.byline(t)
         }
         val skipAt = MusicPlayer.skipNotice
         if (lastSkipNotice != skipAt) {
@@ -146,7 +165,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             ui.beginClip(LayoutBounds(infoX, coverBox.y + 23f, infoW, 20f))
             ui.text(sub, infoX - offset, coverBox.y + 27f, 11f, ui.colors.secondary)
             ui.endClip()
-        } else if (t != null && playerMessage.isEmpty()) {
+        } else if (t != null && !book && playerMessage.isEmpty()) {
             // 歌手名可以点，打开歌手页
             drawArtistLinks(screen, t, infoX, coverBox.y + 27f, infoW, 11f, ui.colors.secondary)
         } else ui.text(ui.trim(sub, infoW, 11f), infoX, coverBox.y + 27f, 11f, ui.colors.secondary)
@@ -183,6 +202,22 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         // 播放模式（顺序 / 随机 / 单曲循环）：和右边的队列按钮对称
         val modeB = LayoutBounds(cx - queueSpacing - 16f, cy - 16f, 32f, 32f)
         drawModeButton(modeB, cy)
+        if(book){
+            for(direction in listOf(-1,1)){
+                val box=LayoutBounds(cx+direction*44f-17,cy-13,34f,26f)
+                ui.pill(box,ui.colors.card,if(direction<0)"-15" else "+15"){
+                    MusicPlayer.seek((MusicPlayer.positionMs+direction*15000L).coerceAtLeast(0))
+                }
+                ui.tip(box,if(direction<0)"快退 15 秒" else "快进 15 秒",above=true)
+            }
+            timerButton=LayoutBounds(modeB.x-62,cy-13,56f,26f)
+            val timer=Fanqie.timerLabel
+            ui.pill(timerButton,if(timer.isEmpty())ui.colors.card else RED,"定时"){
+                timerOpen=!timerOpen
+                tune.open=false;eq.open=false;quality.open=false;add.open=false
+            }
+            ui.tip(timerButton,timer.ifEmpty { "定时暂停与片头片尾" },above=true)
+        }
         val kPrev = button(prevB, prevA)
         val kPlay = drawPlayDisc(playB)
         val kNext = button(nextB, nextA)
@@ -221,9 +256,9 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             queueA.press.v -= 7f
             if (ScreenState.page == Page.QUEUE) screen.goBackOrHome() else screen.go(Page.QUEUE)
         }
-        ui.tip(prevB, I18n.text("Previous"), module.hotkeyName(PlayerAction.PREVIOUS), above = true)
+        ui.tip(prevB, if(book)"上一章" else I18n.text("Previous"), module.hotkeyName(PlayerAction.PREVIOUS), above = true)
         ui.tip(playB, I18n.text(if (playing) "Pause" else "Play"), module.hotkeyName(PlayerAction.PAUSE), above = true)
-        ui.tip(nextB, I18n.text("Next"), module.hotkeyName(PlayerAction.NEXT), above = true)
+        ui.tip(nextB, if(book)"下一章" else I18n.text("Next"), module.hotkeyName(PlayerAction.NEXT), above = true)
         ui.tip(queueB, I18n.text("Queue"), above = true)
 
         // 进度条：在栏的底部，两端上方标时间（当前时间亮一点）；鼠标移上去变粗、出现圆钮
@@ -244,7 +279,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             ui.text(l, progRect.x, progRect.y - 14f, 9.5f, ui.colors.text.copy(a = 0.9f), Theme.FONT_SEMIBOLD)
             ui.text(rgt, progRect.right - ui.width(rgt, 9.5f, Theme.FONT_SEMIBOLD), progRect.y - 14f, 9.5f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
             if (!MusicPlayer.external) MusicPlayer.currentQuality?.let { quality ->
-                val label = I18n.text(quality.label) + if (MusicPlayer.fromCache) " · " + I18n.text("Local cache") else ""
+                val label = if(book)Fanqie.timerLabel else I18n.text(quality.label) + if (MusicPlayer.fromCache) " · " + I18n.text("Local cache") else ""
                 ui.text(label, progRect.x + ui.width(l, 9.5f, Theme.FONT_SEMIBOLD) + 12f, progRect.y - 14f,
                     9.5f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
             }
@@ -315,6 +350,30 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         eq.drawPanel(bar)
         quality.drawPanel(bar)
         add.drawPanel(bar)
+        if(timerOpen && t!=null)drawTimer(bar,t.albumId)
+    }
+
+    private fun drawTimer(bar:LayoutBounds,id:String){
+        val x=(timerButton.x-100).coerceAtLeast(bar.x+6)
+        val y=bar.y-198f
+        timerRect=LayoutBounds(x,y,292f,188f)
+        ui.panel(timerRect,Theme.GLASS_SIDEBAR)
+        ui.text("定时暂停  ·  "+Fanqie.timerLabel.ifEmpty { "未开启" },x+14,y+12,12f,ui.colors.text)
+        listOf("关闭","本章结束","再听3章","再听5章","15分钟","30分钟","45分钟","60分钟","90分钟").forEachIndexed { i,name ->
+            ui.pill(LayoutBounds(x+12+i%3*91,y+34+i/3*30,85f,25f),ui.colors.hover,name){
+                Fanqie.setTimer(i)
+                timerOpen=false
+            }
+        }
+        ui.text("本书自动跳过 · 下次播放生效",x+14,y+127,11f,ui.colors.secondary)
+        listOf("intro","outro").forEachIndexed { i,part ->
+            val sec=Fanqie.skipSeconds(id,part)
+            ui.pill(LayoutBounds(x+12+136*i,y+148,130f,27f),ui.colors.hover,
+                (if(i==0)"片头 " else "片尾 ")+(if(sec==0)"关闭" else "${sec}秒")){
+                Fanqie.changeSkip(id,part)
+            }
+        }
+        ui.hits+=timerRect to {}
     }
 
     /**
@@ -523,6 +582,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
 
     /** 点在进度条 / 音量条上就处理掉，返回 true；按在进度条上开始拖动 */
     fun mouseDown(mx: Int, my: Int): Boolean {
+        if(timerOpen && !timerRect.contains(mx,my) && !timerButton.contains(mx,my))timerOpen=false
         if (tune.mouseDown(mx, my)) return true
         if (eq.mouseDown(mx, my)) return true
         if (quality.mouseDown(mx, my)) return true

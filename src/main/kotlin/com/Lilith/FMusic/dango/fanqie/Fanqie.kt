@@ -104,9 +104,45 @@ internal object Fanqie : MusicSourceApi {
         }
         return (real+ai).distinctBy{it.key}
     }
-    fun available(book:String,chapter:String):List<Tone> {
+    fun available(book:String):List<Tone> {
         val menu=menus.computeIfAbsent(book){loadMenu(it)}
-        return (menu.ifEmpty { defaults }+installed).filter { !it.key.startsWith("Real") || runCatching { match(it.key.drop(4),chapter)!=null }.getOrDefault(false) }
+        return (menu.ifEmpty { defaults }+installed).map { tone ->
+            if(!humanKey.matches(tone.key))tone else {
+                val id=tone.key.drop(4)
+                val count=runCatching { catalog(id).size }.getOrNull()
+                tone.copy(tag=if(count!=null)"真人 · $count 集" else "真人 · 尾号"+id.takeLast(4))
+            }
+        }
+    }
+    private fun catalog(id:String)=catalogs.computeIfAbsent(id){ lookup(it,true).items.also { rows->check(rows.isNotEmpty()) } }
+    fun edition(t:NeteaseTrack)=t.mediaId.removePrefix("edition:").takeIf {
+        t.mediaId.startsWith("edition:") && requested(t)=="Real"+it && digits.matches(it)
+    } ?: t.albumId
+    fun editionFor(book:String)=keyFor(book).takeIf { humanKey.matches(it) }?.drop(4) ?: book
+    fun directory(id:String):Results {
+        val rows=lookup(id,true).items
+        if(rows.isNotEmpty())catalogs[id]=rows
+        return Results(rows)
+    }
+    fun matchedIndex(rows:List<Item>,name:String):Int {
+        val key=title(name).filter { it.isLetterOrDigit() }
+        if(key.isBlank())return -1
+        return rows.indices.singleOrNull { title(rows[it].name).filter { c->c.isLetterOrDigit() }==key } ?: -1
+    }
+    fun suggestion(rows:List<Item>,name:String):Int {
+        val key=title(name).filter { it.isLetterOrDigit() }
+        if(key.length<3)return -1
+        val parts=key.windowed(2).toSet()
+        return rows.indices.mapNotNull { i->
+            val other=title(rows[i].name).filter { it.isLetterOrDigit() }
+            val hits=other.windowed(2).distinct().count { it in parts }
+            if(hits>=2 && hits*2>=parts.size)i to hits else null
+        }.maxByOrNull { it.second }?.first ?: -1
+    }
+    fun originalFor(t:NeteaseTrack):String? {
+        if(edition(t)==t.albumId)return (-t.id).toString()
+        val rows=catalog(t.albumId)
+        return rows.getOrNull(matchedIndex(rows,t.name))?.id
     }
     private var pending:java.util.concurrent.CompletableFuture<List<Tone>>?=null
     private var target=""
@@ -115,15 +151,14 @@ internal object Fanqie : MusicSourceApi {
         private set
     fun optionsFor(t:NeteaseTrack?):List<Tone> {
         val id=t?.albumId.orEmpty()
-        val token=id+":"+t?.id
+        val token=id
         if(target!=token){
             target=token
             options=defaults
-            val name=t?.name.orEmpty()
             menuStatus=if(digits.matches(id))"正在查询本书音色…" else "播放章节后显示在线音色"
             pending=if(digits.matches(id))java.util.concurrent.CompletableFuture.supplyAsync {
                 installed
-                available(id,name)
+                available(id)
             } else null
         }
         pending?.takeIf{it.isDone}?.let {
@@ -148,13 +183,25 @@ internal object Fanqie : MusicSourceApi {
         Files.move(tmp.toPath(),settingsFile.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
         synchronized(settings){ settings.clear(); settings.putAll(copy) }
     }
-    private fun keyFor(book:String)=settings.getProperty("voice.$book")?.takeIf { key ->
+    fun keyFor(book:String)=settings.getProperty("voice.$book")?.takeIf { key ->
         (mac && macKey.matches(key)) || (windows && local.any { it.key==key }) || aiKey.matches(key) || humanKey.matches(key)
     } ?: savedVoice
-    private fun label(key:String,book:String)=(menus[book]?:options).firstOrNull{it.key==key}?.label
+    fun label(key:String,book:String)=(menus[book]?:options).firstOrNull{it.key==key}?.label
         ?: local.firstOrNull{it.key==key}?.label ?: settings.getProperty("label.$book.$key") ?: defaults.firstOrNull{it.key==key}?.label ?: if(key.startsWith("Real"))"真人讲书" else key
-    fun selected(t:NeteaseTrack?)=t?.nativeId?.substringAfter('-', "Huihui") ?: savedVoice
+    private fun requested(t:NeteaseTrack)=t.nativeId.substringAfter('-', "Huihui")
+    @Volatile private var fallback:Pair<NeteaseTrack,String>?=null
+    fun selected(t:NeteaseTrack?)=if(t==null)savedVoice else fallback?.takeIf { it.first===t }?.second ?: requested(t)
+    fun applyVoice(t:NeteaseTrack,override:String?){
+        fallback=override?.let { t to it }
+    }
+    fun byline(t:NeteaseTrack):String {
+        val artist=t.artists.joinToString(" / ")
+        val key=fallback?.takeIf { it.first===t }?.second ?: return artist
+        return artist.substringBeforeLast(" · ")+" · "+label(key,t.albumId)
+    }
     fun speaker(t:NeteaseTrack?)=label(selected(t),t?.albumId.orEmpty())
+    fun voiceHint(t:NeteaseTrack?)=if(t!=null && selected(t)!=requested(t))
+        "本章改用${speaker(t)}，后续章节仍优先使用原音色" else menuStatus.ifEmpty { "切换后按收听比例续播当前章节" }
     fun rememberVoice(id:String,tone:Tone)=update {
         require(digits.matches(id) && (local.any { it.key==tone.key } || (mac && macKey.matches(tone.key)) || aiKey.matches(tone.key) || humanKey.matches(tone.key)))
         setProperty("voice.$id",tone.key)
@@ -212,9 +259,51 @@ internal object Fanqie : MusicSourceApi {
     private fun bookInfo(row:JsonObject):Item {
         val id=row.str("bookId")
         require(digits.matches(id) && row.str("bookName").isNotBlank())
+        val status=row.str("creationStatus")
+        if(status in listOf("0","1"))art.setProperty("status.$id",status)
+        val words=row.str("wordNumber")
+        if(words.isNotBlank())art.setProperty("words.$id",words)
+        val stamp=row.str("lastChapterUpdateTime")
+        if(stamp.isNotBlank())art.setProperty("time.$id",stamp)
+        summaries[id]=decoded(row.str("abstract")).take(240)
         val url=row.str("thumbUri").replaceFirst("http://","https://")
         if(url.isNotBlank())art.setProperty(id,url)
         return Item(id,decoded(row.str("bookName")+" · "+row.str("author")))
+    }
+    private val summaries=java.util.concurrent.ConcurrentHashMap<String,String>()
+    fun summary(id:String)=summaries[id].orEmpty()
+    fun statusOf(id:String)=when(art.getProperty("status.$id")){ "0"->"完结";"1"->"连载";else->"" }
+    fun words(id:String)=art.getProperty("words.$id")?.toLongOrNull() ?: 0L
+    fun updated(id:String)=art.getProperty("time.$id")?.toLongOrNull() ?: 0L
+    fun info(id:String)=listOf(statusOf(id),words(id).let { if(it>0)"${it/10000}万字" else "" },art.getProperty("category.$id","")).filter { it.isNotBlank() }.joinToString(" · ")
+    fun recentQueries()=settings.getProperty("recent","").split("\n").filter { it.isNotBlank() }
+    fun rememberQuery(q:String)=update {
+        if(q.isBlank())remove("recent")
+        else setProperty("recent",(listOf(q)+recentQueries()).distinct().take(8).joinToString("\n"))
+    }
+    fun filterBooks(rows:List<Item>,state:String,length:Int):List<Item> = rows.filter {
+        val n=words(it.id)
+        (state.isEmpty() || statusOf(it.id)==state) && when(length){
+            1 -> n in 1..999999L
+            2 -> n in 1000000L..2999999L
+            3 -> n>=3000000L
+            else -> true
+        }
+    }
+    fun shelfBooks(query:String,sort:Int,state:String):List<Item>{
+        val rows=books().filter { it.name.contains(query.trim(),true) && when(state){
+            "有更新" -> settings.containsKey("new."+it.id)
+            "未听" -> mark(it).isEmpty()
+            "未听完" -> mark(it).let { m->m.size>=4 && (m[2].toLongOrNull()?:0)<(m[3].toLongOrNull()?:0) }
+            "" -> true
+            else -> statusOf(it.id)==state
+        } }
+        val sorted=when(sort){
+            1->rows.sortedByDescending { updated(it.id) }
+            2->rows.sortedByDescending { settings.getProperty("addedAt."+it.id,"0").toLongOrNull()?:0 }
+            else->rows
+        }
+        return sorted.sortedByDescending(::pinned)
     }
     private val homeFeeds=mutableMapOf<String,Results>()
     private var homeUpdated=0L
@@ -230,6 +319,10 @@ internal object Fanqie : MusicSourceApi {
         }
         homeFeeds.getValue(channel)
     }
+    fun homeSections():List<Pair<String,List<Item>>> {
+        val blocks=listOf("编辑推荐" to "editorList","本周热门" to "weekList","男频精选" to "boyList","女频精选" to "girlList")
+        return blocks.map { it.first to recommendations(it.second).items }.filter { it.second.isNotEmpty() }
+    }
     fun categories(female:Boolean):Results {
         val groups=webState("rank").getAsJsonObject("rank").getAsJsonObject("rankCategoryTypeList")
         val rows=groups.getAsJsonArray(if(female)"female" else "male")
@@ -238,8 +331,21 @@ internal object Fanqie : MusicSourceApi {
     }
     fun ranking(female:Boolean=false,newBooks:Boolean=false,category:Int=8):Results {
         require(category>=0)
-        val path="rank/"+(if(female)"0" else "1")+(if(newBooks)"_1_" else "_2_")+category
-        return booksFrom(webState(path).getAsJsonObject("rank").getAsJsonArray("book_list")).also { saveArt() }
+        val gender=if(female)0 else 1
+        val mold=if(newBooks)1 else 2
+        val home="https://fanqienovel.com/"
+        val url=home+"api/rank/category/list?app_id=2503&rank_list_type=3&offset=0&limit=100"+
+            "&category_id=$category&rank_version=&gender=$gender&rankMold=$mold"
+        val data=try {
+            val response=SourceHttp.json(url,home)
+            check(response.str("code")=="0")
+            response.getAsJsonObject("data").also { check(it.has("book_list")) }
+        } catch(e:Exception){
+            webState("rank/${gender}_${mold}_$category").getAsJsonObject("rank")
+        }
+        val books=booksFrom(data.getAsJsonArray("book_list"))
+        saveArt()
+        return books.copy(total=data.str("total_num").toIntOrNull())
     }
     private fun booksFrom(rows:com.google.gson.JsonArray):Results {
         val books=rows.mapNotNull {
@@ -273,7 +379,8 @@ internal object Fanqie : MusicSourceApi {
         cache.mkdirs()
         cache.resolve("covers.properties").outputStream().use { art.store(it,null) }
     }
-    data class Results(val items: List<Item>, val next: Int? = null)
+    data class Results(val items: List<Item>, val next: Int? = null, val total:Int? = null,
+        val sections:List<Pair<String,List<Item>>> = emptyList())
     fun lookup(query: String, directory: Boolean, offset: Int = 0): Results {
         val home = "https://fanqienovel.com/"
         if (directory) {
@@ -292,6 +399,9 @@ internal object Fanqie : MusicSourceApi {
             val b=it.asJsonObject
             val key=b.str("book_id")
             if (!digits.matches(key) || b.str("title").isBlank()) return@mapNotNull null
+            summaries[key]=b.str("abstract").take(240)
+            if(b.str("creation_status") in listOf("0","1"))art.setProperty("status.$key",b.str("creation_status"))
+            if(b.str("category").isNotBlank())art.setProperty("category.$key",b.str("category"))
             listOf(b.str("thumb_url"),b.str("audio_thumb_uri")).firstOrNull { u -> ".byteimg.com/" in u }
                 ?.let { u -> art.setProperty(key,u.replaceFirst("http://","https://")) }
             Item(key,b.str("title")+" · "+b.str("author"))
@@ -312,9 +422,31 @@ internal object Fanqie : MusicSourceApi {
     @Volatile private var sizeLabel = "缓存"
     private val scan by lazy { java.util.concurrent.CompletableFuture.runAsync { refreshCache() } }
     val cacheLabel:String get() { scan; return sizeLabel }
+    fun clearBook(b:Item){
+        java.util.concurrent.CompletableFuture.runAsync {
+            try {
+                val ids=linkedSetOf(b.id,editionFor(b.id))
+                shelf.stringPropertyNames().filter { it.startsWith("@${b.id}.") }.forEach { ids+=it.substringAfter('.') }
+                menus[b.id]?.filter { humanKey.matches(it.key) }?.forEach { ids+=it.key.drop(4) }
+                val chapters=ids.flatMap { catalog(it) }.mapTo(hashSetOf()) { it.id }
+                synchronized(synthesisLock){
+                    var deleted=0
+                    var failed=0
+                    cache.listFiles().orEmpty().filter { file ->
+                        file.isFile && audioName.matches(file.name) && !Files.isSymbolicLink(file.toPath()) &&
+                        file.nameWithoutExtension.substringBefore('-') in chapters
+                    }.forEach { if(it.delete())deleted++ else failed++ }
+                    refreshCache()
+                    notice="已清理本书 $deleted 个音频文件"+if(failed>0)"，$failed 个失败" else ""
+                }
+            }catch(e:Exception){notice="无法获取完整目录，未清理本书缓存"}
+        }
+    }
     fun clearAudio() {
         java.util.concurrent.CompletableFuture.runAsync { refreshCache(true) }
     }
+    @Volatile private var cachedIds=emptySet<String>()
+    fun hasCache(id:String)=id in cachedIds
     private fun refreshCache(clear:Boolean=false) = synchronized(synthesisLock) {
         val files = cache.listFiles { f -> audioName.matches(f.name) && f.isFile && !Files.isSymbolicLink(f.toPath()) }
             ?: return@synchronized
@@ -327,12 +459,14 @@ internal object Fanqie : MusicSourceApi {
                 if (f.delete()) size -= bytes
             }
         }
+        cachedIds=files.filter { it.length() in 4096..67108864L }
+            .mapTo(hashSetOf()) { it.nameWithoutExtension.substringBefore('-') }
         sizeLabel = "缓存 " + (size / 1048576) + "M"
         if (clear) notice = if (size == 0L) "音频缓存已清理" else "部分音频缓存无法清理"
     }
     private fun resource(name:String) = javaClass.getResourceAsStream("/fanqie/$name")!!
         .bufferedReader().use { it.readText().removePrefix("\uFEFF") }
-    data class Audio(val bytes:ByteArray,val duration:Long)
+    data class Audio(val bytes:ByteArray,val duration:Long,val fallbackVoice:String?=null)
     private fun cached(file:File,active:()->Boolean):Audio? {
         if(!active() || !file.isFile || file.length() !in 4096..67108864L)return null
         val bytes=file.readBytes()
@@ -388,17 +522,21 @@ internal object Fanqie : MusicSourceApi {
     }
 
     fun preload(t:NeteaseTrack, active:()->Boolean) {
-        if (aiKey.matches(selected(t)) || humanKey.matches(selected(t))) audio(t,active,true)
+        if (aiKey.matches(requested(t)) || humanKey.matches(requested(t))) audio(t,active,true)
     }
 
     fun audio(t: NeteaseTrack, active: () -> Boolean) = audio(t,active,false)
     private fun audio(t: NeteaseTrack, active: () -> Boolean, background:Boolean): Audio? = synchronized(synthesisLock) {
         val id=(-t.id).toString()
         require(digits.matches(id))
-        var v=t.nativeId.substringAfter('-',"Huihui")
+        var v=requested(t)
         require(local.any{it.key==v} || macKey.matches(v) || aiKey.matches(v) || humanKey.matches(v))
         if(!active())return null
         val remote=aiKey.matches(v) || humanKey.matches(v)
+        if(edition(t)!=t.albumId){
+            try { return official(t,edition(t),id,"Fanqie0",active) }
+            finally { transfer=null }
+        }
         if(remote){
             try {
                 if(humanKey.matches(v)){
@@ -416,7 +554,6 @@ internal object Fanqie : MusicSourceApi {
         fun base(key:String)=id+if(key=="Huihui")"" else "-$key"
         fun existing(key:String)=cached(cache.resolve(base(key)+".wav"),active)
             ?: cached(cache.resolve(base(key)+".mp3"),active)
-        val requested=v
         var audio=existing(v)
         if(audio==null && active()){
             val supported=installed
@@ -424,7 +561,7 @@ internal object Fanqie : MusicSourceApi {
                 if(supported.isEmpty()){
                     if(!remote){
                         notice="未检测到本地语音，尝试在线朗读"
-                        try { return official(t,t.albumId,id,"Fanqie74",active) }
+                        try { return official(t,t.albumId,id,"Fanqie74",active)?.copy(fallbackVoice="Fanqie74") }
                         finally { transfer=null;notice="" }
                     }
                     notice="在线音轨不可用，请切换音色或稍后重试"
@@ -459,11 +596,11 @@ internal object Fanqie : MusicSourceApi {
             refreshCache()
         }
         if(!active())return null
-        if(remote || requested!=v)notice="原音色不可用，已改用"+label(v,t.albumId)+"朗读"
-        checkNotNull(audio) { "无法识别章节音频" }
+        val result=checkNotNull(audio) { "无法识别章节音频" }
+        if(requested(t)==v)result else result.copy(fallbackVoice=v)
     }
 
-    fun history()=synchronized(shelf) { shelf.stringPropertyNames().sortedByDescending { shelf.getProperty(it) }.map(::item) }
+    fun history()=synchronized(shelf) { shelf.stringPropertyNames().filterNot { it.startsWith("@") }.sortedByDescending { shelf.getProperty(it) }.map(::item) }
     fun pinned(b:Item)=settings.containsKey("pin."+b.id)
     fun onShelf(b:Item)=!settings.containsKey("hidden."+b.id) &&
         (settings.containsKey("added."+b.id) || mark(b).isNotEmpty())
@@ -474,6 +611,7 @@ internal object Fanqie : MusicSourceApi {
         if(listed){
             remove("hidden."+b.id)
             setProperty("added."+b.id,b.line)
+            setProperty("addedAt."+b.id,System.currentTimeMillis().toString())
         } else {
             remove("pin."+b.id)
             remove("added."+b.id)
@@ -507,7 +645,7 @@ internal object Fanqie : MusicSourceApi {
         var changed=0
         for(b in list){
             try {
-                val rows=lookup(b.id,true).items
+                val rows=lookup(editionFor(b.id),true).items
                 check(rows.isNotEmpty())
                 recordDirectory(b.id,rows,false)
                 if(settings.containsKey("new."+b.id))changed++
@@ -515,25 +653,47 @@ internal object Fanqie : MusicSourceApi {
         }
         return "已检查 ${list.size} 本，$changed 本有更新" + if(failed>0)"，$failed 本检查失败" else ""
     }
+    fun versionMark(book:Item,edition:String):List<String> {
+        val record=shelf.getProperty("@${book.id}.$edition")
+        if(record!=null)return record.split(" ",limit=5)
+        return if(edition==book.id && !shelf.containsKey("@last."+book.id))mark(book) else emptyList()
+    }
     fun mark(book:Item):List<String> {
         val key=shelf.stringPropertyNames().firstOrNull{ it.startsWith(book.id+" ") } ?: return emptyList()
         return shelf.getProperty(key)?.split(" ",limit=5).orEmpty()
     }
     private var playing:Item?=null
+    fun bookFor(t:NeteaseTrack)=playing?.takeIf { it.id==t.albumId }
+        ?: history().firstOrNull { it.id==t.albumId }
+        ?: Item(t.albumId,t.artists.firstOrNull()?.substringBeforeLast(" · ") ?: t.albumId)
+    fun skipSeconds(id:String,part:String)=settings.getProperty("$part.$id")?.toIntOrNull()?.coerceIn(0,120) ?: 0
+    fun changeSkip(id:String,part:String){
+        val choices=listOf(0,5,10,15,30,45,60,90,120)
+        val next=choices[(choices.indexOf(skipSeconds(id,part))+1)%choices.size]
+        try { update { setProperty("$part.$id",next.toString()) } }
+        catch(e:java.io.IOException){notice="跳过设置保存失败"}
+    }
+    fun skipMs(t:NeteaseTrack,part:String):Long {
+        if(!owns(t))return 0
+        val intro=skipSeconds(t.albumId,"intro")*1000L
+        val outro=skipSeconds(t.albumId,"outro")*1000L
+        if(t.durationMs<=intro+outro+1000)return 0
+        return if(part=="intro")intro else outro
+    }
 
-    fun play(book:Item, chapters:List<Item>, resume:Boolean) {
+    fun play(book:Item, chapters:List<Item>, resume:Boolean, version:String=editionFor(book.id), oldQueue:Boolean=false) {
         checkpoint()
-        val saved=mark(book)
+        val saved=versionMark(book,version)
         val coverUrl = cover(book.id)
-        val key=keyFor(book.id)
+        val key=if(version!=book.id)"Real$version" else keyFor(book.id).let { if(!oldQueue && humanKey.matches(it))savedVoice else it }
         val speaker=label(key,book.id)
         val suffix=if(key=="Huihui") "" else "-$key"
         val tracks=chapters.map {
             NeteaseTrack(-it.id.toLong(),it.name,listOf(book.name.substringBefore(" · ")+" · "+speaker),0L,
-                coverUrl,source=MusicSource.FANQIE,nativeId="fanqie:"+it.id+suffix,albumId=book.id)
+                coverUrl,source=MusicSource.FANQIE,nativeId="fanqie:"+it.id+suffix,mediaId=if(version==book.id)it.id else "edition:$version",albumId=book.id)
         }
         val tmp=root.resolve("queue.tmp")
-        tmp.writeText("#book "+book.line+"\n"+chapters.joinToString("\n"){it.line})
+        tmp.writeText("#book "+book.line+"\n#edition "+version+"\n"+chapters.joinToString("\n"){it.line})
         Files.move(tmp.toPath(),root.resolve("queue.txt").toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
         playing=book
 
@@ -551,7 +711,8 @@ internal object Fanqie : MusicSourceApi {
         if(' ' !in line)return null
         return item(line).takeIf { digits.matches(it.id) && it.id.toLongOrNull()!=null && it.name.isNotBlank() }
     }
-    fun readQueue():Pair<Item,List<Item>>? {
+    data class Queue(val first:Item,val second:List<Item>,val edition:String,val legacy:Boolean)
+    fun readQueue():Queue? {
         val file=root.resolve("queue.txt")
         if(!file.isFile || file.length()>16*1024*1024)return null
         val lines=file.readLines()
@@ -563,16 +724,16 @@ internal object Fanqie : MusicSourceApi {
             ?: meta.takeIf { it.isFile && it.length()<=65536 }?.readLines()?.let {
                 if(it.size==2 && queueItem(it.first())?.id==rows.first().id)queueItem(it.last()) else null
             } ?: return null
-        val id=mark(book).getOrNull(1)
-        return book to rows.drop(rows.indexOfFirst { it.id==id }.coerceAtLeast(0))
+        val version=lines.getOrNull(1)?.substringAfter("#edition ","")?.takeIf { digits.matches(it) }
+        val id=versionMark(book,version?:book.id).getOrNull(1)
+        return Queue(book,rows.drop(rows.indexOfFirst { it.id==id }.coerceAtLeast(0)),version?:book.id,version==null)
     }
-    fun replay(){
-        val queue=readQueue()
+    fun replay(queue:Queue?=readQueue()){
         if(queue==null){
             notice="暂无可续听的队列，请从书架选择章节"
             return
         }
-        play(queue.first,queue.second,true)
+        play(queue.first,queue.second,true,queue.edition,queue.legacy)
     }
     val repeatChapter get() = settings.getProperty("repeatChapter") == "true"
     fun cycleMode():String {
@@ -583,16 +744,19 @@ internal object Fanqie : MusicSourceApi {
     private val sleep=BookTimer()
     private fun now()=System.nanoTime()/1000000
     val timerLabel get()=synchronized(MusicPlayer){ sleep.label(now()) }
-    fun cycleTimer()=synchronized(MusicPlayer){
+    fun setTimer(choice:Int)=synchronized(MusicPlayer){
         val t=MusicPlayer.current
         if(t==null || !owns(t) || MusicPlayer.external || MusicPlayer.listening){
             notice="请先播放小说"
         }else{
             notice=""
-            sleep.cycle(t.albumId,now())
+            sleep.select(t.albumId,now(),choice)
         }
     }
-    fun trackChanged(t:NeteaseTrack?) { sleep.retain(t?.takeIf(::owns)?.albumId.orEmpty()) }
+    fun trackChanged(t:NeteaseTrack?) {
+        if(fallback?.first!==t)fallback=null
+        sleep.retain(t?.takeIf(::owns)?.albumId.orEmpty())
+    }
     fun pauseAtEnd()=sleep.due(now(),true)
     fun tick()=synchronized(MusicPlayer){
         trackChanged(MusicPlayer.current?.takeUnless { MusicPlayer.external || MusicPlayer.listening })
@@ -601,7 +765,7 @@ internal object Fanqie : MusicSourceApi {
         }
     }
     fun hud(t:NeteaseTrack):String {
-        val artist=t.artists.joinToString(" / ")
+        val artist=byline(t)
         if(!owns(t))return artist
         if(MusicPlayer.shownState==MusicPlayer.State.LOADING)return progress(t)
         val speed=SoundTuning.get(t.key).speed.toString().removeSuffix(".0")
@@ -619,7 +783,15 @@ internal object Fanqie : MusicSourceApi {
         val tmp=root.resolve("shelf-native.tmp")
         val copy=Properties().apply{putAll(shelf)}
         copy.stringPropertyNames().filter{it.startsWith(book.id+" ")}.forEach{copy.remove(it)}
-        copy.setProperty(book.line,System.currentTimeMillis().toString()+pos)
+        val record=System.currentTimeMillis().toString()+pos
+        if(!settings.containsKey("addedAt."+book.id))update { setProperty("addedAt."+book.id,System.currentTimeMillis().toString()) }
+        val version=edition(t)
+        if(!shelf.containsKey("@last."+book.id))mark(book).takeIf { it.isNotEmpty() }?.let {
+            copy.setProperty("@${book.id}.${book.id}",it.joinToString(" "))
+        }
+        copy.setProperty("@last."+book.id,version)
+        copy.setProperty("@${book.id}.$version",record)
+        copy.setProperty(book.line,record)
         tmp.outputStream().use{copy.store(it,null)}
         Files.move(tmp.toPath(),shelfFile.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
         synchronized(shelf){ shelf.clear(); shelf.putAll(copy) }

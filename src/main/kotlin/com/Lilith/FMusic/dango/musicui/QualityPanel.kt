@@ -22,7 +22,7 @@ import kotlin.math.min
  * 网易云用六档（标准 / 较高 / 极高 / 无损 / Hi-Res / 超清母带），其它音源用三档；
  * 徽章和列表跟着当前歌曲的音源变。只影响本机播放器自己的取流，切换后按新档位重新加载当前歌曲。
  */
-internal class QualityPanel(private val ui: Ui, private val module: NeteaseMusicModule) {
+internal class QualityPanel(private val ui: Ui, private val module: NeteaseMusicModule, private val chooseVoice:(Fanqie.Tone)->Unit) {
 
     var open = false
     /** 打开时调用（播放栏用它关掉别的面板） */
@@ -119,12 +119,12 @@ internal class QualityPanel(private val ui: Ui, private val module: NeteaseMusic
             ui.text(tag, row.right - 10f - ui.width(tag, 9.5f), row.y + row.height / 2f - 9.5f * 0.39f - 0.5f, 9.5f, ui.colors.tertiary)
             ui.hits += row to {
                 open = false
-                if (voice) Fanqie.selectVoice(options[i])
+                if (voice) chooseVoice(options[i])
                 else if (isNetease) module.selectNeteaseQuality(NeteaseQuality.values().reversed()[i])
                 else module.selectQuality(AudioQuality.values().reversed()[i])
             }
         }
-        val hint = if (voice) Fanqie.menuStatus.ifEmpty { "切换后按收听比例续播当前章节" } else I18n.text("Switching reloads the current song")
+        val hint = if (voice) Fanqie.voiceHint(MusicPlayer.shownTrack) else I18n.text("Switching reloads the current song")
         ui.text(ui.trim(hint, x1 - x0, 9f), x0, p.y + h - 19f, 9f, ui.colors.tertiary)
         ui.hits += p to {}
         ctx.popOpacity()

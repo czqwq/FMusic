@@ -7,10 +7,10 @@ internal class BookTimer {
     private var deadline = 0L
     private var book = ""
 
-    fun cycle(id: String, now: Long) {
-        retain(id)
+    fun select(id: String, now: Long, choice: Int) {
+        require(choice in choices.indices)
         book = id
-        index = (index + 1) % choices.size
+        index = choice
         chapters = -choices[index]
         deadline = now + choices[index] * 60000L
     }

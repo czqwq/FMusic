@@ -833,6 +833,7 @@ class MusicScreen(
                 goBack()
                 return
             }
+            if(ScreenState.page==Page.FANQIE && fanqie.menuAt(mx,my,songMenu))return
             val target = tracks.trackAt(mx, my)
             if (target != null) {
                 val item = ContextMenu.Item(I18n.text("Send to request queue"), PointSongBridge.canSend(target)) {
@@ -940,6 +941,7 @@ class MusicScreen(
             login.keyTyped(keyCode)
             return
         }
+        if (keyCode == Keys.ESCAPE && bar.timerOpen) { bar.timerOpen=false;return }
         if (keyCode == Keys.ESCAPE && tracks.cancelQueueDrag()) return
         if (handleDebugKey(keyCode, repeat)) return
         // 正在输入 / 录按键的地方先拿走按键
@@ -951,7 +953,10 @@ class MusicScreen(
         if (tracks.filterKeyTyped(typedChar, keyCode)) return
         if (comments.keyTyped(typedChar, keyCode)) return
         if (keyCode == 66 && !textInputActive) {
-            if (!repeat) fanqie.replay()
+            if (!repeat) {
+                if (MusicSources.selected==MusicSource.FANQIE && ScreenState.page!=Page.FANQIE) go(Page.FANQIE)
+                fanqie.replay()
+            }
             return
         }
         if (keyCode != Keys.NONE && keyCode == module.openKey.value) {

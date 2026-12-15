@@ -185,7 +185,7 @@ internal class Sidebar(private val screen: MusicScreen) {
             listArea = LayoutBounds()
             section("有声阅读")
             for(tab in FanqiePage.Tab.values()){
-                nav(tab.icon,tab.title,page==Page.FANQIE && screen.fanqie.tab==tab,true) {
+                nav(tab.icon,tab.title,page==Page.FANQIE && screen.fanqie.tab==tab,false) {
                     screen.go(Page.FANQIE)
                     screen.fanqie.open(tab)
                 }
