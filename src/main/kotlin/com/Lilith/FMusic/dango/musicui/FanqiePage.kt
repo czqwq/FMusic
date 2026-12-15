@@ -16,7 +16,21 @@ internal class FanqiePage(private val ui: Ui) {
     private var query=""
     private var jump=""
     private var book:Item?=null
-    private var ranked=false
+    enum class Tab(val title:String,val icon:String){
+        HOME("首页推荐","⌂"), CATALOG("分类书城","☰"), RANK("排行榜","▤"),
+        SHELF("我的书架","♥"), HISTORY("收听历史","♪")
+    }
+    var tab=Tab.HOME
+        private set
+    private var feed:List<Item>?=null
+    private var female=false
+    private var newBooks=false
+    private var category=Item("8","科幻末世")
+    private val channels=listOf("编辑推荐" to "editorList","本周热门" to "weekList","男频精选" to "boyList","女频精选" to "girlList")
+    private var channel=0
+    private var resumeOnLoad=false
+    private val browsing get()=book==null && results==null
+    private val online get()=tab==Tab.HOME || tab==Tab.CATALOG || tab==Tab.RANK
     private var reading=false
     private var detail=false
     private var textTask:CompletableFuture<String>?=null
@@ -35,10 +49,36 @@ internal class FanqiePage(private val ui: Ui) {
     private var previousOffset=0
     private var append=false
     private var advance=0
-    fun home(search:Boolean=false){
+    fun open(target:Tab){
+        show(null)
+        tab=target
+        next=null
+        feed=null
+        if(online)loadFeed()
+    }
+    fun search(){
         show(null)
         next=null
-        focused=search
+        focused=true
+    }
+    private fun loadFeed(){
+        val group=female
+        val fresh=newBooks
+        val id=category.id.toInt()
+        val key=channels[channel].second
+        val target=tab
+        offset=0
+        feed=emptyList()
+        status="加载中…"
+        pending?.cancel(false)
+        pending=CompletableFuture.supplyAsync {
+            when(target){
+                Tab.HOME -> F.recommendations(key)
+                Tab.CATALOG -> F.categories(group)
+                Tab.RANK -> F.ranking(group,fresh,id)
+                else -> error("本地书单")
+            }
+        }
     }
     private fun more(step:Int){
         val cursor=next ?: return
@@ -62,7 +102,8 @@ internal class FanqiePage(private val ui: Ui) {
     }
     private fun show(target:Item?, search:Boolean=false){
         closeText()
-        if(target==null)ranked=false
+        resumeOnLoad=false
+        if(browsing && pending!=null)feed=null
         focused=false
         pending?.cancel(false)
         pending=null
@@ -117,11 +158,11 @@ internal class FanqiePage(private val ui: Ui) {
     }
     private fun back(){
         val previous=if(book!=null)results else null
-        val restoreRank=ranked && previous!=null
+        val directory=book!=null
         show(null)
-        ranked=restoreRank
         results=previous
-        if(previous!=null)offset=previousOffset
+        if(directory)offset=previousOffset
+        if(previous==null)next=null
     }
     fun scroll(step:Int){
         if(reading || detail){
@@ -243,15 +284,19 @@ internal class FanqiePage(private val ui: Ui) {
     fun draw(bounds:LayoutBounds){
         area=bounds
         if(reading || detail){drawText(bounds);return}
+        if(browsing && online && feed==null && pending==null)loadFeed()
         checking?.takeIf { it.isDone }?.let {
             checking=null
-            if(book==null && results==null)status=runCatching { it.join() }.getOrDefault("检查更新失败")
+            if(browsing && tab==Tab.SHELF)status=runCatching { it.join() }.getOrDefault("检查更新失败")
         }
         pending?.takeIf{it.isDone}?.let {
             pending=null
             try{
                 val page=it.join()
-                if(book==null){
+                if(browsing){
+                    feed=page.items
+                    status=if(page.items.isEmpty())"暂无书目，请切换栏目" else ""
+                }else if(book==null){
                     val prior=if(append)results.orEmpty() else emptyList()
                     val merged=(prior+page.items).distinctBy{v->v.id}
                     next=page.next
@@ -262,17 +307,31 @@ internal class FanqiePage(private val ui: Ui) {
                     locate=true
                     status=""
                     guard { F.recordDirectory(book!!.id,chapters,true) }
+                    if(resumeOnLoad){
+                        resumeOnLoad=false
+                        val savedId=F.mark(book!!).getOrNull(1)
+                        val i=chapters.indexOfFirst { it.id==savedId }
+                        if(i>=0)play(i,true) else status="原章节已变更，请重新选择"
+                    }
                 }
-                if(book==null || page.items.isEmpty())status=if(page.items.isEmpty() && !append)"暂无结果，换个关键词试试" else ""
+                if(!browsing && (book==null || page.items.isEmpty()))status=if(page.items.isEmpty() && !append)"暂无结果，换个关键词试试" else ""
             }catch(e:Exception){status="加载失败，请检查网络后重试";e.printStackTrace()}
         }
         val b=book
-        val items=if(b==null)results?:F.books() else chapters
+        val catalog=browsing && tab==Tab.CATALOG
+        val ranked=browsing && tab==Tab.RANK
+        val items=when {
+            b!=null -> chapters
+            results!=null -> results.orEmpty()
+            tab==Tab.SHELF -> F.books()
+            tab==Tab.HISTORY -> F.history()
+            else -> feed.orEmpty()
+        }
         val x=bounds.x+10f
         val y=bounds.y+9f
         val w=bounds.width-20f
         val bottom=bounds.bottom-ui.bottomInset-32f
-        val heading=if(b!=null)"章节目录" else if(results==null)"我的书架" else if(ranked)"排行榜" else "搜索结果"
+        val heading=if(b!=null)"章节目录" else if(browsing)tab.title else "搜索结果"
         if(b!=null || results!=null)button(x,y,50f,"返回"){back()}
         label(heading,x+if(b!=null || results!=null)60f else 0f,y+2,100f,18f)
         val sw=(w-228).coerceIn(82f,230f)
@@ -303,18 +362,53 @@ internal class FanqiePage(private val ui: Ui) {
             button(x+170,top,64f,"详情"){detail=true}
             if(MusicPlayer.shownTrack?.albumId==b.id)button(x+240,top,64f,"跟读"){reading=true}
             top+=32
-        }else if(results==null){
-            button(x,top,76f,"排行榜"){
-                results=emptyList()
-                ranked=true
-                offset=0
-                next=null
-                F.notice=""
-                status="加载中…"
-                pending=CompletableFuture.supplyAsync { F.ranking() }
+        }else if(browsing){
+            fun chip(pos:Float,width:Float,title:String,chosen:Boolean,action:()->Unit){
+                val box=LayoutBounds(x+pos,top,width,25f)
+                ui.pill(box,if(chosen)accent else ui.colors.hover,title){
+                    focused=false
+                    if(!chosen || items.isEmpty())action()
+                }
             }
-            if(MusicPlayer.shownTrack?.let(F::owns)==true)button(x+174,top,90f,"正文跟读"){reading=true}
-            if(items.isNotEmpty())button(x+82,top,86f,if(checking!=null)"检查中…" else "检查更新"){
+            if(tab==Tab.HOME){
+                val recent=F.history().firstOrNull()
+                if(recent!=null && bottom-top>220){
+                    val progress=F.mark(recent)
+                    ui.card(LayoutBounds(x,top,w,82f),ui.colors.card,12f)
+                    art(recent,x+10,top+10,62f)
+                    label("最近收听",x+84,top+9,w-185,11f,accent)
+                    label(recent.name.substringBefore(" · "),x+84,top+27,w-185,16f)
+                    label(progress.getOrNull(4).orEmpty()+"  ·  "+fmtTime(progress.getOrNull(2)?.toLongOrNull()?:0L),x+84,top+54,w-185,11f,muted)
+                    ui.hits+=LayoutBounds(x,top,w-98,82f) to {show(recent)}
+                    button(x+w-94,top+28,82f,"继续收听"){show(recent);resumeOnLoad=true}
+                    top+=94
+                }
+                val cw=((w-8)/4).coerceAtMost(94f)
+                channels.forEachIndexed { i,pair ->
+                    chip(i*cw,cw-4,pair.first,channel==i){channel=i;loadFeed()}
+                }
+                if(w>470)button(x+w-74,top,74f,if(limit>0)"换一批" else "下一栏"){
+                    if(limit>0)offset=if(offset==limit)0 else (offset+columns).coerceAtMost(limit) else {channel=(channel+1)%channels.size;loadFeed()}
+                }
+            }else if(catalog || ranked){
+                fun group(value:Boolean){
+                    female=value
+                    category=Item("8","科幻末世")
+                    if(ranked)open(Tab.CATALOG) else loadFeed()
+                }
+                chip(0f,52f,"男频",!female){group(false)}
+                chip(58f,52f,"女频",female){group(true)}
+                if(ranked){
+                    chip(118f,64f,"阅读榜",!newBooks){newBooks=false;loadFeed()}
+                    chip(188f,64f,"新书榜",newBooks){newBooks=true;loadFeed()}
+                    button(x+260,top,82f,ui.trim(category.name,68f,12f)){open(Tab.CATALOG)}
+                }else if(w>380)label("选择分类查看阅读榜和新书榜",x+124,top+6,w-128,11f,muted)
+            }else if(tab==Tab.HISTORY){
+                label("按最近收听时间排列",x,top+6,w-100,11f,muted)
+            }
+            if(tab==Tab.HOME && w>565 && MusicPlayer.shownTrack?.let(F::owns)==true)button(x+w-168,top,88f,"正文跟读"){reading=true}
+            if(!online && MusicPlayer.shownTrack?.let(F::owns)==true)button(x+w-90,top,90f,"正文跟读"){reading=true}
+            if(tab==Tab.SHELF && items.isNotEmpty())button(x,top,86f,if(checking!=null)"检查中…" else "检查更新"){
                 if(checking==null){
                     F.notice=""
                     status=""
@@ -327,11 +421,17 @@ internal class FanqiePage(private val ui: Ui) {
         if(b==null && results!=null && next==null && items.isNotEmpty() && w>480)
             label("共 ${items.size} 本",x+144,y+5,70f,11f,muted)
         if(message.isNotEmpty() || items.isEmpty()){
-            label(message.ifEmpty{"搜索书名，进入目录后可加入书架"},x,top,w,12f,muted)
+            label(message.ifEmpty{if(tab==Tab.HISTORY)"播放小说后会在这里显示收听记录" else "搜索书名，进入目录后可加入书架"},x,top,w,12f,muted)
             top+=22
         }
-        columns=if(b==null)(w/245).toInt().coerceIn(1,3) else 1
-        val step=if(b==null)98f else 33f
+        val covers=browsing && tab==Tab.HOME && bottom-top>=162
+        columns=when{
+            catalog -> (w/130).toInt().coerceIn(2,6)
+            covers -> (w/132).toInt().coerceIn(2,6)
+            b==null -> (w/245).toInt().coerceIn(1,3)
+            else -> 1
+        }
+        val step=when{catalog->48f; covers->162f; b==null->98f; else->33f}
         val count=((bottom-top-5)/step).toInt().coerceAtLeast(0)*columns
         limit=(items.size-count).coerceAtLeast(0)
         if(locate){offset=saved.coerceAtLeast(0);locate=false}
@@ -345,7 +445,19 @@ internal class FanqiePage(private val ui: Ui) {
             val rowY=top+j/columns*step
             val box=LayoutBounds(left,rowY,cell-10,step-5)
             ui.card(box,if(ui.hover(box))ui.colors.hover else ui.colors.card,8f)
+            if(catalog){
+                label(v.name,left+12,rowY+13,cell-32,13f)
+                ui.hits+=box to {category=v;open(Tab.RANK)}
+                continue
+            }
             ui.hits+=box to { if(b==null)show(v) else play(i,false) }
+            if(covers){
+                val size=minOf(100f,cell-28)
+                art(v,left+(box.width-size)/2,rowY+8,size)
+                label(v.name.substringBefore(" · "),left+10,rowY+115,cell-30,13f)
+                label(v.name.substringAfter(" · ","番茄小说"),left+10,rowY+136,cell-30,11f,muted)
+                continue
+            }
             if(b==null){
                 art(v,left+9,rowY+9,72f)
                 val tx=left+92

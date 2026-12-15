@@ -184,9 +184,11 @@ internal class Sidebar(private val screen: MusicScreen) {
         if (MusicSources.selected == MusicSource.FANQIE) {
             listArea = LayoutBounds()
             section("有声阅读")
-            nav("☰", "我的书架", page == Page.FANQIE, true) {
-                screen.go(Page.FANQIE)
-                screen.fanqie.home()
+            for(tab in FanqiePage.Tab.values()){
+                nav(tab.icon,tab.title,page==Page.FANQIE && screen.fanqie.tab==tab,true) {
+                    screen.go(Page.FANQIE)
+                    screen.fanqie.open(tab)
+                }
             }
             nav("♫", "播放队列", page == Page.QUEUE, false) { screen.go(Page.QUEUE) }
 
@@ -321,7 +323,7 @@ internal class Sidebar(private val screen: MusicScreen) {
             searchRect = LayoutBounds()
             ui.pill(bounds, ui.colors.card, "搜索小说") {
                 screen.go(Page.FANQIE)
-                screen.fanqie.home(true)
+                screen.fanqie.search()
             }
             return
         }
