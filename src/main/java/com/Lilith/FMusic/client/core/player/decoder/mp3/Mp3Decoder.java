@@ -61,6 +61,7 @@ public class Mp3Decoder extends ForwardPcmDecoder implements DecoderErrors {
     private boolean initialized;
     private Bitstream bitstream;
     private byte[] byteBuf = new byte[4096];
+    private Exception terminalFailure;
 
     /**
      * Creates a new <code>Decoder</code> instance with default
@@ -107,6 +108,7 @@ public class Mp3Decoder extends ForwardPcmDecoder implements DecoderErrors {
      */
     @Override
     protected BuffPack readPcm() throws Exception {
+        if (terminalFailure != null) throw terminalFailure;
         try {
             Header header = bitstream.readFrame();
             if (header == null) return null;
@@ -115,6 +117,9 @@ public class Mp3Decoder extends ForwardPcmDecoder implements DecoderErrors {
             pack.buff = toByteArray(output.getBuffer(), 0, output.getBufferLength());
             pack.len = output.getBufferLength() * 2;
             return pack;
+        } catch (Exception e) {
+            terminalFailure = e;
+            throw e;
         } finally {
             bitstream.closeFrame();
         }

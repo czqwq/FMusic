@@ -23,18 +23,33 @@ package com.Lilith.FMusic.client.core.player.decoder.flac;
 @SuppressWarnings("serial")
 public class DataFormatException extends RuntimeException {
 
+    private final FrameInfo completeFrame;
+
+    /** Metadata is present only when a complete frame was consumed but failed its CRC-16. */
+    public FrameInfo getCompleteFrame() {
+        return completeFrame;
+    }
+
     /*---- Constructors ----*/
 
     public DataFormatException() {
         super();
+        completeFrame = null;
     }
 
     public DataFormatException(String msg) {
         super(msg);
+        completeFrame = null;
     }
 
     public DataFormatException(String msg, Throwable cause) {
         super(msg, cause);
+        completeFrame = null;
+    }
+
+    DataFormatException(String msg, FrameInfo completeFrame) {
+        super(msg);
+        this.completeFrame = completeFrame;
     }
 
 }

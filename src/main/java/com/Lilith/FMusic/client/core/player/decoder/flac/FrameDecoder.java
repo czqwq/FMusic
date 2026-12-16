@@ -89,41 +89,37 @@ public final class FrameDecoder {
     // decodes a frame and returns a new metadata object, or throws an appropriate exception. A frame
     // may have up to 8 channels and 65536 samples, so the output arrays need to be sized appropriately.
     public FrameInfo readFrame(int[][] outSamples, int outOffset) throws IOException {
-        // Check field states
         Objects.requireNonNull(in);
         if (currentBlockSize != -1) throw new IllegalStateException("Concurrent call");
 
-        // Parse the frame header to see if one is available
         long startByte = in.getPosition();
         FrameInfo meta = FrameInfo.readFrame(in);
-        if (meta == null) // EOF occurred cleanly
-            return null;
+        if (meta == null) return null;
         if (meta.sampleDepth != -1 && meta.sampleDepth != expectedSampleDepth)
             throw new DataFormatException("Sample depth mismatch");
 
-        // Check arguments and read frame header
         currentBlockSize = meta.blockSize;
-        Objects.requireNonNull(outSamples);
-        if (outOffset < 0 || outOffset > outSamples[0].length) throw new IndexOutOfBoundsException();
-        if (outSamples.length < meta.numChannels)
-            throw new IllegalArgumentException("Output array too small for number of channels");
-        if (outOffset > outSamples[0].length - currentBlockSize) throw new IndexOutOfBoundsException();
+        try {
+            Objects.requireNonNull(outSamples);
+            if (outSamples.length == 0 || outOffset < 0 || outOffset > outSamples[0].length)
+                throw new IndexOutOfBoundsException();
+            if (outSamples.length < meta.numChannels)
+                throw new IllegalArgumentException("Output array too small for number of channels");
+            if (outOffset > outSamples[0].length - currentBlockSize) throw new IndexOutOfBoundsException();
 
-        // Do the hard work
-        decodeSubframes(expectedSampleDepth, meta.channelAssignment, outSamples, outOffset);
-
-        // Read padding and footer
-        if (in.readUint((8 - in.getBitPosition()) % 8) != 0) throw new DataFormatException("Invalid padding bits");
-        int computedCrc16 = in.getCrc16();
-        if (in.readUint(16) != computedCrc16) throw new DataFormatException("CRC-16 mismatch");
-
-        // Handle frame size and miscellaneous
-        long frameSize = in.getPosition() - startByte;
-        if (frameSize < 10) throw new AssertionError();
-        if ((int) frameSize != frameSize) throw new DataFormatException("Frame size too large");
-        meta.frameSize = (int) frameSize;
-        currentBlockSize = -1;
-        return meta;
+            decodeSubframes(expectedSampleDepth, meta.channelAssignment, outSamples, outOffset);
+            if (in.readUint((8 - in.getBitPosition()) % 8) != 0) throw new DataFormatException("Invalid padding bits");
+            int computedCrc16 = in.getCrc16();
+            int actualCrc16 = in.readUint(16);
+            long frameSize = in.getPosition() - startByte;
+            if (frameSize < 10) throw new AssertionError();
+            if ((int) frameSize != frameSize) throw new DataFormatException("Frame size too large");
+            meta.frameSize = (int) frameSize;
+            if (actualCrc16 != computedCrc16) throw new DataFormatException("CRC-16 mismatch", meta);
+            return meta;
+        } finally {
+            currentBlockSize = -1;
+        }
     }
 
     // Based on the current bit input stream and the two given arguments, this method reads and decodes

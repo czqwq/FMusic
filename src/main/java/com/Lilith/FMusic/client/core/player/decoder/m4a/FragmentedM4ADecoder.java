@@ -41,6 +41,8 @@ public class FragmentedM4ADecoder implements IDecoder {
     private int current;
     private BuffPack pending;
     private long nextTime;
+    private long targetTime;
+    private boolean targetActive;
     private long defaultDuration;
     private long defaultSize;
 
@@ -343,19 +345,22 @@ public class FragmentedM4ADecoder implements IDecoder {
 
     @Override
     public BuffPack decodeFrame() throws Exception {
-        if (pending != null) {
-            BuffPack result = pending;
-            pending = null;
-            return result;
+        while (true) {
+            if (pending != null) {
+                BuffPack result = pending;
+                pending = null;
+                if (targetActive && result.len == 0) continue;
+                return result;
+            }
+            if (current >= samples.size()) return null;
+            Sample sample = samples.get(current++);
+            byte[] data = new byte[sample.size];
+            file.seek(sample.offset);
+            file.readFully(data);
+            BuffPack pcm = trimToTarget(decoder.decode(data), sample.time);
+            if (targetActive && pcm.len == 0) continue;
+            return pcm;
         }
-        if (current >= samples.size()) {
-            return null;
-        }
-        Sample sample = samples.get(current++);
-        byte[] data = new byte[sample.size];
-        file.seek(sample.offset);
-        file.readFully(data);
-        return decoder.decode(data);
     }
 
     @Override
@@ -387,9 +392,12 @@ public class FragmentedM4ADecoder implements IDecoder {
     public long seekMillis(int time) {
         pending = null;
         long first = samples.get(0).time;
-        long ticks = (long) (Math.max(0, time) / 1000d * timeScale);
-        long target = first + Math.min(nextTime - first, ticks);
-        if (target >= nextTime) {
+        long nonnegativeMillis = Math.max(0, time);
+        long ticks = nonnegativeMillis / 1000L * timeScale + nonnegativeMillis % 1000L * timeScale / 1000L;
+        targetTime = first + Math.min(nextTime - first, ticks);
+        targetActive = time > 0;
+        decoder.reset();
+        if (targetTime >= nextTime) {
             current = samples.size();
             return (long) ((nextTime - first) * 1000d / timeScale);
         }
@@ -397,12 +405,35 @@ public class FragmentedM4ADecoder implements IDecoder {
         int high = samples.size();
         while (low < high) {
             int mid = (low + high) >>> 1;
-            if (samples.get(mid).time <= target) low = mid + 1;
+            if (samples.get(mid).time <= targetTime) low = mid + 1;
             else high = mid;
         }
-        current = Math.max(0, low - 1);
-        decoder.reset();
+        int containing = Math.max(0, low - 1);
+        current = Math.max(0, containing - 2);
         return (long) ((samples.get(current).time - first) * 1000d / timeScale);
+    }
+
+    private BuffPack trimToTarget(BuffPack pcm, long sampleTime) {
+        if (!targetActive) return pcm;
+        int bytesPerFrame = decoder.channels * 2;
+        int frameCount = pcm.len / bytesPerFrame;
+        long delta = targetTime - sampleTime;
+        long trimFrames = delta <= 0 ? 0
+            : (long) Math.ceil((double) delta * decoder.rate / timeScale - 1e-9d);
+        if (trimFrames <= 0) {
+            targetActive = false;
+            return pcm;
+        }
+        if (trimFrames >= frameCount) {
+            pcm.len = 0;
+            return pcm;
+        }
+        int skippedBytes = Math.toIntExact(trimFrames * bytesPerFrame);
+        int remaining = pcm.len - skippedBytes;
+        System.arraycopy(pcm.buff, skippedBytes, pcm.buff, 0, remaining);
+        pcm.len = remaining;
+        targetActive = false;
+        return pcm;
     }
 
     private static final class Sample {

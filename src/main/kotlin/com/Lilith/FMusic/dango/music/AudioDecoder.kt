@@ -16,12 +16,40 @@ internal interface AudioDecoder : Closeable {
         val durationMs: Float get() = length * 1000f / (rate * channels)
     }
     fun read(): Frame?
-    fun skipTo(ms: Long, active: () -> Boolean): Float {
-        var skipped = 0f
-        while (skipped < ms && active()) skipped += read()?.durationMs ?: break
-        return skipped
+
+    /** Decode through the seek point so stateful codecs retain their bit-reservoir/history. */
+    fun positionAt(ms: Long, active: () -> Boolean): Position {
+        val targetMs = ms.coerceAtLeast(0L).toDouble()
+        var skippedMs = 0.0
+        while (active()) {
+            val frame = read() ?: return Position(skippedMs.toFloat(), null)
+            check(frame.rate > 0 && frame.channels > 0 && frame.length > 0 && frame.length % frame.channels == 0) {
+                "Invalid audio format while seeking"
+            }
+            val frameSamples = frame.length / frame.channels
+            val frameDurationMs = frameSamples * 1000.0 / frame.rate
+            if (skippedMs + frameDurationMs <= targetMs) {
+                skippedMs += frameDurationMs
+                continue
+            }
+            val requestedSamples = (targetMs - skippedMs).coerceAtLeast(0.0) * frame.rate / 1000.0
+            val trim = kotlin.math.ceil(requestedSamples - 1e-9).toLong().coerceIn(0L, frameSamples.toLong()).toInt()
+            if (trim == frameSamples) {
+                skippedMs += frameDurationMs
+                continue
+            }
+            skippedMs += trim * 1000.0 / frame.rate
+            val first = if (trim == 0) frame else {
+                val offset = trim * frame.channels
+                val remaining = frame.length - offset
+                Frame(frame.samples.copyOfRange(offset, offset + remaining), remaining, frame.rate, frame.channels)
+            }
+            return Position(skippedMs.toFloat(), first)
+        }
+        throw java.util.concurrent.CancellationException()
     }
 
+    class Position(val skippedMs: Float, val first: Frame?)
     class Started(val decoder: AudioDecoder, val skippedMs: Float, val first: Frame?)
 
     companion object {
@@ -29,17 +57,15 @@ internal interface AudioDecoder : Closeable {
         fun start(bytes: ByteArray, startMs: Long, active: () -> Boolean): Started {
             var decoder = open(bytes)
             try {
-                var skipped = decoder.skipTo(startMs, active)
+                var position = decoder.positionAt(startMs, active)
                 if (!active()) throw java.util.concurrent.CancellationException()
-                var first = decoder.read()
-                if (first == null && startMs > 0 && skipped > 0) {
+                if (position.first == null && startMs > 0 && position.skippedMs > 0f) {
                     decoder.close()
                     decoder = open(bytes)
-                    skipped = decoder.skipTo((skipped.toLong() - 1000L).coerceAtLeast(0L), active)
+                    position = decoder.positionAt((position.skippedMs.toLong() - 1000L).coerceAtLeast(0L), active)
                     if (!active()) throw java.util.concurrent.CancellationException()
-                    first = decoder.read()
                 }
-                return Started(decoder, skipped, first)
+                return Started(decoder, position.skippedMs, position.first)
             } catch (e: Throwable) {
                 try { decoder.close() } catch (_: Exception) {}
                 throw e
@@ -87,12 +113,6 @@ private class M4a(private val decoder: IDecoder) : AudioDecoder {
         check(pcm.size % channels == 0) { "Invalid M4A PCM frame" }
         return AudioDecoder.Frame(pcm, pcm.size, rate, channels)
     }
-    override fun skipTo(ms: Long, active: () -> Boolean): Float =
-        if (ms > 0 && active() && decoder is FragmentedM4ADecoder) {
-            decoder.seekMillis(ms.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()).toFloat()
-        } else {
-            super.skipTo(ms, active)
-        }
     override fun close() = decoder.close()
 }
 
@@ -106,18 +126,11 @@ private class Mp3(bytes: ByteArray) : AudioDecoder {
             try {
                 val pcm = decoder.decodeFrame(header, stream) as SampleBuffer
                 return AudioDecoder.Frame(pcm.buffer, pcm.bufferLength, header.frequency(), pcm.channelCount)
-            } catch (_: Exception) { } finally { stream.closeFrame() }
+            } catch (e: Exception) {
+                if (e is java.io.EOFException) throw e
+            } finally { stream.closeFrame() }
         }
         throw IllegalStateException("Too many damaged audio frames")
-    }
-    override fun skipTo(ms: Long, active: () -> Boolean): Float {
-        var skipped = 0f
-        while (skipped < ms && active()) {
-            val header = stream.readFrame() ?: break
-            skipped += header.ms_per_frame()
-            stream.closeFrame()
-        }
-        return skipped
     }
     override fun close() { stream.close() }
 }

@@ -210,7 +210,7 @@ public final class FrameInfo {
             case 0:
                 return -1; // Caller should obtain value from stream info metadata block
             case 12:
-                return in.readUint(8);
+                return in.readUint(8) * 1000;
             case 13:
                 return in.readUint(16);
             case 14:
@@ -256,7 +256,7 @@ public final class FrameInfo {
         if (sampleRate == 0 || sampleRate < -1) throw new IllegalArgumentException();
         int result = searchFirst(SAMPLE_RATE_CODES, sampleRate);
         if (result != -1); // Already done
-        else if (0 <= sampleRate && sampleRate < 256) result = 12;
+        else if (sampleRate >= 1000 && sampleRate / 1000 < 256 && sampleRate % 1000 == 0) result = 12;
         else if (0 <= sampleRate && sampleRate < 65536) result = 13;
         else if (0 <= sampleRate && sampleRate < 655360 && sampleRate % 10 == 0) result = 14;
         else result = 0;
