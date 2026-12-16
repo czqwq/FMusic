@@ -67,6 +67,7 @@ public final class Bitstream implements BitstreamErrors {
         0x000003FF, 0x000007FF, 0x00000FFF, 0x00001FFF, 0x00003FFF, 0x00007FFF, 0x0000FFFF, 0x0001FFFF };
     private final Header header = new Header();
     private final byte[] syncbuf = new byte[4];
+    private boolean trailingId3v1;
     /**
      * The bytes read from the stream.
      */
@@ -104,7 +105,7 @@ public final class Bitstream implements BitstreamErrors {
      */
     public Bitstream(InputStream player) throws IOException {
         firstframe = true;
-        source = new PushbackInputStream(player, BUFFER_INT_SIZE * 4);
+        source = new PushbackInputStream(player, BUFFER_INT_SIZE * 4 + 129);
         skipId3();
         closeFrame();
     }
@@ -159,11 +160,12 @@ public final class Bitstream implements BitstreamErrors {
      *         or null if the end of the stream has been reached.
      */
     public Header readFrame() throws Exception {
+        if (trailingId3v1) return null;
         Header result = null;
         try {
             result = readNextFrame();
             // E.B, Parse VBR (if any) first frame.
-            if (firstframe) {
+            if (firstframe && result != null) {
                 result.parseVBR(frame_bytes);
                 firstframe = false;
             }
@@ -243,24 +245,28 @@ public final class Bitstream implements BitstreamErrors {
     public boolean isSyncCurrentPosition(int syncmode) throws Exception {
         int read = readBytes(syncbuf, 0, 4);
         int headerstring = ((syncbuf[0] << 24) & 0xFF000000) | ((syncbuf[1] << 16) & 0x00FF0000)
-            | ((syncbuf[2] << 8) & 0x0000FF00)
-            | ((syncbuf[3]) & 0x000000FF);
+            | ((syncbuf[2] << 8) & 0x0000FF00) | (syncbuf[3] & 0x000000FF);
 
-        try {
-            source.unread(syncbuf, 0, read);
-        } catch (IOException ignored) {}
-
-        boolean sync = false;
-        switch (read) {
-            case 0:
-                sync = true;
-                break;
-            case 4:
-                sync = isSyncMark(headerstring, syncmode, syncword);
-                break;
+        if (read == 4 && syncbuf[0] == 'T' && syncbuf[1] == 'A' && syncbuf[2] == 'G') {
+            byte[] probe = new byte[129];
+            System.arraycopy(syncbuf, 0, probe, 0, 4);
+            int total = 4 + readBytes(probe, 4, 124);
+            if (total == 128) {
+                int following = source.read();
+                if (following < 0) {
+                    trailingId3v1 = true;
+                    return true;
+                }
+                probe[128] = (byte) following;
+                total++;
+            }
+            source.unread(probe, 0, total);
+            return false;
         }
 
-        return sync;
+        source.unread(syncbuf, 0, read);
+        if (read == 0) return true;
+        return read == 4 && isSyncMark(headerstring, syncmode, syncword);
     }
 
     protected BitstreamException newBitstreamException(int errorcode) {
@@ -421,11 +427,14 @@ public final class Bitstream implements BitstreamErrors {
         int nRead = 0;
         while (len > 0) {
             int bytesread = source.read(b, offs, len);
-            if (bytesread == -1) {
-                while (len-- > 0) {
-                    b[offs++] = 0;
-                }
-                break;
+            if (bytesread < 0) throw new EOFException("Truncated MPEG audio frame");
+            if (bytesread == 0) {
+                int value = source.read();
+                if (value < 0) throw new EOFException("Truncated MPEG audio frame");
+                b[offs++] = (byte) value;
+                nRead++;
+                len--;
+                continue;
             }
             nRead = nRead + bytesread;
             offs += bytesread;
@@ -442,8 +451,14 @@ public final class Bitstream implements BitstreamErrors {
         int totalBytesRead = 0;
         while (len > 0) {
             int bytesread = source.read(b, offs, len);
-            if (bytesread == -1) {
-                break;
+            if (bytesread < 0) break;
+            if (bytesread == 0) {
+                int value = source.read();
+                if (value < 0) break;
+                b[offs++] = (byte) value;
+                totalBytesRead++;
+                len--;
+                continue;
             }
             totalBytesRead += bytesread;
             offs += bytesread;

@@ -277,6 +277,7 @@ public class VorbisFile {
         if (serialno != null) serialno[0] = og_ptr.serialno();
 
         os.init(og_ptr.serialno());
+        os.reset();
 
         // extract the initial header from the first page and verify that the
         // Ogg bitstream is in fact Vorbis data
@@ -286,7 +287,12 @@ public class VorbisFile {
 
         int i = 0;
         while (i < 3) {
-            os.pagein(og_ptr);
+            if (os.pagein(og_ptr) != 0) {
+                vi.clear();
+                vc.clear();
+                os.clear();
+                return OV_ENOTVORBIS;
+            }
             while (i < 3) {
                 int result = os.packetout(op);
                 if (result == 0) break;
@@ -472,9 +478,7 @@ public class VorbisFile {
                 Packet op = new Packet();
                 int result = os.packetout(op);
                 long granulepos;
-                // if(result==-1)return(-1); // hole in the data. For now, swallow
-                // and go. We'll need to add a real
-                // error code in a bit.
+                if (result < 0) return OV_HOLE;
                 if (result > 0) {
                     // got a packet. process it
                     granulepos = op.granulepos;
@@ -518,12 +522,13 @@ public class VorbisFile {
                         }
                         return (1);
                     }
+                    return OV_EBADPACKET;
                 }
             }
 
             if (readp == 0) return (0);
             int page = get_next_page(og, -1);
-            if (page < 0) return page == OV_EOF ? 0 : page;
+            if (page < 0) return page == OV_EOF && os.eof() != 0 ? 0 : page == OV_EOF ? OV_EBADLINK : page;
 
             // bitrate tracking; add the header's bytes here, the body bytes
             // are done by packet above
@@ -570,14 +575,17 @@ public class VorbisFile {
                     // fetch the three header packets, build the info struct
                     int foo[] = new int[1];
                     int ret = fetch_headers(vi[0], vc[0], foo, og);
-                    current_serialno = foo[0];
                     if (ret != 0) return ret;
+                    current_serialno = foo[0];
                     current_link++;
-                    i = 0;
+                    make_decode_ready();
+                    // fetch_headers has already submitted the page, including any audio packets
+                    // following the three headers. Do not submit it twice.
+                    continue;
                 }
                 make_decode_ready();
             }
-            os.pagein(og);
+            if (os.pagein(og) != 0) return OV_HOLE;
         }
     }
 
@@ -795,38 +803,27 @@ public class VorbisFile {
         // from a page has the 'granulepos' field set, and that's how the
         // helper updates the offset
 
-        switch (process_packet(1)) {
-            case 0:
-                // oh, eof. There are no packets remaining. Set the pcm offset to
-                // the end of file
-                pcm_offset = pcm_total(-1);
-                return (0);
-            case -1:
-                // error! missing data or invalid bitstream structure
-                // goto seek_error;
+        int packetResult = process_packet(1);
+        if (packetResult == 0) {
+            // No packets remain. Set the PCM offset to the end of the file.
+            pcm_offset = pcm_total(-1);
+            return 0;
+        }
+        if (packetResult < 0) {
+            pcm_offset = -1;
+            decode_clear();
+            return -1;
+        }
+        while (true) {
+            packetResult = process_packet(0);
+            if (packetResult == 0) {
+                // The final packet supplied the granule position.
+                return 0;
+            }
+            if (packetResult < 0) {
                 pcm_offset = -1;
                 decode_clear();
                 return -1;
-            default:
-                // all OK
-                break;
-        }
-        while (true) {
-            switch (process_packet(0)) {
-                case 0:
-                    // the offset is set. If it's a bogus bitstream with no offset
-                    // information, it's not but that's not our fault. We still run
-                    // gracefully, we're just missing the offset
-                    return (0);
-                case -1:
-                    // error! missing data or invalid bitstream structure
-                    // goto seek_error;
-                    pcm_offset = -1;
-                    decode_clear();
-                    return -1;
-                default:
-                    // continue processing packets
-                    break;
             }
         }
 
@@ -930,8 +927,14 @@ public class VorbisFile {
             vd.synthesis_read(samples);
             pcm_offset += samples;
 
-            if (samples < target) if (process_packet(1) == 0) {
-                pcm_offset = pcm_total(-1); // eof
+            if (samples < target) {
+                int result = process_packet(1);
+                if (result == 0) pcm_offset = pcm_total(-1); // eof
+                else if (result < 0) {
+                    pcm_offset = -1;
+                    decode_clear();
+                    return -1;
+                }
             }
         }
         return 0;
@@ -1206,14 +1209,9 @@ public class VorbisFile {
             }
 
             // suck in another packet
-            switch (process_packet(1)) {
-                case 0:
-                    return (0);
-                case -1:
-                    return -1;
-                default:
-                    break;
-            }
+            int result = process_packet(1);
+            if (result == 0) return 0;
+            if (result < 0) return result;
         }
     }
 

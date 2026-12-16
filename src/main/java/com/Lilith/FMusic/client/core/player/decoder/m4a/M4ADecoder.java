@@ -22,6 +22,9 @@ public class M4ADecoder implements IDecoder {
     private final AacPcmDecoder decoder;
     private final AudioTrack track;
     private BuffPack pending;
+    private double pendingTime;
+    private double targetTime;
+    private boolean targetActive;
     private Path tempFile;
 
     public M4ADecoder(InputStream stream) throws IOException {
@@ -105,15 +108,48 @@ public class M4ADecoder implements IDecoder {
         return track.hasMoreFrames();
     }
 
+    public boolean requiresSequentialSeek() {
+        return !track.hasRandomAccess();
+    }
+
     @Override
     public BuffPack decodeFrame() throws Exception {
-        if (pending != null) {
-            BuffPack result = pending;
-            pending = null;
-            return result;
+        while (true) {
+            BuffPack pcm;
+            if (pending != null) {
+                pcm = pending;
+                pending = null;
+                pcm = trimToTarget(pcm, pendingTime);
+            } else {
+                Frame frame = track.readNextFrame();
+                if (frame == null) return null;
+                pcm = trimToTarget(decoder.decode(frame.getData()), frame.getTime());
+            }
+            if (targetActive && pcm.len == 0) continue;
+            return pcm;
         }
-        Frame frame = track.readNextFrame();
-        return frame == null ? null : decoder.decode(frame.getData());
+    }
+
+    private BuffPack trimToTarget(BuffPack pcm, double frameTime) {
+        if (!targetActive) return pcm;
+        int channels = decoder.channels;
+        int bytesPerFrame = channels * 2;
+        int sampleFrames = pcm.len / bytesPerFrame;
+        long trimFrames = (long) Math.ceil(Math.max(0d, targetTime - frameTime) * decoder.rate - 1e-9d);
+        if (trimFrames <= 0) {
+            targetActive = false;
+            return pcm;
+        }
+        if (trimFrames >= sampleFrames) {
+            pcm.len = 0;
+            return pcm;
+        }
+        int skippedBytes = Math.toIntExact(trimFrames * bytesPerFrame);
+        int remaining = pcm.len - skippedBytes;
+        System.arraycopy(pcm.buff, skippedBytes, pcm.buff, 0, remaining);
+        pcm.len = remaining;
+        targetActive = false;
+        return pcm;
     }
 
     @Override
@@ -127,7 +163,13 @@ public class M4ADecoder implements IDecoder {
 
     @Override
     public boolean set() throws Exception {
-        if (pending == null && decoder.rate == 0) pending = decodeFrame();
+        if (pending == null && decoder.rate == 0) {
+            Frame frame = track.readNextFrame();
+            if (frame != null) {
+                pendingTime = frame.getTime();
+                pending = decoder.decode(frame.getData());
+            }
+        }
         return decoder.rate > 0;
     }
 
@@ -142,10 +184,23 @@ public class M4ADecoder implements IDecoder {
     }
 
     @Override
-    public void set(int time) {
-        if (time == 0 && pending != null) return;
-        pending = null;
-        track.seek(time / 1000d);
-        decoder.reset();
+    public void set(int time) throws IOException {
+        targetTime = Math.max(0, time) / 1000d;
+        if (targetTime == 0 && pending != null) {
+            targetActive = false;
+            return;
+        }
+        if (track.hasRandomAccess()) {
+            track.seekBefore(targetTime, 2);
+            pending = null;
+            decoder.reset();
+        } else {
+            double earliest = pending != null ? pendingTime
+                : track.hasMoreFrames() ? track.getNextTimeStamp() : track.getDuration();
+            if (targetTime + 1e-9d < earliest) {
+                throw new IOException("Cannot seek backwards on a streaming MP4 input");
+            }
+        }
+        targetActive = targetTime > 0;
     }
 }

@@ -426,7 +426,8 @@ public class FMusicPlayer extends InputStream {
             .open(task.outputRetries >= 2 ? new PointSongAudio.Routing(0, "") : routing, rate, channels, bufferMs);
         try {
             int seek;
-            boolean sequential = decoder instanceof FlacDecoder || decoder instanceof ForwardPcmDecoder;
+            boolean sequential = decoder instanceof FlacDecoder || decoder instanceof ForwardPcmDecoder
+                || decoder instanceof M4ADecoder && ((M4ADecoder) decoder).requiresSequentialSeek();
             synchronized (lock) {
                 if (isCancelled(task)) return;
                 seek = startupPosition(task);

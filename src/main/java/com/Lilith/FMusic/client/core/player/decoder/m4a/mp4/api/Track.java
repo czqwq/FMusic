@@ -57,6 +57,7 @@ public abstract class Track {
     protected Protection protection;
     private URL location;
     private int currentFrame;
+    private double duration;
 
     Track(Box trak, MP4InputStream in) {
         this.in = in;
@@ -140,6 +141,7 @@ public abstract class Track {
             }
             off += sampleCounts[i];
         }
+        duration = tmp / timeScale;
 
         // create samples
         int current = 0;
@@ -383,8 +385,10 @@ public abstract class Track {
                         new Long[] { frame.getSize(), in.getOffset() });
                 throw e;
             }
-            frame.setData(b);
+            Frame result = new Frame(frame.getType(), frame.getOffset(), frame.getSize(), frame.getTime());
+            result.setData(b);
             currentFrame++;
+            frame = result;
         }
         return frame;
     }
@@ -398,38 +402,38 @@ public abstract class Track {
      * @return the frame's timestamp that the method seeked to
      */
     public double seek(double timestamp) {
-        // find first frame > timestamp (修复: 原实现 frames.get(i++) 双重自增,
-        // 只检查一半帧且未命中时 currentFrame 不更新, 导致跳转后从头播放闪开头音)
-        Frame frame = null;
-        for (int i = 0; i < frames.size(); i++) {
-            frame = frames.get(i);
-            if (frame.getTime() > timestamp) {
-                currentFrame = i;
-                FMusicLog.debug(
-                    LOGGER,
-                    "[FMusic] M4A seek: target=" + timestamp
-                        + "s -> frame "
-                        + i
-                        + " (frameTime="
-                        + frame.getTime()
-                        + "s, total="
-                        + frames.size()
-                        + ")");
-                return frame.getTime();
-            }
-        }
-        if (frames.isEmpty()) {
-            currentFrame = 0;
-            FMusicLog
-                .warn(LOGGER, StatCollector.translateToLocalFormatted("fmusic.log.player.m4a_seek_empty", timestamp));
+        return seekBefore(timestamp, 0);
+    }
+
+    /**
+     * Seeks to the frame containing the timestamp, optionally starting a few frames earlier
+     * so stateful AAC synthesis can warm up. Returns the actual first frame timestamp, or -1
+     * when the target is at/past the track end.
+     */
+    public double seekBefore(double timestamp, int prerollFrames) {
+        if (prerollFrames < 0) throw new IllegalArgumentException("negative preroll");
+        if (frames.isEmpty() || timestamp < 0 || timestamp >= duration) {
+            currentFrame = frames.size();
             return -1;
         }
-        // 目标时间超过所有帧: 跳到末尾 (避免 currentFrame 保持 0 导致从头播放)
-        currentFrame = frames.size();
-        FMusicLog.warn(
-            LOGGER,
-            StatCollector.translateToLocalFormatted("fmusic.log.player.m4a_seek_overflow", timestamp, frames.size()));
-        return -1;
+        int low = 0;
+        int high = frames.size();
+        while (low < high) {
+            int middle = (low + high) >>> 1;
+            if (frames.get(middle).getTime() <= timestamp) low = middle + 1;
+            else high = middle;
+        }
+        int containing = Math.max(0, low - 1);
+        currentFrame = Math.max(0, containing - prerollFrames);
+        return frames.get(currentFrame).getTime();
+    }
+
+    public double getDuration() {
+        return duration;
+    }
+
+    public boolean hasRandomAccess() {
+        return in.hasRandomAccess();
     }
 
     /**
@@ -438,7 +442,7 @@ public abstract class Track {
      *
      * @return the next frame's timestamp
      */
-    double getNextTimeStamp() {
+    public double getNextTimeStamp() {
         return frames.get(currentFrame)
             .getTime();
     }

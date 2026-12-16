@@ -77,6 +77,10 @@ public final class FlacDecoder implements AutoCloseable, IDecoder {
     private long samplePosition;
     private int frameSamples;
     private int frameOffset;
+    private long decodedFrames;
+    private long decodedSamples;
+    private Boolean variableBlockStrategy;
+    private IOException terminalFailure;
 
     public FlacDecoder(InputStream stream) {
         this(stream, () -> true);
@@ -127,12 +131,57 @@ public final class FlacDecoder implements AutoCloseable, IDecoder {
     // All metadata blocks must be read before starting to read audio blocks.
     public int readAudioBlock(int[][] samples, int off) throws IOException {
         if (frameDec == null) throw new IllegalStateException("Metadata blocks not fully consumed yet");
+        if (terminalFailure != null) throw terminalFailure;
         if (!active.getAsBoolean()) throw new InterruptedIOException("FLAC playback cancelled");
 
-        FrameInfo frame = frameDec.readFrame(samples, off);
-        if (frame == null) return 0;
-        else {
-            return frame.blockSize; // In the range [1, 65536]
+        FrameInfo frame;
+        try {
+            frame = frameDec.readFrame(samples, off);
+        } catch (DataFormatException e) {
+            frame = e.getCompleteFrame();
+            if (frame == null) {
+                terminalFailure = new IOException("Invalid FLAC frame; stream position is no longer trustworthy", e);
+                throw terminalFailure;
+            }
+            for (int channel = 0; channel < frame.numChannels; channel++) {
+                java.util.Arrays.fill(samples[channel], off, off + frame.blockSize, 0);
+            }
+        } catch (IOException e) {
+            if (!(e instanceof InterruptedIOException)) terminalFailure = e;
+            throw e;
+        } catch (RuntimeException e) {
+            terminalFailure = new IOException("Invalid FLAC frame data", e);
+            throw terminalFailure;
+        }
+        if (frame == null) {
+            if (streamInfo.numSamples != 0 && decodedSamples != streamInfo.numSamples) {
+                terminalFailure = new EOFException("FLAC ended before its declared sample count");
+                throw terminalFailure;
+            }
+            return 0;
+        }
+
+        try {
+            streamInfo.checkFrame(frame);
+            boolean variable = frame.sampleOffset >= 0;
+            if (variableBlockStrategy == null) variableBlockStrategy = variable;
+            else if (variableBlockStrategy.booleanValue() != variable)
+                throw new DataFormatException("FLAC block strategy changed within stream");
+            if (variable) {
+                if (frame.sampleOffset != decodedSamples)
+                    throw new DataFormatException("Unexpected FLAC sample offset");
+            } else if (frame.frameIndex != decodedFrames) {
+                throw new DataFormatException("Unexpected FLAC frame index");
+            }
+            long nextSamples = decodedSamples + frame.blockSize;
+            if (streamInfo.numSamples != 0 && nextSamples > streamInfo.numSamples)
+                throw new DataFormatException("FLAC frame exceeds declared sample count");
+            decodedFrames++;
+            decodedSamples = nextSamples;
+            return frame.blockSize;
+        } catch (DataFormatException e) {
+            terminalFailure = new IOException("Invalid FLAC frame sequence", e);
+            throw terminalFailure;
         }
     }
 
@@ -193,6 +242,10 @@ public final class FlacDecoder implements AutoCloseable, IDecoder {
         samples = new int[streamInfo.numChannels][65536];
         sampleBytes = new byte[65536 * streamInfo.numChannels * 2];
         samplePosition = 0;
+        decodedFrames = 0;
+        decodedSamples = 0;
+        variableBlockStrategy = null;
+        terminalFailure = null;
         frameSamples = 0;
         frameOffset = 0;
 
