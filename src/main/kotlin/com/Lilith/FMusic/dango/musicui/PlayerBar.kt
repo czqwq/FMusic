@@ -1,11 +1,14 @@
 package com.Lilith.FMusic.dango.musicui
 
+import com.Lilith.FMusic.dango.fanqie.BookTimer
+import com.Lilith.FMusic.dango.fanqie.Fanqie
+import com.Lilith.FMusic.dango.fanqie.FanqieAudio
+import com.Lilith.FMusic.dango.fanqie.FanqieVoices
 import com.Lilith.FMusic.dango.i18n.I18n
 
 import com.Lilith.FMusic.dango.module.impls.music.NeteaseMusicModule
 import com.Lilith.FMusic.dango.music.CoverCache
 import com.Lilith.FMusic.dango.music.MusicPlayer
-import com.Lilith.FMusic.dango.fanqie.Fanqie
 import com.Lilith.FMusic.dango.music.MusicScreen
 import com.Lilith.FMusic.dango.music.MusicSource
 import com.Lilith.FMusic.dango.music.MusicSources
@@ -33,10 +36,10 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
     /** 音质切换徽章 + 面板（均衡器左边的空位） */
     val quality = QualityPanel(ui, module) { tone ->
         val t=MusicPlayer.shownTrack
-        if(t!=null && Fanqie.owns(t) && (tone.key.startsWith("Real") || Fanqie.edition(t)!=t.albumId)){
+        if(t!=null && Fanqie.owns(t) && (tone.key.startsWith("Real") || FanqieVoices.edition(t)!=t.albumId)){
             screen.go(Page.FANQIE)
             screen.fanqie.switchEdition(t,tone)
-        }else Fanqie.selectVoice(tone)
+        }else FanqieVoices.selectVoice(tone)
     }
 
     init {
@@ -101,7 +104,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         ctx.drawShape(coverBox, ShapeStyle(Color.TRANSPARENT, coverRadius, 1f, ui.colors.line))
         if (book && t!=null) {
             ui.hits+=coverBox to { screen.go(Page.FANQIE); screen.fanqie.openCurrent(t,true) }
-            ui.tip(coverBox,"正文跟读",above=true)
+            ui.tip(coverBox,I18n.text("Read along"),above=true)
         } else if (t != null) {
             ui.hits += coverBox to { screen.toggleLyricsPage() }
             ui.tip(coverBox, I18n.text(if (ui.darkPlayer) "Back" else "Open lyrics"), above = true)
@@ -132,15 +135,15 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         if(book && t!=null){
             val link=LayoutBounds(infoX,coverBox.y+4,infoW,40f)
             ui.hits+=link to { screen.go(Page.FANQIE); screen.fanqie.openCurrent(t,false) }
-            ui.tip(link,"定位当前章节",above=true)
+            ui.tip(link,I18n.text("Locate chapter"),above=true)
         }
         ui.text(ui.trim(title, infoW, 13f, Theme.FONT_SEMIBOLD), infoX, coverBox.y + 9f, 13f, ui.colors.text, Theme.FONT_SEMIBOLD)
         val playerMessage = if (t?.source == MusicSource.FANQIE && MusicPlayer.shownState == MusicPlayer.State.LOADING)
-            com.Lilith.FMusic.dango.fanqie.Fanqie.progress(t) else MusicPlayer.shownMessage
+            FanqieAudio.progress(t) else MusicPlayer.shownMessage
         val sub = when {
             t == null -> "-"
             playerMessage.isNotEmpty() -> I18n.message(playerMessage)
-            else -> Fanqie.byline(t)
+            else -> FanqieVoices.byline(t)
         }
         val skipAt = MusicPlayer.skipNotice
         if (lastSkipNotice != skipAt) {
@@ -208,15 +211,15 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
                 ui.pill(box,ui.colors.card,if(direction<0)"-15" else "+15"){
                     MusicPlayer.seek((MusicPlayer.positionMs+direction*15000L).coerceAtLeast(0))
                 }
-                ui.tip(box,if(direction<0)"快退 15 秒" else "快进 15 秒",above=true)
+                ui.tip(box,if(direction<0)I18n.text("Rewind 15 seconds") else I18n.text("Forward 15 seconds"),above=true)
             }
             timerButton=LayoutBounds(modeB.x-62,cy-13,56f,26f)
             val timer=Fanqie.timerLabel
-            ui.pill(timerButton,if(timer.isEmpty())ui.colors.card else RED,"定时"){
+            ui.pill(timerButton,if(timer.isEmpty())ui.colors.card else RED,I18n.text("Timer")){
                 timerOpen=!timerOpen
                 tune.open=false;eq.open=false;quality.open=false;add.open=false
             }
-            ui.tip(timerButton,timer.ifEmpty { "定时暂停与片头片尾" },above=true)
+            ui.tip(timerButton,timer.ifEmpty { I18n.text("Sleep timer and intro/outro skips") },above=true)
         }
         val kPrev = button(prevB, prevA)
         val kPlay = drawPlayDisc(playB)
@@ -256,9 +259,9 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             queueA.press.v -= 7f
             if (ScreenState.page == Page.QUEUE) screen.goBackOrHome() else screen.go(Page.QUEUE)
         }
-        ui.tip(prevB, if(book)"上一章" else I18n.text("Previous"), module.hotkeyName(PlayerAction.PREVIOUS), above = true)
+        ui.tip(prevB, if(book)I18n.text("Previous chapter") else I18n.text("Previous"), module.hotkeyName(PlayerAction.PREVIOUS), above = true)
         ui.tip(playB, I18n.text(if (playing) "Pause" else "Play"), module.hotkeyName(PlayerAction.PAUSE), above = true)
-        ui.tip(nextB, if(book)"下一章" else I18n.text("Next"), module.hotkeyName(PlayerAction.NEXT), above = true)
+        ui.tip(nextB, if(book)I18n.text("Next chapter") else I18n.text("Next"), module.hotkeyName(PlayerAction.NEXT), above = true)
         ui.tip(queueB, I18n.text("Queue"), above = true)
 
         // 进度条：在栏的底部，两端上方标时间（当前时间亮一点）；鼠标移上去变粗、出现圆钮
@@ -358,18 +361,18 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
         val y=bar.y-198f
         timerRect=LayoutBounds(x,y,292f,188f)
         ui.panel(timerRect,Theme.GLASS_SIDEBAR)
-        ui.text("定时暂停  ·  "+Fanqie.timerLabel.ifEmpty { "未开启" },x+14,y+12,12f,ui.colors.text)
-        listOf("关闭","本章结束","再听3章","再听5章","15分钟","30分钟","45分钟","60分钟","90分钟").forEachIndexed { i,name ->
+        ui.text(I18n.format("Sleep timer · %s", Fanqie.timerLabel.ifEmpty { I18n.text("Off") }),x+14,y+12,12f,ui.colors.text)
+        BookTimer.labels().forEachIndexed { i,name ->
             ui.pill(LayoutBounds(x+12+i%3*91,y+34+i/3*30,85f,25f),ui.colors.hover,name){
                 Fanqie.setTimer(i)
                 timerOpen=false
             }
         }
-        ui.text("本书自动跳过 · 下次播放生效",x+14,y+127,11f,ui.colors.secondary)
+        ui.text(I18n.text("Skip for this book · Applies on next play"),x+14,y+127,11f,ui.colors.secondary)
         listOf("intro","outro").forEachIndexed { i,part ->
             val sec=Fanqie.skipSeconds(id,part)
             ui.pill(LayoutBounds(x+12+136*i,y+148,130f,27f),ui.colors.hover,
-                (if(i==0)"片头 " else "片尾 ")+(if(sec==0)"关闭" else "${sec}秒")){
+                I18n.format(if (i == 0) "Intro · %s" else "Outro · %s", if (sec == 0) I18n.text("Off") else I18n.format("%s sec", sec))){
                 Fanqie.changeSkip(id,part)
             }
         }
@@ -435,7 +438,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             }
         }
         val modeName = when {
-            book -> if (one) "单章循环" else "顺序播放"
+            book -> if (one) "Repeat chapter" else "Play in order"
             one -> "Repeat one"
             shuffle -> "Shuffle"
             else -> "Play in order"

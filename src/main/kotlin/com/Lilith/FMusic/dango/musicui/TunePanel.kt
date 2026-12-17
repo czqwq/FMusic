@@ -48,7 +48,7 @@ internal class TunePanel(private val ui: Ui) {
         buttonRect = b
         val enabled = available
         if (!enabled) open = false
-        if (!open) ui.tip(b, if (book) "听书倍速" else I18n.text("Sound tuning"), above = true)
+        if (!open) ui.tip(b, if (book) I18n.text("Audiobook speed") else I18n.text("Sound tuning"), above = true)
         val s = SoundTuning.get(key)
         val o = onA.tick(if (enabled && !s.isDefault) 1f else 0f).coerceIn(0f, 1f)
         val h = hoverA.tick(if (enabled && (ui.hover(b) || open)) 1f else 0f).coerceIn(0f, 1f)
@@ -101,7 +101,7 @@ internal class TunePanel(private val ui: Ui) {
         val x1 = p.right - 18f
 
         // 标题 + 恢复默认
-        ui.text(if (book) "听书倍速" else I18n.text("Sound tuning"), x0, p.y + 16f, 14f, ui.colors.text, Theme.FONT_SEMIBOLD)
+        ui.text(if (book) I18n.text("Audiobook speed") else I18n.text("Sound tuning"), x0, p.y + 16f, 14f, ui.colors.text, Theme.FONT_SEMIBOLD)
         ui.text(I18n.text("Speed · Pitch"), x0, p.y + 35f, 10f, ui.colors.secondary, Theme.FONT_SEMIBOLD)
         if (!s.isDefault) {
             val label = I18n.text("Reset")
@@ -151,9 +151,9 @@ internal class TunePanel(private val ui: Ui) {
         y += 34f
         val canRemember = key != null
         val remembered = SoundTuning.isRemembered(key)
-        ui.text(if (book) "单独记住本章设置" else I18n.text("Remember for this song"), x0, y + 10f - 12f * 0.39f - 0.5f, 12f,
+        ui.text(if (book) I18n.text("Remember for this chapter") else I18n.text("Remember for this song"), x0, y + 10f - 12f * 0.39f - 0.5f, 12f,
             if (canRemember) ui.colors.text else ui.colors.tertiary, Theme.FONT_SEMIBOLD)
-        ui.text(ui.trim(if (book) "关闭时，所有章节共用听书设置" else I18n.text("Use this EQ, speed and pitch next time this song plays"), x1 - x0 - 46f, 9.5f, Theme.FONT_SEMIBOLD),
+        ui.text(ui.trim(if (book) I18n.text("When off, all chapters share the same settings") else I18n.text("Use this EQ, speed and pitch next time this song plays"), x1 - x0 - 46f, 9.5f, Theme.FONT_SEMIBOLD),
             x0, y + 23f, 9.5f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
         if (canRemember) ui.toggleSwitch(LayoutBounds(x1 - 36f, y, 36f, 20f), remembered, p, "tune.remember") {
             SoundTuning.setRemembered(key!!, !remembered)

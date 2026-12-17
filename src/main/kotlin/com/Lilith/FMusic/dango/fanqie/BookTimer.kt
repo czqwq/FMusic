@@ -1,7 +1,21 @@
 package com.Lilith.FMusic.dango.fanqie
 
+import com.Lilith.FMusic.dango.i18n.I18n
+
 internal class BookTimer {
-    private val choices = intArrayOf(0, -1, -3, -5, 15, 30, 45, 60, 90)
+    companion object {
+        private val choices = intArrayOf(0, -1, -3, -5, 15, 30, 45, 60, 90)
+
+        fun labels() = choices.map {
+            when {
+                it == 0 -> I18n.text("Off")
+                it == -1 -> I18n.text("Chapter end")
+                it < 0 -> I18n.format("%s more", -it)
+                else -> I18n.format("%s min", it)
+            }
+        }
+    }
+
     private var index = 0
     private var chapters = 0
     private var deadline = 0L
@@ -19,15 +33,16 @@ internal class BookTimer {
         if (book != id) index = 0
     }
 
-    fun label(now: Long): String = when {
-        index == 0 -> ""
-        chapters == 1 -> "本章结束暂停"
-        chapters > 1 -> "再听 $chapters 章"
-        else -> {
-            val seconds = ((deadline - now + 999) / 1000).coerceAtLeast(0)
-            "定时 ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
+    fun label(now: Long): String =
+        when {
+            index == 0 -> ""
+            chapters == 1 -> I18n.text("Pause at chapter end")
+            chapters > 1 -> I18n.format("%s chapters left", chapters)
+            else -> {
+                val seconds = ((deadline - now + 999) / 1000).coerceAtLeast(0)
+                I18n.format("Timer %s:%s", seconds / 60, (seconds % 60).toString().padStart(2, '0'))
+            }
         }
-    }
 
     fun due(now: Long, finished: Boolean): Boolean {
         if (index == 0) return false

@@ -518,7 +518,7 @@ class NeteaseMusicModule : Module() {
         }
         // 播放中每 10 秒把进度写一次（换歌 / 暂停 / 拖动时另有即时写入）
         if (tickCount % 20 == 0) com.Lilith.FMusic.dango.fanqie.Fanqie.tick()
-        if (tickCount % 60 == 0) runCatching { com.Lilith.FMusic.dango.fanqie.Fanqie.checkpoint() }
+        if (tickCount % 60 == 0) runCatching { com.Lilith.FMusic.dango.fanqie.FanqieShelf.checkpoint() }
             .onFailure { com.Lilith.FMusic.dango.FancyLogger.warn("Fanqie checkpoint failed", it) }
         if (ResumeStore.enabled && MusicPlayer.state == MusicPlayer.State.PLAYING && tickCount % 200 == 0) {
             MusicPlayer.checkpointResume()

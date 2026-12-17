@@ -963,12 +963,6 @@ class MusicScreen(
         // 自己设的快捷键在播放器里也能用
         if (keyCode != Keys.ESCAPE && keyCode != module.openKey.value && module.handleHotkey(keyCode)) return
         if (tracks.shortcutBefore(keyCode)) return
-        // 仅在番茄页面提供旧的续听操作，并让用户配置的快捷键优先处理该键。
-        if (!textInputActive && !repeat && keyCode == 66 &&
-            MusicSources.selected == MusicSource.FANQIE && ScreenState.page == Page.FANQIE) {
-            fanqie.replay()
-            return
-        }
         when {
             // 其它页面 Ctrl+F 是全网搜索
             platform.ctrlDown && keyCode == Keys.F && !ui.darkPlayer -> sidebar.searchFocused = true

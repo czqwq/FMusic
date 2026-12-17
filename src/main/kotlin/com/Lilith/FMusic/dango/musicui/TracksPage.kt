@@ -1,12 +1,12 @@
 package com.Lilith.FMusic.dango.musicui
 
+import com.Lilith.FMusic.dango.fanqie.FanqieVoices
 import com.Lilith.FMusic.dango.i18n.I18n
 
 import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.music.CoverCache
 import com.Lilith.FMusic.dango.music.CloudDrives
 import com.Lilith.FMusic.dango.music.MusicPlayer
-import com.Lilith.FMusic.dango.fanqie.Fanqie
 import com.Lilith.FMusic.dango.music.MusicScreen
 import com.Lilith.FMusic.dango.music.MusicSource
 import com.Lilith.FMusic.dango.music.MusicSources
@@ -186,7 +186,7 @@ internal class TracksPage(private val screen: MusicScreen) {
 
     fun currentTracks(): Pair<String, List<NeteaseTrack>?> = when (ScreenState.page) {
         Page.SEARCH -> "\"${ScreenState.lastQuery}\"" to Library.searchResults
-        Page.QUEUE -> (if(bookQueue)"听书队列" else I18n.text("Now Playing")) to MusicPlayer.queue
+        Page.QUEUE -> (if(bookQueue)I18n.text("Chapter queue") else I18n.text("Now Playing")) to MusicPlayer.queue
         Page.PLAYLIST -> {
             val p = ScreenState.opened
             // 私人 FM 正在放时显示真正的队列（放着放着会接上新歌）
@@ -290,7 +290,7 @@ internal class TracksPage(private val screen: MusicScreen) {
         if (tracks == null) return
         val list = shown(tracks)
         if (list.isEmpty() && filterText.isNotEmpty()) {
-            ui.text(if(bookQueue)"没有匹配的章节" else I18n.format("No songs match \"%s\"", filterText), area.x + 12f, area.y + 20f, 12f, ui.colors.tertiary)
+            ui.text(if(bookQueue)I18n.text("No matching chapters") else I18n.format("No songs match \"%s\"", filterText), area.x + 12f, area.y + 20f, 12f, ui.colors.tertiary)
             return
         }
         if (list.isEmpty() && ScreenState.page == Page.PLAYLIST &&
@@ -385,7 +385,7 @@ internal class TracksPage(private val screen: MusicScreen) {
 
         val header = when (state.page) {
             Page.SEARCH -> I18n.format("Search  \"%s\"", state.lastQuery)
-            Page.QUEUE -> (if(bookQueue)"听书队列" else I18n.text("Now Playing"))
+            Page.QUEUE -> (if(bookQueue)I18n.text("Chapter queue") else I18n.text("Now Playing"))
             else -> title
         }
         val segW = if (modernPlaylist) 122f else 132f
@@ -397,8 +397,8 @@ internal class TracksPage(private val screen: MusicScreen) {
             state.page == Page.SEARCH && Library.searching -> I18n.text("Searching...")
             state.page == Page.SEARCH && tracks.isNullOrEmpty() ->
                 if (Library.searchError.isNotEmpty()) I18n.text("Search failed: ") + I18n.message(Library.searchError) else I18n.text("No results")
-            bookQueue && tracks.isNullOrEmpty() -> "暂无待播章节"
-            bookQueue && tracks!=null -> if(filterText.isBlank())"共 ${tracks.size} 章" else "${shown(tracks).size} / ${tracks.size} 章"
+            bookQueue && tracks.isNullOrEmpty() -> I18n.text("No chapters queued")
+            bookQueue && tracks!=null -> if(filterText.isBlank())I18n.format("%s chapters", tracks.size) else I18n.format("%s / %s chapters", shown(tracks).size, tracks.size)
             state.page == Page.QUEUE && tracks.isNullOrEmpty() -> I18n.text("Nothing in the queue yet")
             tracks == null || partiallyLoaded() -> loadingProgress()?.takeIf { it[1] > 0 }?.let { I18n.format("Loaded %d of %d songs", it[0], it[1]) } ?: I18n.text("Loading...")
             filterText.isNotEmpty() -> I18n.format("%d of %d songs", shown(tracks).size, tracks.size)
@@ -462,7 +462,7 @@ internal class TracksPage(private val screen: MusicScreen) {
         // 定位到正在播放（列表里有这首歌时才显示）
         var rightX = if(bookQueue)page.right else seg.x - 10f
         if (currentInList()) {
-            val label = if(bookQueue)"定位当前章节" else I18n.text("Locate")
+            val label = if(bookQueue)I18n.text("Locate chapter") else I18n.text("Locate")
             val lw = ui.width(label, 11f, Theme.FONT_MEDIUM) + 34f
             val lb = LayoutBounds(rightX - lw, controlsY + 4f, lw, 26f)
             ui.card(lb, if (ui.hover(lb)) ui.colors.hover else ui.colors.card, 13f)
@@ -506,7 +506,7 @@ internal class TracksPage(private val screen: MusicScreen) {
         ctx.drawShape(LayoutBounds(filterRect.x + 16.5f, filterRect.y + 15f, 4f, 1.5f), ShapeStyle(ui.colors.secondary, 0.75f))
         val caret = if (filterFocused && caretVisible()) "|" else ""
         val placeholder = filterText.isEmpty() && !filterFocused
-        var shownText = if (placeholder) (if(bookQueue)"筛选章节…" else I18n.text("Filter this list...")) else filterText + caret
+        var shownText = if (placeholder) (if(bookQueue)I18n.text("Filter chapters…") else I18n.text("Filter this list...")) else filterText + caret
         val maxW = filterRect.width - 30f - (if (filterText.isNotEmpty()) 18f else 0f)
         while (shownText.length > 1 && ui.width(shownText, 11f) > maxW) shownText = shownText.substring(1)
         ui.text(shownText, filterRect.x + 26f, filterRect.y + 8f, 11f, if (placeholder) ui.colors.tertiary else ui.colors.text)
@@ -650,8 +650,8 @@ internal class TracksPage(private val screen: MusicScreen) {
         val titleRight = albumX?.minus(12f) ?: likeX?.minus(18f) ?: body.right - 56f
         // 表头
         ui.text("#", list.x + 12f, list.y, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
-        ui.text(if(bookQueue)"章节" else I18n.text("TITLE"), list.x + if (ui.modern) 46f else 84f, list.y, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
-        if (albumX != null) ui.text(if(bookQueue)"书名 · 音色" else I18n.text("Album"), albumX, list.y, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
+        ui.text(if(bookQueue)I18n.text("Chapter") else I18n.text("TITLE"), list.x + if (ui.modern) 46f else 84f, list.y, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
+        if (albumX != null) ui.text(if(bookQueue)I18n.text("Book · Voice") else I18n.text("Album"), albumX, list.y, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
         if (likeX != null) {
             val label = I18n.text("Liked")
             ui.text(label, likeX - ui.width(label, 10f, Theme.FONT_SEMIBOLD) / 2f, list.y, 10f, ui.colors.tertiary, Theme.FONT_SEMIBOLD)
@@ -726,12 +726,12 @@ internal class TracksPage(private val screen: MusicScreen) {
                     ui.text("${i + 1}", row.x + (if (reorder) 17f else 12f), row.y + 15f, 11f, ui.colors.tertiary)
                 }
                 ui.trackRow(row, t, isCur, titleRight) { x, y, width ->
-                    if(bookQueue)ui.text(ui.trim(Fanqie.byline(t),width,11f),x,y,11f,ui.colors.secondary)
+                    if(bookQueue)ui.text(ui.trim(FanqieVoices.byline(t),width,11f),x,y,11f,ui.colors.secondary)
                     else drawArtistLinks(screen, t, x, y, width, 11f, ui.colors.secondary, clipArea)
                 }
                 if (albumX != null) {
                     val albumRight = likeX?.minus(18f) ?: row.right - 56f
-                    ui.text(ui.trim(if(bookQueue)Fanqie.byline(t) else t.albumName.ifBlank { "—" }, albumRight - albumX, 11.5f),
+                    ui.text(ui.trim(if(bookQueue)FanqieVoices.byline(t) else t.albumName.ifBlank { "—" }, albumRight - albumX, 11.5f),
                         albumX, row.y + 16f, 11.5f, ui.colors.secondary)
                 }
                 if (likeX != null) {

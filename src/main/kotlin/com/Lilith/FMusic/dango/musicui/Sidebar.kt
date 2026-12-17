@@ -183,14 +183,14 @@ internal class Sidebar(private val screen: MusicScreen) {
         }
         if (MusicSources.selected == MusicSource.FANQIE) {
             listArea = LayoutBounds()
-            section("有声阅读")
+            section(I18n.text("Audiobooks"))
             for(tab in FanqiePage.Tab.values()){
                 nav(tab.icon,tab.title,page==Page.FANQIE && screen.fanqie.tab==tab,false) {
                     screen.go(Page.FANQIE)
                     screen.fanqie.open(tab)
                 }
             }
-            nav("♫", "播放队列", page == Page.QUEUE, false) { screen.go(Page.QUEUE) }
+            nav("♫", I18n.text("Queue"), page == Page.QUEUE, false) { screen.go(Page.QUEUE) }
 
             footer()
             selKey = newKey
@@ -321,7 +321,7 @@ internal class Sidebar(private val screen: MusicScreen) {
     private fun drawSearch(bounds: LayoutBounds) {
         if (MusicSources.selected == MusicSource.FANQIE) {
             searchRect = LayoutBounds()
-            ui.pill(bounds, ui.colors.card, "搜索小说") {
+            ui.pill(bounds, ui.colors.card, I18n.text("Search books")) {
                 screen.go(Page.FANQIE)
                 screen.fanqie.search()
             }
@@ -413,7 +413,7 @@ internal class Sidebar(private val screen: MusicScreen) {
         ui.hits += chip to { menuOpen = !menuOpen }
 
         if (source == MusicSource.FANQIE) {
-            ui.text("听书", ub.x + 9f, ub.y + 14f, 11f, ui.colors.secondary)
+            ui.text(I18n.text("Listen"), ub.x + 9f, ub.y + 14f, 11f, ui.colors.secondary)
             return
         }
         val textW = chip.x - 8f - (av.right + 10f)

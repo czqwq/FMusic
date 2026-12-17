@@ -1,8 +1,12 @@
 package com.Lilith.FMusic.dango.music
 
+import com.Lilith.FMusic.dango.fanqie.BookMessage
+import com.Lilith.FMusic.dango.fanqie.Fanqie
+import com.Lilith.FMusic.dango.fanqie.FanqieAudio
+import com.Lilith.FMusic.dango.fanqie.FanqieShelf
+import com.Lilith.FMusic.dango.fanqie.FanqieVoices
 import com.Lilith.FMusic.dango.FancyLogger
 import com.Lilith.FMusic.dango.FancyMusic
-import com.Lilith.FMusic.dango.fanqie.Fanqie
 import com.Lilith.FMusic.dango.fanqie.ChapterCache
 
 import java.util.Random
@@ -297,7 +301,7 @@ object MusicPlayer {
         current = track
         Fanqie.trackChanged(track)
         state = State.LOADING
-        message = "加载中…"
+        message = "Loading…"
         currentQuality = null
         fromCache = false
         cancelPrefetchUnless(track)
@@ -441,17 +445,17 @@ object MusicPlayer {
         val old = current ?: return
         if (!Fanqie.owns(old) || external || listening || queue.getOrNull(index) !== old) return
         if (state == State.LOADING) {
-            Fanqie.notice = "加载完成后请再次选择音色"
+            Fanqie.notice = BookMessage("Select a voice again after loading.")
             return
         }
         if (state != State.PLAYING && state != State.PAUSED && state != State.ERROR) return
-        val replacement = Fanqie.voiced(old)
-        if (replacement.key == old.key && Fanqie.selected(old)==Fanqie.selected(replacement)) return
+        val replacement = FanqieVoices.voiced(old)
+        if (replacement.key == old.key && FanqieVoices.selected(old)==FanqieVoices.selected(replacement)) return
         val ms = positionMs
         val duration = old.durationMs
         val paused = state == State.PAUSED
         failedTracks.clear()
-        queue = queue.mapIndexed { i, t -> if (i == index) replacement else Fanqie.voiced(t) }
+        queue = queue.mapIndexed { i, t -> if (i == index) replacement else FanqieVoices.voiced(t) }
         reorderedPlaylist = null
         prepared = null
         prefetchRequest = null
@@ -472,7 +476,7 @@ object MusicPlayer {
         audio = null
         current = track
         state = State.LOADING
-        message = "加载中…"
+        message = "Loading…"
         currentQuality = null
         fromCache = false
         prepared = null
@@ -622,7 +626,7 @@ object MusicPlayer {
                     val at = pausedAtMs
                     val gen = ++generation
                     state = State.LOADING
-                    message = "加载中…"
+                    message = "Loading…"
                     currentQuality = null
                     fromCache = false
                     // 定时结束停在尚未加载的下一章时，等测得时长再计算片头。
@@ -785,7 +789,7 @@ object MusicPlayer {
                 if (gen != generation) return
                 currentQuality = actualQuality
                 fromCache = fetched.fromCache
-                if (Fanqie.owns(track)) Fanqie.applyVoice(track,fetched.fallbackVoice)
+                if (Fanqie.owns(track)) FanqieVoices.applyVoice(track,fetched.fallbackVoice)
                 if (fetched.measuredDuration > 0) track.durationMs = fetched.measuredDuration
                 chapterFile = fetched.chapterFile
                 retryCachedChapter = fetched.chapterFile != null && !recovering
@@ -812,7 +816,7 @@ object MusicPlayer {
             // 包括 NoClassDefFoundError 之类的 Error：不接住的话线程会悄悄退出，界面一直停在"加载中"
             if (track.source == MusicSource.NETEASE) {
                 FancyLogger.warn("Music load failed: {}", e.javaClass.simpleName)
-                fail(gen, if (e is SourceAccessException) e.message.orEmpty() else "加载失败：" + describe(e))
+                fail(gen, if (e is SourceAccessException) e.message.orEmpty() else "Load failed: " + describe(e))
             } else {
                 FancyLogger.warn("Source {} load failed: {}", track.source.key, e.javaClass.simpleName)
                 fail(gen, if (e is SourceAccessException) e.message.orEmpty() else "Playback request failed. Check your connection or log in again.")
@@ -839,7 +843,7 @@ object MusicPlayer {
      */
     private fun fetch(track: NeteaseTrack, requestedQuality: AudioQuality, active: () -> Boolean, background: Boolean = false): Fetched? {
         if (Fanqie.owns(track)) {
-            val chapter = Fanqie.audio(track, active, background) ?: return null
+            val chapter = FanqieAudio.audio(track, active, background) ?: return null
             return Fetched(NeteaseApi.SongUrl(track.nativeId, false), chapter.bytes, AudioQuality.STANDARD,
                 chapter.duration, null, chapter.fromCache, false, chapter.fallbackVoice, chapter.file)
         }
@@ -881,13 +885,13 @@ object MusicPlayer {
     }
 
     private fun loadFailureMessage(track: NeteaseTrack): String =
-        if (track.source == MusicSource.NETEASE) "拿不到播放地址"
+        if (track.source == MusicSource.NETEASE) "Unable to get playback URL"
         else if (NativeAccounts.get(track.source) != null) "No playable MP3. Your login may have expired, or this song is restricted by membership or region."
         else "No guest MP3 available. Login, payment or regional restrictions may apply."
 
     private fun emptyAudioMessage(track: NeteaseTrack): String =
         if (track.source != MusicSource.NETEASE) "Unable to download this guest MP3. Try another song."
-        else if (NeteaseApi.loggedIn) "这首歌没有播放权限" else "需要登录才能播放（VIP 歌曲）"
+        else if (NeteaseApi.loggedIn) "You don't have permission to play this song" else "Log in to play (VIP songs require membership)"
 
     private fun cacheIdentity(track: NeteaseTrack): String {
         val account = if (track.source == MusicSource.NETEASE) NeteaseApi.audioCacheScope()
@@ -903,8 +907,8 @@ object MusicPlayer {
         state = State.ERROR
         message = msg
         current?.let {
-            if(Fanqie.owns(it) && Fanqie.edition(it)!=it.albumId){
-                message="本集加载失败，点击播放重试或切换音色"
+            if(Fanqie.owns(it) && FanqieVoices.edition(it)!=it.albumId){
+                message="Episode unavailable. Press play to retry or change voice."
                 return
             }
         }
@@ -1092,7 +1096,7 @@ object MusicPlayer {
                 last = e
             }
         }
-        throw last ?: IllegalStateException("没有可用的声音输出设备")
+        throw last ?: IllegalStateException("No audio output device available")
     }
 
     private fun openLine(line: SourceDataLine, format: AudioFormat, bufferBytes: Int) {
@@ -1146,7 +1150,7 @@ object MusicPlayer {
         line = null // decodeLoop closes its own output in finally.
         if (retry) {
             state = State.LOADING
-            message = "缓存损坏，正在重新加载…"
+            message = "Damaged cache. Reloading…"
             prepared = null
             prefetchRequest = null
         }
@@ -1157,7 +1161,7 @@ object MusicPlayer {
                     load(nextGen, track, qualityFor(track), { at }, paused, recovering = true)
             } catch (e: Exception) {
                 FancyLogger.warn("Failed to discard damaged chapter", e)
-                if (retry) fail(nextGen, "无法清理损坏的章节缓存")
+                if (retry) fail(nextGen, "Could not clear the damaged chapter cache.")
             }
         }
         return retry
@@ -1363,7 +1367,7 @@ object MusicPlayer {
             FancyLogger.warn("Music decode failed: {}", error.toString())
             if (gen == generation) {
                 if (e is DecodeFailure && recoverChapter(gen, bytes, startMs)) return
-                fail(gen, "播放失败：" + describe(error))
+                fail(gen, "Playback failed: " + describe(error))
             }
         } finally {
             try { source?.close() } catch (_: Exception) {}
@@ -1389,7 +1393,7 @@ object MusicPlayer {
                     state = State.PAUSED
                     message = ""
                     saveResume()
-                    runCatching { Fanqie.checkpoint(allowStart = true) }
+                    runCatching { FanqieShelf.checkpoint(allowStart = true) }
                         .onFailure { FancyLogger.warn("Fanqie save failed", it) }
                 } else if (!playingRequest && (if (book) Fanqie.repeatChapter else repeatOne)) {
                     if (advanceRequest()) return
@@ -1456,7 +1460,7 @@ object MusicPlayer {
                     prepared = Prepared(track.key, tag, fetched.copy(prefetched = true), System.currentTimeMillis())
                 }
                 FancyLogger.info("Prefetched next track ({} KB)", fetched.bytes.size / 1024)
-                if (following != null && alive()) Fanqie.preload(following, alive)
+                if (following != null && alive()) FanqieAudio.preload(following, alive)
             } catch (e: Throwable) {
                 if (alive()) FancyLogger.info("Prefetch skipped: {}", e.javaClass.simpleName)
             } finally {
@@ -1504,8 +1508,8 @@ object MusicPlayer {
 
     /** 退出游戏时同步写一次，保证最后落盘的是最终进度 */
     @Synchronized fun saveResumeNow() {
-        runCatching { Fanqie.checkpoint() }.onFailure { FancyLogger.warn("Fanqie save failed", it) }
-        runCatching { Fanqie.flushShelf() }.onFailure { FancyLogger.warn("Fanqie shelf flush failed", it) }
+        runCatching { FanqieShelf.checkpoint() }.onFailure { FancyLogger.warn("Fanqie save failed", it) }
+        runCatching { FanqieShelf.flushShelf() }.onFailure { FancyLogger.warn("Fanqie shelf flush failed", it) }
         if (!ResumeStore.enabled || playingRequest) return
         if (current == null || state == State.STOPPED) return
         val q = queue

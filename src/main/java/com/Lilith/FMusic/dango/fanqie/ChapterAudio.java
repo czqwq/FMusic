@@ -40,7 +40,7 @@ public final class ChapterAudio {
         if(System.nanoTime()>end)throw new SocketTimeoutException();
     }
 
-    private static void receive(URL url,OutputStream output,BooleanSupplier active,Consumer<String> status,long end) throws Exception {
+    private static void receive(URL url,OutputStream output,BooleanSupplier active,Consumer<BookMessage> status,long end) throws Exception {
         boolean metadata=status==null;
         long limit=metadata?2L<<20:64L<<20;
         for(int i=0;i<5;i++){
@@ -86,7 +86,7 @@ public final class ChapterAudio {
                         if(!metadata && (now-start>=400000000L || done==size)){
                             double rate=(done-last)*1e9/Math.max(1,now-start)/1024;
                             String speed=rate>=1024?String.format(Locale.ROOT,"%.2f MB/s",rate/1024):String.format(Locale.ROOT,"%.1f KB/s",rate);
-                            status.accept(speed+"  "+(size>0?done*100/size+"%":done/1024+" KB"));
+                            status.accept(new BookMessage(speed+"  "+(size>0?done*100/size+"%":done/1024+" KB")));
                             last=done;
                             start=now;
                         }
@@ -117,7 +117,7 @@ public final class ChapterAudio {
         return key.toString();
     }
 
-    public static void fetch(String book,String id,String tone,Path target,BooleanSupplier active,Consumer<String> status) throws Exception {
+    public static void fetch(String book,String id,String tone,Path target,BooleanSupplier active,Consumer<BookMessage> status) throws Exception {
         if(!book.matches("[0-9]{15,19}") || !id.matches("[0-9]{15,19}") || !tone.matches("[0-9]{1,6}"))
             throw new IllegalArgumentException("Invalid chapter");
         long end=System.nanoTime()+TimeUnit.SECONDS.toNanos(90);
@@ -129,7 +129,7 @@ public final class ChapterAudio {
             } catch(SocketException | SocketTimeoutException | UnknownHostException | EOFException e){
                 if(attempt>=2)throw e;
                 check(active,end);
-                status.accept("网络中断，正在重试 "+(attempt+1)+"/2");
+                status.accept(new BookMessage("Network interrupted. Retrying %s/2", attempt + 1));
                 for(int n=0;n<(5<<attempt);n++){
                     Thread.sleep(100);
                     check(active,end);
@@ -139,8 +139,8 @@ public final class ChapterAudio {
     }
 
     private static void download(String book,String id,String tone,Path target,BooleanSupplier active,
-                                 Consumer<String> status,long end) throws Exception {
-        status.accept("正在获取音轨…");
+                                 Consumer<BookMessage> status,long end) throws Exception {
+        status.accept(new BookMessage("Fetching audio…"));
         URL endpoint=new URL("https://"+HOST+"/reading/reader/audio/playinfo/?book_id="+book+"&item_ids="+id+"&tone_id="+tone+PARAMS);
         ByteArrayOutputStream meta=new ByteArrayOutputStream();
         receive(endpoint,meta,active,null,end);
@@ -155,10 +155,10 @@ public final class ChapterAudio {
         Files.createDirectories(dir);
         Path tmp = Files.createTempFile(dir,"chapter-", ".part");
         try {
-            status.accept("正在连接音频服务器…");
+            status.accept(new BookMessage("Connecting to audio server…"));
             try(OutputStream out=Files.newOutputStream(tmp)){receive(media,out,active,status,end);}
             check(active,end);
-            status.accept("正在准备音轨…");
+            status.accept(new BookMessage("Preparing audio…"));
             byte[] data = Files.readAllBytes(tmp);
             new ChapterTrack(data).prepare(key,active);
             check(active,end);
