@@ -850,12 +850,14 @@ Enter a page number from 1 to %s.	页码范围 1 至 %s
 No matching chapters. Clear the search to see all chapters.	没有匹配章节，清空搜索可恢复目录
 Back	返回
 Book details	书籍详情
-Auto-sync	估算同步
+Auto-sync	自动跟读
 Sync now	回到当前
 Play an audiobook first.	请先播放小说
 Book details are unavailable.	书籍详情暂不可用
 No public text for this chapter. You can keep listening.	本章暂无可用公开正文，可继续听书
-Progress estimated by text length · Scroll to read	按字数估算进度 · 滚轮浏览
+Matching speech pauses… · Scroll to read	正在对齐语音停顿… · 滚轮浏览
+Synced to speech pauses · Scroll to read	按语音停顿跟读 · 滚轮浏览
+Estimated timing · Scroll to read	估算跟读 · 滚轮浏览
 Synopsis	书籍简介
 Prev	上页
 Next ›	下页

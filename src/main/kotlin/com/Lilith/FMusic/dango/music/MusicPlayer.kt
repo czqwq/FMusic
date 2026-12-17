@@ -102,6 +102,14 @@ object MusicPlayer {
     /** 每次换歌 / 拖动都 +1，旧的解码线程看到代数变了就自己退出 */
     @Volatile private var generation = 0
     @Volatile private var audio: ByteArray? = null
+
+    /** Borrow the already loaded chapter for read-along analysis, including prefetched audio. */
+    internal fun chapterAudioFor(track: NeteaseTrack): ByteArray? {
+        if (current !== track || !Fanqie.owns(track)) return null
+        val bytes = audio
+        return if (current === track) bytes else null
+    }
+
     private var chapterFile: java.io.File? = null
     private var retryCachedChapter = false
     @Volatile private var line: AudioOutput? = null

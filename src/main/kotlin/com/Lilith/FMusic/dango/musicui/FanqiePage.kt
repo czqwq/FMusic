@@ -8,6 +8,7 @@ import com.Lilith.FMusic.dango.fanqie.FanqieCatalog
 import com.Lilith.FMusic.dango.fanqie.FanqieQueue
 import com.Lilith.FMusic.dango.fanqie.FanqieShelf
 import com.Lilith.FMusic.dango.fanqie.FanqieVoices
+import com.Lilith.FMusic.dango.fanqie.ReadAlong
 import com.Lilith.FMusic.dango.FancyClient
 import com.Lilith.FMusic.dango.fanqie.FanqieCatalog.Item
 import com.Lilith.FMusic.dango.music.*
@@ -96,7 +97,8 @@ internal class FanqiePage(private val ui: Ui) {
     private var textLimit=0
     private var follow=true
     private var lines=emptyList<String>()
-    private var lineEnds=emptyList<Int>()
+    private var lineStarts=emptyList<Int>()
+    private val readAlong = ReadAlong()
     private var lineWidth=0f
     private var lineLanguage = -1
     private var results:List<Item>?=null
@@ -303,6 +305,7 @@ internal class FanqiePage(private val ui: Ui) {
         }
     }
     private fun closeText(){
+        readAlong.close()
         reading=false
         detail=false
         textTask?.cancel(false)
@@ -317,6 +320,7 @@ internal class FanqiePage(private val ui: Ui) {
         val w=bounds.width-20
         val rows=((bounds.bottom-ui.bottomInset-y-80)/23).toInt().coerceAtLeast(1)
         if(id!=textId){
+            readAlong.close()
             textTask?.cancel(false)
             textId=id
             textOffset=0
@@ -348,8 +352,8 @@ internal class FanqiePage(private val ui: Ui) {
             lineLanguage = I18n.language
             lineWidth=w
             val wrapped=mutableListOf<String>()
-            val ends=mutableListOf<Int>()
-            var total=0
+            val starts=mutableListOf<Int>()
+            var paragraphStart=0
             for(p in text.lineSequence()){
                 var start=0
                 while(start<p.length){
@@ -363,19 +367,16 @@ internal class FanqiePage(private val ui: Ui) {
                         end=next
                     }
                     wrapped+=p.substring(start,end)
-                    total+=end-start
-                    ends+=total
+                    starts+=paragraphStart+start
                     start=end
                 }
+                paragraphStart+=p.length+1
             }
             lines=wrapped
-            lineEnds=ends
+            lineStarts=starts
         }
-        val duration=MusicPlayer.shownDurationMs
-        val active=if(reading && duration>0 && lines.isNotEmpty()){
-            val pos=MusicPlayer.shownPositionMs.coerceIn(0L,duration)
-            val char=(pos*lineEnds.last()/duration).toInt()
-            lineEnds.indexOfFirst { it>char }.let { if(it<0)lines.lastIndex else it }
+        val active=if(reading && t!=null && lines.isNotEmpty()){
+            readAlong.lineAt(t, text, lineStarts, MusicPlayer.shownPositionMs)
         }else -1
         textLimit=(lines.size-rows).coerceAtLeast(0)
         if(follow && active>=0)textOffset=active-rows/2
@@ -386,7 +387,7 @@ internal class FanqiePage(private val ui: Ui) {
             ui.text(lines[i],x+12,top+4,14f,if(i==active)accent else ink,Theme.FONT_MEDIUM)
         }
         val bottom=bounds.bottom-ui.bottomInset-32
-        label(if(reading)I18n.text("Progress estimated by text length · Scroll to read") else I18n.text("Synopsis"),x,bottom+6,w-124,11f,muted)
+        label(if(reading)readAlong.hint else I18n.text("Synopsis"),x,bottom+6,w-124,11f,muted)
         button(x+w-114,bottom,54f,I18n.text("Prev")){scroll(-rows)}
         button(x+w-54,bottom,54f,I18n.text("Next ›")){scroll(rows)}
     }
