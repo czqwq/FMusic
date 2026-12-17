@@ -57,6 +57,15 @@ public class DecoderConfig implements Constants {
             else config.sampleFrequency = SampleFrequency.forInt(sf);
             config.channelConfiguration = ChannelConfiguration.forInt(in.readBits(4));
 
+            // HE-AAC v2 (AOT 29): play the mono LC core at its original rate.
+            // The bundled SBR decoder cannot reliably parse parametric stereo frames.
+            if ((data[0] & 0xf8) == (29 << 3)) {
+                int extensionRate = in.readBits(4);
+                if (extensionRate == 15) in.skipBits(24);
+                config.profile = readProfile(in);
+                config.sbrEnabled = false;
+            }
+
             switch (config.profile) {
                 case AAC_SBR:
                     config.extProfile = config.profile;

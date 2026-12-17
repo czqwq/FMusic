@@ -99,7 +99,8 @@ object PointSongState {
         MusicSource.NETEASE -> "netapi"
         MusicSource.QQ -> "qqmusic"
         MusicSource.KUGOU -> "kugou"
-        MusicSource.APPLE -> null
+        MusicSource.APPLE,
+        MusicSource.FANQIE -> null
       }
 
   internal fun request(track: NeteaseTrack) {

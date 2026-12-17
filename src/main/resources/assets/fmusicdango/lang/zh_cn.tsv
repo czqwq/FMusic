@@ -821,3 +821,200 @@ You don't have permission to vote	没有投票权限
 You already voted or queued this vote	你已参与该投票或已发起相同投票
 This vote or song is no longer available	投票或歌曲已失效
 Vote could not be updated	无法更新投票
+
+# Fanqie audiobooks
+Fanqie Audiobooks	番茄听书
+Audiobooks	有声阅读
+Search books	搜索小说
+Listen	听书
+Featured	首页推荐
+Browse	分类书城
+My shelf	我的书架
+History	收听历史
+Sci-fi	科幻末世
+Ongoing	连载
+Complete	完结
+In progress	未听完
+Unplayed	未听
+Has updates	有更新
+Recent	最近收听
+Updated	最近更新
+Date added	加入时间
+All lengths	全部字数
+Under 1M	100万以下
+1M–3M	100–300万
+3M+	300万以上
+Action failed. Check the local audiobook folder.	操作失败，请检查本地听书目录
+Enter a chapter number from 1 to %s.	序号范围 1 至 %s
+Enter a page number from 1 to %s.	页码范围 1 至 %s
+No matching chapters. Clear the search to see all chapters.	没有匹配章节，清空搜索可恢复目录
+Back	返回
+Book details	书籍详情
+Auto-sync	自动跟读
+Sync now	回到当前
+Play an audiobook first.	请先播放小说
+Book details are unavailable.	书籍详情暂不可用
+No public text for this chapter. You can keep listening.	本章暂无可用公开正文，可继续听书
+Matching speech pauses… · Scroll to read	正在对齐语音停顿… · 滚轮浏览
+Synced to speech pauses · Scroll to read	按语音停顿跟读 · 滚轮浏览
+Estimated timing · Scroll to read	估算跟读 · 滚轮浏览
+Synopsis	书籍简介
+Prev	上页
+Next ›	下页
+Continue	继续收听
+Remove	移出书架
+Add to shelf	加入书架
+Unpin	取消置顶
+Pin	置顶
+Clear audio for this book	清理本书缓存
+Confirm below to clear this book’s audio and keep your progress.	点击下方确认按钮清理本书音频，保留收听进度
+Next set	换一批
+Fanqie	番茄小说
+Read along	正文跟读
+Resume queue	续听队列
+Prev row	上一栏
+Next row	下一栏
+Update check failed.	检查更新失败
+No books here. Try another section.	暂无书目，请切换栏目
+Loaded %s of %s books. Select this chart again to retry.	暂时只加载了前 %s 本，共 %s 本，点击当前榜单重试
+Similar title found. Select it to switch. Playback continues until then.	已定位相似标题，请点选确认。原播放保持不变
+Episodes differ. Choose a starting episode or start from the beginning.	分集不同，请选择起播集，或从第一集开始
+This edition has different episodes. Choose where to start.	版本分集不同，请选择起播集
+No results. Try another keyword.	暂无结果，换个关键词试试
+Could not load. Check your connection and retry.	加载失败，请检查网络后重试
+Episodes	真人分集
+Chapters	章节目录
+Results	搜索结果
+Filter shelf	筛选书架
+Book title or ID	输入书名或书号
+Title, number or P + page	章节名、序号或 P页码
+Clear	清空
+Find	查找
+%s episodes · %s	共 %s 集 · %s
+%s chapters	共 %s 章
+Resume %s	续听 %s
+Removed from shelf. Your progress is saved.	已移出书架，收听进度已保留
+Added to shelf	已加入书架
+Details	详情
+Read	跟读
+Current	定位当前
+Desc	倒序
+Asc	正序
+Reset filter	清除筛选
+Men	男频
+Women	女频
+Popular	阅读榜
+New	新书榜
+All states	全部状态
+Rank order	榜单顺序
+Filtered · %s books	榜内筛选 · %s 本
+Choose a category to see popular and new books.	选择分类查看阅读榜和新书榜
+Most recently played first	按最近收听时间排列
+Checking…	检查中…
+Check now	检查更新
+Recent searches	最近搜索
+%s books	共 %s 本
+No matches. Try changing the filters.	暂无匹配书籍，请调整筛选条件
+Your listening history will appear here.	播放小说后会在这里显示收听记录
+Search for a book and open its chapters to add it to your shelf.	搜索书名，进入目录后可加入书架
+View chapters	查看目录
+Paused	已暂停
+Loading	加载中
+Preloaded	已预载
+Last played	上次收听
+Cached	已缓存
+Clear book	确认清理本书
+Clearing audio for this book…	正在清理本书缓存…
+%s episodes	共 %s 集
+Clear cache?	确认清理？
+More ›	更多
+%s books loaded	已加载 %s 本
+Page %s / %s · %s	第 %s / %s 页 · %s
+Chapter queue	听书队列
+No matching chapters	没有匹配的章节
+No chapters queued	暂无待播章节
+%s / %s chapters	%s / %s 章
+Locate chapter	定位当前章节
+Filter chapters…	筛选章节…
+Chapter	章节
+Book · Voice	书名 · 音色
+Voice	音色
+Change voice	切换音色
+Audiobook speed	听书倍速
+Remember for this chapter	单独记住本章设置
+When off, all chapters share the same settings	关闭时，所有章节共用听书设置
+Rewind 15 seconds	快退 15 秒
+Forward 15 seconds	快进 15 秒
+Timer	定时
+Sleep timer and intro/outro skips	定时暂停与片头片尾
+Previous chapter	上一章
+Next chapter	下一章
+Sleep timer · %s	定时暂停 · %s
+Off	关闭
+Chapter end	本章结束
+%s chapters left	再听 %s 章
+%s min	%s 分钟
+Skip for this book · Applies on next play	本书自动跳过 · 下次播放生效
+Intro · %s	片头 · %s
+Outro · %s	片尾 · %s
+%s sec	%s 秒
+Repeat chapter	单章循环
+Pause at chapter end	本章结束暂停
+Timer %s:%s	定时 %s:%s
+Could not save skip settings.	跳过设置保存失败
+Could not save playback mode.	播放模式保存失败
+No queue to resume. Choose a chapter from your shelf.	暂无可续听的队列，请从书架选择章节
+Loading Fanqie audio…	正在加载番茄音轨
+No public text available for narration.	本章暂无可朗读的公开正文
+No matching chapter in the narrated edition.	真人版没有对应章节
+Online audio unavailable. Change voice or try again later.	在线音轨不可用，请切换音色或稍后重试
+Generating narration…	正在生成朗读音频
+Unrecognized chapter audio.	无法识别章节音频
+Cache	缓存
+Cache %s MB	缓存 %s MB
+Cleared %s audio files for this book.	已清理本书 %s 个音频文件
+Cleared %s audio files for this book. Failed to clear %s.	已清理本书 %s 个音频文件，%s 个失败
+Could not load all chapters. The cache was kept.	无法获取完整目录，未清理本书缓存
+Audio cache cleared	音频缓存已清理
+Some cached audio could not be cleared.	部分音频缓存无法清理
+Editors’ picks	编辑推荐
+Popular this week	本周热门
+Men’s picks	男频精选
+Women’s picks	女频精选
+%s characters	%s 字
+Latest chapter · %s	最新章节 · %s
+Pinned	已置顶
+%s new chapters	新增 %s 章
+Checked %s books. Updated books: %s.	已检查 %s 本，%s 本有更新
+Checked %s books. Updated books: %s. Failed checks: %s.	已检查 %s 本，%s 本有更新，%s 本检查失败
+Huihui	慧慧
+Yaoyao	瑶瑶
+Kangkang	康康
+Mature male (enhanced)	成熟大叔音升级版
+Gentle female	温柔淑女音
+Offline voice	离线朗读
+AI voice	智能朗读
+Local voice · %s	本地朗读 · %s
+Narrator	真人讲书
+Human · %s ep.	真人 · %s 集
+Human · …%s	真人 · 尾号%s
+Finding voices for this book…	正在查询本书音色…
+Play a chapter to see online voices	播放章节后显示在线音色
+Download a Chinese voice in macOS to use offline narration.	未检测到中文系统语音，请在 macOS 中下载中文语音
+No compatible offline voice found.	未检测到兼容的离线语音
+Using online narration on this system.	当前系统使用在线朗读
+Could not load voices. Showing defaults.	查询失败，显示常用音色
+Using %s for this chapter only. Your preferred voice is unchanged.	本章改用%s，后续章节仍优先使用原音色
+Changing voice keeps your relative position in the chapter.	切换后按收听比例续播当前章节
+Select a voice again after loading.	加载完成后请再次选择音色
+Could not save voice settings.	音色设置保存失败
+Episode unavailable. Press play to retry or change voice.	本集加载失败，点击播放重试或切换音色
+Damaged cache. Reloading…	缓存损坏，正在重新加载…
+Could not clear the damaged chapter cache.	无法清理损坏的章节缓存
+No audio output device available	没有可用的声音输出设备
+Network interrupted. Retrying %s/2	网络中断，正在重试 %s/2
+Fetching audio…	正在获取音轨…
+Connecting to audio server…	正在连接音频服务器…
+Preparing audio…	正在准备音轨…
+%s more	再听%s章
+Book	书

@@ -16,7 +16,7 @@ internal data class ListenSong(
 ) {
     fun clean(): ListenSong? {
         val type = MusicSource.values().find { it.key == source } ?: return null
-        if (type == MusicSource.APPLE) return null
+        if (type == MusicSource.APPLE || type == MusicSource.FANQIE) return null
         if (!identifier.matches(id)) return null
         if (type == MusicSource.NETEASE && (id.toLongOrNull() ?: 0) <= 0) return null
         if (type == MusicSource.KUGOU && !kugouHash.matches(id)) return null

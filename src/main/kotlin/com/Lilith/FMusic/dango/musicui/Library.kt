@@ -16,7 +16,7 @@ import com.Lilith.FMusic.dango.music.CatalogSearch
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
-internal enum class Page { HOME, CHARTS, PLAYLIST, SEARCH, QUEUE, SETTINGS, ARTIST, COMMENTS, LISTENING, LYRICS, REQUESTS }
+internal enum class Page { HOME, CHARTS, PLAYLIST, SEARCH, QUEUE, SETTINGS, ARTIST, COMMENTS, LISTENING, LYRICS, REQUESTS, FANQIE }
 
 /** 点进歌手页、从歌手页点进专辑之前的界面，返回时一层层退回去 */
 internal class PageSnapshot(
@@ -216,6 +216,7 @@ internal object Library {
         recommend = null; recommendLoading = false
         charts = null; chartsLoading = false
         searchResults = null; searching = false; searchError = ""; status = ""
+        if (source == MusicSource.FANQIE) return
         reloadPlaylists()
         loadRecommend()
         if (ScreenState.page == Page.CHARTS) loadCharts()

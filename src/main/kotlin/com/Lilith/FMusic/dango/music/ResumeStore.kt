@@ -44,7 +44,8 @@ object ResumeStore {
         val artistIds: List<String> = emptyList(),
     ) {
         fun toTrack(): NeteaseTrack? {
-            val kind = MusicSource.values().firstOrNull { it.key == source } ?: return null
+            val kind = if (id < 0 && nativeId.startsWith("fanqie:")) MusicSource.FANQIE
+                else MusicSource.values().firstOrNull { it.key == source } ?: return null
             if (name.isEmpty()) return null
             return NeteaseTrack(
                 id, name, artists, durationMs, coverUrl, kind,
@@ -85,6 +86,7 @@ object ResumeStore {
         val index: Int = -1,
         val key: String = "",
         val positionMs: Long = 0L,
+        val durationMs: Long = 0L,
         val savedAtMs: Long = 0L,
     )
 
@@ -126,7 +128,9 @@ object ResumeStore {
             write(queueFile(), gson.toJson(QueueFile(tracks = tracks)), sync)
         }
         val local = index - writtenOffset
-        val state = StateFile(index = local, key = current.key, positionMs = positionMs.coerceAtLeast(0L), savedAtMs = System.currentTimeMillis())
+        // 队列通常在取流前写入，当前章节测得的时长随进度保存，避免重写整本目录。
+        val state = StateFile(index = local, key = current.key, positionMs = positionMs.coerceAtLeast(0L),
+            durationMs = current.durationMs, savedAtMs = System.currentTimeMillis())
         write(stateFile(), gson.toJson(state), sync)
     }
 
@@ -154,7 +158,10 @@ object ResumeStore {
             state == null || state.key.isEmpty() || index !in tracks.indices -> null
             tracks[index].key != state.key -> null
             state.savedAtMs > 0L && System.currentTimeMillis() - state.savedAtMs > MAX_AGE_MS -> null
-            else -> Session(tracks, index, state.positionMs)
+            else -> {
+                if (state.durationMs > 0) tracks[index].durationMs = state.durationMs
+                Session(tracks, index, state.positionMs)
+            }
         }
     } catch (e: Exception) {
         FancyLogger.warn("Resume state unreadable: {}", e.javaClass.simpleName)

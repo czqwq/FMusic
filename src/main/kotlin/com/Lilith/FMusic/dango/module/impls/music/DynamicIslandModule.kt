@@ -17,6 +17,7 @@ import com.Lilith.FMusic.dango.module.values.FloatValue
 import com.Lilith.FMusic.dango.module.values.ModuleValue
 import com.Lilith.FMusic.dango.music.CoverCache
 import com.Lilith.FMusic.dango.music.MusicPlayer
+import com.Lilith.FMusic.dango.fanqie.Fanqie
 import com.Lilith.FMusic.dango.ui.LayoutBounds
 import com.Lilith.FMusic.dango.ui.ShadowStyle
 import com.Lilith.FMusic.dango.ui.ShapeStyle
@@ -169,7 +170,7 @@ class DynamicIslandModule : Module() {
             val t = MusicPlayer.shownTrack
             val tw = if (t == null) 0f else max(
                 width(t.name, 14f, Theme.FONT_SEMIBOLD).coerceAtMost(260f),
-                width(t.artists.joinToString(" / "), 11f).coerceAtMost(260f),
+                width(Fanqie.hud(t), 11f).coerceAtMost(260f),
             )
             (76f + max(tw, 150f) + 44f) to 76f
         }
@@ -342,7 +343,7 @@ class DynamicIslandModule : Module() {
         text(ctx, label, tx, b.y + 11f, 9f, if (playing) Theme.ACCENT else Theme.TEXT_TERTIARY, Theme.FONT_SEMIBOLD)
         bars(ctx, b.right - 14f - 14f, b.y + 21f, playing, 10f)
         text(ctx, trim(t.name, tw - 4f, 14f, Theme.FONT_SEMIBOLD), tx, b.y + 24f, 14f, Theme.TEXT_PRIMARY, Theme.FONT_SEMIBOLD)
-        text(ctx, trim(t.artists.joinToString(" / "), tw, 11f), tx, b.y + 42f, 11f, Theme.TEXT_SECONDARY)
+        text(ctx, trim(Fanqie.hud(t), tw, 11f), tx, b.y + 42f, 11f, Theme.TEXT_SECONDARY)
 
         val bar = LayoutBounds(tx, b.y + 60f, tw, 3f)
         ctx.drawShape(bar, ShapeStyle(Theme.TRACK, 1.5f))

@@ -174,6 +174,29 @@ internal class Sidebar(private val screen: MusicScreen) {
             y += height + if (ui.modern) 4f else 2f
         }
 
+        fun footer() {
+            if (ui.modern) return
+            val settingsY = side.bottom - 84f
+            if (menuNow == null || menuNow.y > settingsY + 32f) drawSettingsButton(x, iw, settingsY, page)
+            drawAccount(LayoutBounds(side.x + 6f, side.bottom - 46f, side.width - 12f, 40f))
+            if (menuNow != null) drawSourceMenu(LayoutBounds(side.x + 6f, menuTop(side), side.width - 12f, 0f), menuRect(side))
+        }
+        if (MusicSources.selected == MusicSource.FANQIE) {
+            listArea = LayoutBounds()
+            section(I18n.text("Audiobooks"))
+            for(tab in FanqiePage.Tab.values()){
+                nav(tab.icon,tab.title,page==Page.FANQIE && screen.fanqie.tab==tab,false) {
+                    screen.go(Page.FANQIE)
+                    screen.fanqie.open(tab)
+                }
+            }
+            nav("♫", I18n.text("Queue"), page == Page.QUEUE, false) { screen.go(Page.QUEUE) }
+
+            footer()
+            selKey = newKey
+            selTarget = newTarget
+            return
+        }
         if (!ui.modern) section(FancyMusic.NAME)
         nav("⌂", I18n.text("Home"), page == Page.HOME, true) { screen.go(Page.HOME) }
         if (!ui.modern) section(I18n.text("DISCOVER"))
@@ -265,12 +288,7 @@ internal class Sidebar(private val screen: MusicScreen) {
         }
 
         // 设置按钮（歌单会在打开播放器时自动刷新，不需要刷新按钮）；被音源菜单盖住时不画
-        val settingsY = side.bottom - footerH + 8f
-        if (!ui.modern) {
-            if (menuNow == null || menuNow.y > settingsY + 32f) drawSettingsButton(x, iw, settingsY, page)
-            drawAccount(LayoutBounds(side.x + 6f, side.bottom - 46f, side.width - 12f, 40f))
-            if (menuNow != null) drawSourceMenu(LayoutBounds(side.x + 6f, menuTop(side), side.width - 12f, 0f), menuRect(side))
-        }
+        footer()
 
         // 下一帧选中块往这里动
         selKey = newKey
@@ -301,6 +319,14 @@ internal class Sidebar(private val screen: MusicScreen) {
     }
 
     private fun drawSearch(bounds: LayoutBounds) {
+        if (MusicSources.selected == MusicSource.FANQIE) {
+            searchRect = LayoutBounds()
+            ui.pill(bounds, ui.colors.card, I18n.text("Search books")) {
+                screen.go(Page.FANQIE)
+                screen.fanqie.search()
+            }
+            return
+        }
         val ctx = ui.ctx
         searchRect = bounds
         val x = bounds.x
@@ -364,7 +390,7 @@ internal class Sidebar(private val screen: MusicScreen) {
 
     private fun loggedIn(source: MusicSource): Boolean = when (source) {
         MusicSource.NETEASE -> NeteaseApi.loggedIn
-        MusicSource.APPLE -> false // Account sign-out is handled by the official Apple page.
+        MusicSource.APPLE, MusicSource.FANQIE -> false // Account sign-out is handled by the official Apple page.
         else -> NativeAccounts.get(source) != null
     }
 
@@ -373,7 +399,7 @@ internal class Sidebar(private val screen: MusicScreen) {
         val av = LayoutBounds(ub.x + 6f, ub.y + 6f, 28f, 28f)
         val source = if (screen.captureSample?.apple == true) MusicSource.APPLE else MusicSources.selected
         val native = source != MusicSource.NETEASE
-        val account = if (native && source != MusicSource.APPLE) NativeAccounts.get(source) else null
+        val account = if (native && source != MusicSource.APPLE && source != MusicSource.FANQIE) NativeAccounts.get(source) else null
 
         // 右边的音源按钮：当前音源名 + ⇄；登记在整行前面，点它只开关菜单
         val chipLabel = I18n.text(source.label)
@@ -386,6 +412,10 @@ internal class Sidebar(private val screen: MusicScreen) {
         menuRects += chip
         ui.hits += chip to { menuOpen = !menuOpen }
 
+        if (source == MusicSource.FANQIE) {
+            ui.text(I18n.text("Listen"), ub.x + 9f, ub.y + 14f, 11f, ui.colors.secondary)
+            return
+        }
         val textW = chip.x - 8f - (av.right + 10f)
         if (source == MusicSource.APPLE) {
             val button = LayoutBounds(ub.x + 4f, ub.y + 5f, chip.x - ub.x - 9f, 30f)
@@ -464,7 +494,7 @@ internal class Sidebar(private val screen: MusicScreen) {
         return LayoutBounds(right - w, bottom - h, w, h)
     }
 
-    /** 音源菜单：在账号栏上方弹出，三个音源（已登录的带小圆点）+ 退出当前账号 */
+    /** 绿点和底色标记当前音源，登录状态决定是否显示退出选项。 */
     private fun drawSourceMenu(full: LayoutBounds, menu: LayoutBounds) {
         val ctx = ui.ctx
         val current = MusicSources.selected
@@ -495,7 +525,7 @@ internal class Sidebar(private val screen: MusicScreen) {
             val on = s == current
             ctx.pushOpacity(a)
             if (on) ui.card(row, RED.copy(a = 0.20f), 8f) else if (interactive && ui.hover(row)) ui.card(row, ui.colors.hover, 8f)
-            if (loggedIn(s)) ctx.drawShape(LayoutBounds(row.x + 10f, row.y + row.height / 2f - 3f, 6f, 6f), ShapeStyle(Theme.GREEN, 3f))
+            if (on) ctx.drawShape(LayoutBounds(row.x + 10f, row.y + row.height / 2f - 3f, 6f, 6f), ShapeStyle(Theme.GREEN, 3f))
             ui.text(I18n.text(s.label), row.x + 24f, row.y + 9f, 12f, if (on) ui.colors.text else ui.colors.secondary,
                 if (on) Theme.FONT_SEMIBOLD else Theme.FONT_MEDIUM)
             ctx.popOpacity()

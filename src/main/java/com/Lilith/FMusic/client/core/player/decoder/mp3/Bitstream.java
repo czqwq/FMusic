@@ -245,7 +245,8 @@ public final class Bitstream implements BitstreamErrors {
     public boolean isSyncCurrentPosition(int syncmode) throws Exception {
         int read = readBytes(syncbuf, 0, 4);
         int headerstring = ((syncbuf[0] << 24) & 0xFF000000) | ((syncbuf[1] << 16) & 0x00FF0000)
-            | ((syncbuf[2] << 8) & 0x0000FF00) | (syncbuf[3] & 0x000000FF);
+            | ((syncbuf[2] << 8) & 0x0000FF00)
+            | (syncbuf[3] & 0x000000FF);
 
         if (read == 4 && syncbuf[0] == 'T' && syncbuf[1] == 'A' && syncbuf[2] == 'G') {
             byte[] probe = new byte[129];

@@ -124,4 +124,5 @@ dependencies {
     // 而 DangoMusic 的播放链路是「byte[] → 分块解码」。为了不动那份已经在跑的代码，
     // 这里额外 shade 一份未改动的 jlayer 给它用（会被 relocate 到 shadow 包，互不影响）。
     shadowImplementation("javazoom:jlayer:1.0.1")
+    shadowImplementation("com.plasmoverse:concentus:1.0.0")
  }

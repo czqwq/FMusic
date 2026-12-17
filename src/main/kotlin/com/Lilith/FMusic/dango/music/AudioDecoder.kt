@@ -2,6 +2,8 @@ package com.Lilith.FMusic.dango.music
 
 import java.io.ByteArrayInputStream
 import java.io.Closeable
+import com.Lilith.FMusic.dango.fanqie.ChapterTrack
+import org.concentus.OpusDecoder
 import javazoom.jl.decoder.Bitstream
 import javazoom.jl.decoder.Decoder
 import javazoom.jl.decoder.SampleBuffer
@@ -73,11 +75,12 @@ internal interface AudioDecoder : Closeable {
         }
 
         fun open(bytes: ByteArray): AudioDecoder = when (Mp3Probe.kind(bytes)) {
+            "riff" -> SpeechWave(bytes)
             "flac" -> Flac(bytes)
             "ogg-vorbis" -> Vorbis(bytes)
             "ogg-opus" -> throw SourceAccessException("Ogg Opus audio is not supported yet.")
             "ogg" -> throw SourceAccessException("Unrecognized Ogg audio encoding.")
-            "mp4" -> M4a(
+            "mp4" -> if (ChapterTrack.matches(bytes)) ChapterOpus(bytes) else M4a(
                 if (Mp3Probe.isFragmentedMp4(bytes)) FragmentedM4ADecoder(bytes)
                 else M4ADecoder.open(bytes)
             )
@@ -156,4 +159,68 @@ private class Flac(bytes: ByteArray) : AudioDecoder {
     private val reader = FlacReader(bytes)
     override fun read(): AudioDecoder.Frame? = reader.readFrame()?.let { AudioDecoder.Frame(it.samples, it.samples.size, it.rate, it.channels) }
     override fun close() = reader.close()
+}
+
+private class ChapterOpus(bytes: ByteArray) : AudioDecoder {
+    private val track = ChapterTrack(bytes)
+    private val decoder = OpusDecoder(48000, track.channels)
+    private val pcm = ShortArray(5760 * track.channels)
+    private var index = 0
+    private var target = track.preSkip
+
+    override fun positionAt(ms: Long, active: () -> Boolean): AudioDecoder.Position {
+        target = track.preSkip + ms.coerceIn(0L, track.samples / 48L).toInt() * 48
+        // Warm up Opus prediction with 80 ms before the seek point.
+        index = track.packetAt((target - 3840).coerceAtLeast(0))
+        while (index < track.count() && track.start(index + 1) <= target && active()) {
+            track.decode(decoder, index++, pcm)
+        }
+        if (!active()) throw java.util.concurrent.CancellationException()
+        return AudioDecoder.Position((target - track.preSkip) / 48f, read())
+    }
+
+    override fun read(): AudioDecoder.Frame? {
+        while (index < track.count()) {
+            val skip = (target - track.start(index)).coerceAtLeast(0)
+            val frames = track.decode(decoder, index++, pcm)
+            if (skip >= frames) continue
+            val length = (frames - skip) * track.channels
+            if (skip > 0) System.arraycopy(pcm, skip * track.channels, pcm, 0, length)
+            return AudioDecoder.Frame(pcm, length, 48000, track.channels)
+        }
+        return null
+    }
+
+    override fun close() {}
+}
+
+/** Windows SpeechSynthesizer outputs signed 16-bit little-endian PCM. */
+internal class SpeechWave(bytes: ByteArray) : AudioDecoder {
+    private val input = javax.sound.sampled.AudioSystem.getAudioInputStream(ByteArrayInputStream(bytes))
+    private val format = input.format
+    private val rate = format.sampleRate.toInt()
+    private val channels = format.channels
+    init {
+        require(format.encoding == javax.sound.sampled.AudioFormat.Encoding.PCM_SIGNED &&
+            !format.isBigEndian && format.sampleSizeInBits == 16 && channels in 1..2 &&
+            format.frameSize == channels * 2 && rate in 8000..96000 && input.frameLength > 0)
+    }
+    val durationMs get() = input.frameLength * 1000L / rate
+    private val buffer = ByteArray(4096)
+    private val pcm = ShortArray(buffer.size / 2)
+    private val shorts = java.nio.ByteBuffer.wrap(buffer).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+    override fun read(): AudioDecoder.Frame? {
+        val n = input.read(buffer)
+        if (n <= 0) return null
+        shorts.rewind()
+        shorts.get(pcm, 0, n / 2)
+        return AudioDecoder.Frame(pcm, n / 2, rate, channels)
+    }
+    override fun positionAt(ms: Long, active: () -> Boolean): AudioDecoder.Position {
+        if (!active()) throw java.util.concurrent.CancellationException()
+        val frames = ((ms.coerceIn(0, durationMs) * rate + 999) / 1000).coerceAtMost(input.frameLength)
+        val skipped = input.skip(frames * format.frameSize)
+        return AudioDecoder.Position(skipped * 1000f / format.frameSize / rate, read())
+    }
+    override fun close() = input.close()
 }

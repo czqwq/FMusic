@@ -52,7 +52,7 @@ public class FMusic implements FMusicBridge {
     public static SoundSystem sound;
     private final KeyBinding pointSongKey = new KeyBinding(
         "key.fmusic.open_pointsong",
-        Keyboard.KEY_F8,
+        Keyboard.KEY_NONE,
         "key.categories.fmusic");
 
     public static void runMain(Runnable runnable) {
