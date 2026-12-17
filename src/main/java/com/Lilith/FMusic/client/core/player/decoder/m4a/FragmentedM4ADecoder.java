@@ -418,8 +418,7 @@ public class FragmentedM4ADecoder implements IDecoder {
         int bytesPerFrame = decoder.channels * 2;
         int frameCount = pcm.len / bytesPerFrame;
         long delta = targetTime - sampleTime;
-        long trimFrames = delta <= 0 ? 0
-            : (long) Math.ceil((double) delta * decoder.rate / timeScale - 1e-9d);
+        long trimFrames = delta <= 0 ? 0 : (long) Math.ceil((double) delta * decoder.rate / timeScale - 1e-9d);
         if (trimFrames <= 0) {
             targetActive = false;
             return pcm;

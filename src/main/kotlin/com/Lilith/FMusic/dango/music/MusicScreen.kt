@@ -946,19 +946,12 @@ class MusicScreen(
         if (handleDebugKey(keyCode, repeat)) return
         // 正在输入 / 录按键的地方先拿走按键
         if (settings.keyTyped(typedChar, keyCode)) return
-        if (ScreenState.page == Page.FANQIE && !sidebar.searchFocused && fanqie.key(typedChar,keyCode,repeat)) return
+        if (ScreenState.page == Page.FANQIE && !sidebar.searchFocused && fanqie.key(typedChar, keyCode)) return
         if (ScreenState.page == Page.LISTENING && listeningPage.keyTyped(typedChar, keyCode)) return
         if (ScreenState.page == Page.REQUESTS && requestsPage.keyTyped(typedChar, keyCode)) return
         if (sidebar.keyTyped(typedChar, keyCode)) return
         if (tracks.filterKeyTyped(typedChar, keyCode)) return
         if (comments.keyTyped(typedChar, keyCode)) return
-        if (keyCode == 66 && !textInputActive) {
-            if (!repeat) {
-                if (MusicSources.selected==MusicSource.FANQIE && ScreenState.page!=Page.FANQIE) go(Page.FANQIE)
-                fanqie.replay()
-            }
-            return
-        }
         if (keyCode != Keys.NONE && keyCode == module.openKey.value) {
             if (!openKeyHeld) {
                 openKeyHeld = true
@@ -970,6 +963,12 @@ class MusicScreen(
         // 自己设的快捷键在播放器里也能用
         if (keyCode != Keys.ESCAPE && keyCode != module.openKey.value && module.handleHotkey(keyCode)) return
         if (tracks.shortcutBefore(keyCode)) return
+        // 仅在番茄页面提供旧的续听操作，并让用户配置的快捷键优先处理该键。
+        if (!textInputActive && !repeat && keyCode == 66 &&
+            MusicSources.selected == MusicSource.FANQIE && ScreenState.page == Page.FANQIE) {
+            fanqie.replay()
+            return
+        }
         when {
             // 其它页面 Ctrl+F 是全网搜索
             platform.ctrlDown && keyCode == Keys.F && !ui.darkPlayer -> sidebar.searchFocused = true

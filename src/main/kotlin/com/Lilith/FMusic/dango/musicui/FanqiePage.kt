@@ -214,13 +214,12 @@ internal class FanqiePage(private val ui: Ui) {
             resumeOnLoad=true
         }else F.replay(queue)
     }
-    fun key(c:Char,key:Int,repeat:Boolean):Boolean {
+    fun key(c:Char,key:Int):Boolean {
         if(reading || detail){
             if(key==Keys.ESCAPE){closeText();return true}
             return false
         }
         if(!focused){
-            if(key==66){if(!repeat)replay();return true}
             if(key==Keys.ESCAPE && (book!=null || results!=null)){back();return true}
             return false
         }
@@ -282,7 +281,7 @@ internal class FanqiePage(private val ui: Ui) {
         focused=false
         guard{
             editionChoice?.let { F.rememberVoice(b.id,it) }
-            F.play(b,chapters.drop(i),resume,version)
+            F.play(b, chapters.drop(i), resume, version, source = fromTrack)
             editionChoice=null
             fromTrack=null
             status=""
@@ -421,6 +420,7 @@ internal class FanqiePage(private val ui: Ui) {
             }
         }
         if(MusicPlayer.shownTrack?.let(F::owns)==true)button(x,bottom,90f,"正文跟读"){reading=true}
+        if (w >= 360f) button(x + 96, bottom, 90f, "续听队列", ::replay)
         if(limit>0){
             button(x+w-166,bottom,80f,"上一栏"){scroll(-1)}
             button(x+w-80,bottom,80f,"下一栏"){scroll(1)}
@@ -464,13 +464,13 @@ internal class FanqiePage(private val ui: Ui) {
                     val source=fromTrack
                     if(source==null)guard { F.recordDirectory(targetBook.id,chapters,true) }
                     else if(chapters.isNotEmpty()){
-                        fromTrack=null
                         val resumeId=F.versionMark(targetBook,version).getOrNull(1)
                         val savedIndex=chapters.indexOfFirst { it.id==resumeId }
                         val exact=if(savedIndex>=0)savedIndex else F.matchedIndex(chapters,source.name)
                         if(exact>=0 && MusicPlayer.current===source){
                             play(exact,savedIndex>=0)
                         }else{
+                            if (MusicPlayer.current !== source) fromTrack = null
                             val candidate=if(exact>=0)exact else F.suggestion(chapters,source.name)
                             locate=false
                             offset=candidate.coerceAtLeast(0)

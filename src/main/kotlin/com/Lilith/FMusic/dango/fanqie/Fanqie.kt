@@ -1,6 +1,8 @@
 package com.Lilith.FMusic.dango.fanqie
 
 import com.Lilith.FMusic.dango.music.*
+import com.Lilith.FMusic.dango.fanqie.ChapterCache.Audio
+import com.Lilith.FMusic.dango.fanqie.ChapterCache.read as cached
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
@@ -27,6 +29,26 @@ internal object Fanqie : MusicSourceApi {
         if (file.isFile) file.inputStream().use { load(it) }
     }
     private val shelf by lazy { read(shelfFile) }
+    private val progressKeys = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        HashMap<String, String>().also { keys ->
+            synchronized(shelf) {
+                for (key in shelf.stringPropertyNames()) {
+                    val id = key.substringBefore(' ')
+                    if (digits.matches(id)) keys[id] = key
+                }
+            }
+        }
+    }
+    private val shelfWriter = lazy {
+        ShelfWriter(shelf, shelfFile) { changes ->
+            if (changes.keys.any { !settings.containsKey("addedAt.$it") }) update {
+                for ((book, time) in changes) putIfAbsent("addedAt.$book", time.toString())
+            }
+        }
+    }
+    fun flushShelf() {
+        if (shelfWriter.isInitialized()) shelfWriter.value.flush()
+    }
     private val art by lazy { runCatching { read(cache.resolve("covers.properties")) }.getOrDefault(Properties()) }
     data class Tone(val key:String, val label:String, val tag:String)
     private val local = listOf(Tone("Huihui","慧慧","离线朗读"), Tone("Yaoyao","瑶瑶","离线朗读"), Tone("Kangkang","康康","离线朗读"))
@@ -414,7 +436,7 @@ internal object Fanqie : MusicSourceApi {
 
     fun owns(t: NeteaseTrack) = t.id < 0 && t.nativeId.substringBefore('-') == "fanqie:"+(-t.id)
     @Volatile var notice = ""
-    private val synthesisLock = Any()
+    private val maintenanceLock = Any()
     @Volatile private var transfer: Pair<String,String>? = null
     fun progress(track:NeteaseTrack): String = transfer?.takeIf { it.first == track.key }?.second ?: "加载中…"
 
@@ -429,13 +451,13 @@ internal object Fanqie : MusicSourceApi {
                 shelf.stringPropertyNames().filter { it.startsWith("@${b.id}.") }.forEach { ids+=it.substringAfter('.') }
                 menus[b.id]?.filter { humanKey.matches(it.key) }?.forEach { ids+=it.key.drop(4) }
                 val chapters=ids.flatMap { catalog(it) }.mapTo(hashSetOf()) { it.id }
-                synchronized(synthesisLock){
+                synchronized(maintenanceLock){
                     var deleted=0
                     var failed=0
                     cache.listFiles().orEmpty().filter { file ->
                         file.isFile && audioName.matches(file.name) && !Files.isSymbolicLink(file.toPath()) &&
                         file.nameWithoutExtension.substringBefore('-') in chapters
-                    }.forEach { if(it.delete())deleted++ else failed++ }
+                    }.forEach { if(ChapterCache.delete(it))deleted++ else failed++ }
                     refreshCache()
                     notice="已清理本书 $deleted 个音频文件"+if(failed>0)"，$failed 个失败" else ""
                 }
@@ -447,7 +469,7 @@ internal object Fanqie : MusicSourceApi {
     }
     @Volatile private var cachedIds=emptySet<String>()
     fun hasCache(id:String)=id in cachedIds
-    private fun refreshCache(clear:Boolean=false) = synchronized(synthesisLock) {
+    private fun refreshCache(clear:Boolean=false) = synchronized(maintenanceLock) {
         val files = cache.listFiles { f -> audioName.matches(f.name) && f.isFile && !Files.isSymbolicLink(f.toPath()) }
             ?: return@synchronized
         var size = files.sumOf { it.length() }
@@ -456,7 +478,7 @@ internal object Fanqie : MusicSourceApi {
             for (f in files.sortedBy { it.lastModified() }) {
                 if (size <= limit) break
                 val bytes = f.length()
-                if (f.delete()) size -= bytes
+                if (ChapterCache.delete(f)) size -= bytes
             }
         }
         cachedIds=files.filter { it.length() in 4096..67108864L }
@@ -466,27 +488,33 @@ internal object Fanqie : MusicSourceApi {
     }
     private fun resource(name:String) = javaClass.getResourceAsStream("/fanqie/$name")!!
         .bufferedReader().use { it.readText().removePrefix("\uFEFF") }
-    data class Audio(val bytes:ByteArray,val duration:Long,val fallbackVoice:String?=null)
-    private fun cached(file:File,active:()->Boolean):Audio? {
-        if(!active() || !file.isFile || file.length() !in 4096..67108864L)return null
-        val bytes=file.readBytes()
-        val duration=AudioAnalysis.duration(bytes,active)
-        if(duration<=0 || !active())return null
-        return Audio(bytes,duration)
-    }
-    private fun official(track:NeteaseTrack, book:String, id:String, v:String, active:()->Boolean): Audio? {
+    private fun official(track:NeteaseTrack, book:String, id:String, v:String, active:()->Boolean, background:Boolean): Audio? {
         require(digits.matches(book))
         val file=cache.resolve("$id-$v.mp4")
-        cached(file,active)?.let { return it }
-        cached(cache.resolve("$id-$v.mp3"),active)?.let { return it }
-        if(!active())return null
-        cache.mkdirs()
-        notice="正在加载番茄音轨"
-        ChapterAudio.fetch(book,id,v.removePrefix("Fanqie"),file.toPath(),{active()}) {
-            transfer=track.key to it
+        var downloaded = false
+        val result = ChapterCache.withFile(file) {
+            cached(file, active)?.let { return@withFile it }
+            cached(cache.resolve("$id-$v.mp3"), active)?.let { return@withFile it }
+            if (!active()) return@withFile null
+            cache.mkdirs()
+            if (!background) notice = "正在加载番茄音轨"
+            try {
+                ChapterAudio.fetch(book, id, v.removePrefix("Fanqie"), file.toPath(), { active() }) {
+                    if (!background) transfer = track.key to it
+                }
+                if (!active()) return@withFile null
+                checkNotNull(cached(file, active, fromCache = false)).also { downloaded = true }
+            } finally {
+                if (!background) {
+                    transfer = null
+                    notice = ""
+                }
+            }
         }
-        if(!active())return null
-        return checkNotNull(cached(file,active)).also { refreshCache() }
+        // Do not acquire maintenanceLock while holding the per-file lock. Cache cleanup
+        // takes those locks in the opposite order when deleting chapter files.
+        if (downloaded) refreshCache()
+        return result
     }
 
     private fun synthesize(pb:ProcessBuilder,active:()->Boolean):Boolean {
@@ -525,8 +553,7 @@ internal object Fanqie : MusicSourceApi {
         if (aiKey.matches(requested(t)) || humanKey.matches(requested(t))) audio(t,active,true)
     }
 
-    fun audio(t: NeteaseTrack, active: () -> Boolean) = audio(t,active,false)
-    private fun audio(t: NeteaseTrack, active: () -> Boolean, background:Boolean): Audio? = synchronized(synthesisLock) {
+    fun audio(t: NeteaseTrack, active: () -> Boolean, background: Boolean = false): Audio? {
         val id=(-t.id).toString()
         require(digits.matches(id))
         var v=requested(t)
@@ -534,70 +561,83 @@ internal object Fanqie : MusicSourceApi {
         if(!active())return null
         val remote=aiKey.matches(v) || humanKey.matches(v)
         if(edition(t)!=t.albumId){
-            try { return official(t,edition(t),id,"Fanqie0",active) }
-            finally { transfer=null }
+            return official(t, edition(t), id, "Fanqie0", active, background)
         }
         if(remote){
             try {
                 if(humanKey.matches(v)){
                     val real=v.drop(4)
                     val mapped=match(real,t.name) ?: error("真人版没有对应章节")
-                    return official(t,real,mapped.id,"Fanqie0",active)
+                    return official(t, real, mapped.id, "Fanqie0", active, background)
                 }
-                return official(t,t.albumId,id,v,active)
+                return official(t, t.albumId, id, v, active, background)
             } catch(e:java.util.concurrent.CancellationException){throw e}
             catch(e:Exception){
                 if(background || !active())return null
                 v="Huihui"
-            } finally { transfer=null; notice="" }
+            }
         }
         fun base(key:String)=id+if(key=="Huihui")"" else "-$key"
-        fun existing(key:String)=cached(cache.resolve(base(key)+".wav"),active)
-            ?: cached(cache.resolve(base(key)+".mp3"),active)
+        fun existing(key:String): Audio? {
+            val wave = cache.resolve(base(key) + ".wav")
+            ChapterCache.withFile(wave) { cached(wave, active) }?.let { return it }
+            val mp3 = cache.resolve(base(key) + ".mp3")
+            return ChapterCache.withFile(mp3) { cached(mp3, active) }
+        }
         var audio=existing(v)
         if(audio==null && active()){
             val supported=installed
             if(supported.none { it.key==v }){
                 if(supported.isEmpty()){
                     if(!remote){
-                        notice="未检测到本地语音，尝试在线朗读"
-                        try { return official(t,t.albumId,id,"Fanqie74",active)?.copy(fallbackVoice="Fanqie74") }
-                        finally { transfer=null;notice="" }
+                        return official(t, t.albumId, id, "Fanqie74", active, background)?.copy(fallbackVoice="Fanqie74")
                     }
-                    notice="在线音轨不可用，请切换音色或稍后重试"
-                    error(notice)
+                    error("在线音轨不可用，请切换音色或稍后重试")
                 }
                 v=supported.first().key
                 audio=existing(v)
             }
         }
         if(!active())return null
-        if(audio==null){
-            cache.mkdirs()
-            notice="正在生成朗读音频"
-            transfer=t.key to notice
-            try {
-                if(mac){
-                    if(!macSpeech(id,v,cache.resolve(base(v)+".wav"),active))return null
-                }else{
-                    val script = "\$Item='$id';\$Voice='$v';\$FontMap=@'\n" + resource("fanqie_font.dart") +
-                        "\n'@\n" + resource("voice.ps1")
-                    val encoded = java.util.Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
-                    val pb=ProcessBuilder(checkNotNull(powershell).path,
-                        "-NoProfile","-NonInteractive","-EncodedCommand",encoded)
-                        .directory(root).inheritIO()
-                    pb.environment().putAll(mapOf("TEMP" to root.path,"TMP" to root.path))
-                    if(!synthesize(pb,active))return null
+        val target = cache.resolve(base(v) + ".wav")
+        if (audio == null) {
+            var generated = false
+            audio = ChapterCache.withFile(target) {
+                cached(target, active)?.let { return@withFile it }
+                if (!active()) return@withFile null
+                cache.mkdirs()
+                if (!background) {
+                    notice = "正在生成朗读音频"
+                    transfer = t.key to notice
                 }
-                notice=""
-            } catch(e:Exception){notice="朗读失败，请检查章节和本地语音";throw e}
-            finally { transfer=null }
-            audio=cached(cache.resolve(base(v)+".wav"),active)
-            refreshCache()
+                try {
+                    if(mac){
+                        if(!macSpeech(id,v,target,active))return@withFile null
+                    }else{
+                        val script = "\$Item='$id';\$Voice='$v';\$FontMap=@'\n" + resource("fanqie_font.dart") +
+                            "\n'@\n" + resource("voice.ps1")
+                        val encoded = java.util.Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
+                        val pb=ProcessBuilder(checkNotNull(powershell).path,
+                            "-NoProfile","-NonInteractive","-EncodedCommand",encoded)
+                            .directory(root).inheritIO()
+                        pb.environment().putAll(mapOf("TEMP" to root.path,"TMP" to root.path))
+                        if(!synthesize(pb,active))return@withFile null
+                    }
+                    generated = true
+                    cached(target, active, fromCache = false)
+                } finally {
+                    if (!background) {
+                        transfer = null
+                        notice = ""
+                    }
+                }
+            }
+            // Match official() by scanning only after releasing the chapter file lock.
+            if (generated) refreshCache()
         }
         if(!active())return null
         val result=checkNotNull(audio) { "无法识别章节音频" }
-        if(requested(t)==v)result else result.copy(fallbackVoice=v)
+        return if(requested(t)==v)result else result.copy(fallbackVoice=v)
     }
 
     fun history()=synchronized(shelf) { shelf.stringPropertyNames().filterNot { it.startsWith("@") }.sortedByDescending { shelf.getProperty(it) }.map(::item) }
@@ -681,7 +721,8 @@ internal object Fanqie : MusicSourceApi {
         return if(part=="intro")intro else outro
     }
 
-    fun play(book:Item, chapters:List<Item>, resume:Boolean, version:String=editionFor(book.id), oldQueue:Boolean=false) {
+    fun play(book:Item, chapters:List<Item>, resume:Boolean, version:String=editionFor(book.id),
+             oldQueue:Boolean=false, source:NeteaseTrack?=null) {
         checkpoint()
         val saved=versionMark(book,version)
         val coverUrl = cover(book.id)
@@ -692,20 +733,16 @@ internal object Fanqie : MusicSourceApi {
             NeteaseTrack(-it.id.toLong(),it.name,listOf(book.name.substringBefore(" · ")+" · "+speaker),0L,
                 coverUrl,source=MusicSource.FANQIE,nativeId="fanqie:"+it.id+suffix,mediaId=if(version==book.id)it.id else "edition:$version",albumId=book.id)
         }
+        val ms=saved.getOrNull(2)?.toLongOrNull()
+        val old = saved.getOrNull(3)?.toLongOrNull() ?: 0L
+        val startAt: (() -> Long)? = if (resume && ms != null && ms > 0 && saved.getOrNull(1) == chapters.first().id)
+            ({ if (old > 0) ms * tracks.first().durationMs / old else ms }) else null
+        if (!MusicPlayer.playChapters(tracks, source, startAt)) return
         val tmp=root.resolve("queue.tmp")
         tmp.writeText("#book "+book.line+"\n#edition "+version+"\n"+chapters.joinToString("\n"){it.line})
         Files.move(tmp.toPath(),root.resolve("queue.txt").toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
         playing=book
-
         notice=""
-        val ms=saved.getOrNull(2)?.toLongOrNull()
-        if (resume && ms!=null && saved.getOrNull(1)==chapters.first().id) {
-            val old=saved.getOrNull(3)?.toLongOrNull()?:0L
-            MusicPlayer.playTrackAt(tracks.first(),{
-                if(old>0)ms*tracks.first().durationMs/old else ms
-            },false)
-            MusicPlayer.growQueue(MusicPlayer.queue,tracks)
-        } else MusicPlayer.playQueue(tracks,0)
     }
     private fun queueItem(line:String):Item? {
         if(' ' !in line)return null
@@ -772,28 +809,29 @@ internal object Fanqie : MusicSourceApi {
         val timer=timerLabel
         return speed+"× · "+(if(timer.isEmpty())"" else "$timer · ")+artist
     }
-    @Synchronized fun checkpoint(allowStart:Boolean=false){
-        val t=MusicPlayer.current ?: return
-        if(!owns(t) || MusicPlayer.state !in listOf(MusicPlayer.State.PLAYING,MusicPlayer.State.PAUSED))return
-        val book=playing?.takeIf{ it.id == t.albumId } ?: history().firstOrNull{it.id==t.albumId} ?: return
-        val ms=MusicPlayer.positionMs
-        if((ms<=0 && !allowStart) || MusicPlayer.current !== t)return
-        val pos=" ${-t.id} $ms ${t.durationMs} ${t.name}"
-        if(shelf.getProperty(book.line,"").endsWith(pos))return
-        val tmp=root.resolve("shelf-native.tmp")
-        val copy=Properties().apply{putAll(shelf)}
-        copy.stringPropertyNames().filter{it.startsWith(book.id+" ")}.forEach{copy.remove(it)}
-        val record=System.currentTimeMillis().toString()+pos
-        if(!settings.containsKey("addedAt."+book.id))update { setProperty("addedAt."+book.id,System.currentTimeMillis().toString()) }
-        val version=edition(t)
-        if(!shelf.containsKey("@last."+book.id))mark(book).takeIf { it.isNotEmpty() }?.let {
-            copy.setProperty("@${book.id}.${book.id}",it.joinToString(" "))
+    fun checkpoint(allowStart: Boolean = false) = synchronized(MusicPlayer) {
+        val t = MusicPlayer.current ?: return
+        if (!owns(t) || (MusicPlayer.state != MusicPlayer.State.PLAYING && MusicPlayer.state != MusicPlayer.State.PAUSED)) return
+        val ms = MusicPlayer.positionMs
+        if (ms <= 0 && !allowStart) return
+        val book = playing?.takeIf { it.id == t.albumId }
+            ?: Item(t.albumId, t.artists.firstOrNull()?.substringBeforeLast(" · ") ?: t.albumId)
+        val version = edition(t)
+        val pos = " ${-t.id} $ms ${t.durationMs} ${t.name}"
+        val now = System.currentTimeMillis()
+        synchronized(shelf) {
+            if (shelf.getProperty("@last." + book.id) == version && shelf.getProperty(book.line, "").endsWith(pos)) return
+            if (!shelf.containsKey("@last." + book.id)) mark(book).takeIf { it.isNotEmpty() }?.let {
+                if (version != book.id || shelf.getProperty("@${book.id}.${book.id}") == null)
+                    shelf.setProperty("@${book.id}.${book.id}", it.joinToString(" "))
+            }
+            progressKeys.value.remove(book.id)?.takeIf { it != book.line }?.let(shelf::remove)
+            progressKeys.value[book.id] = book.line
+            val record = now.toString() + pos
+            shelf.setProperty("@last." + book.id, version)
+            shelf.setProperty("@${book.id}.$version", record)
+            shelf.setProperty(book.line, record)
         }
-        copy.setProperty("@last."+book.id,version)
-        copy.setProperty("@${book.id}.$version",record)
-        copy.setProperty(book.line,record)
-        tmp.outputStream().use{copy.store(it,null)}
-        Files.move(tmp.toPath(),shelfFile.toPath(),ATOMIC_MOVE,REPLACE_EXISTING)
-        synchronized(shelf){ shelf.clear(); shelf.putAll(copy) }
+        shelfWriter.value.changed(book.id, now)
     }
 }

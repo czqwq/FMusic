@@ -13,5 +13,9 @@ It bundles the following third-party works, each under its own license (full tex
 - ZXing core                   Apache License 2.0          ZXing-Apache-2.0.txt
 - JOrbis (including Jogg)       GNU LGPL 2.0 or later       JOrbis-LGPL-2.1.txt
 - JLayer                       GNU LGPL 2.1                JLayer-LGPL-2.1.txt
+- Concentus 1.0.0              BSD 3-Clause                Concentus.txt
+  MP4 Opus decoding uses com.plasmoverse:concentus (https://github.com/lostromb/concentus).
+- FanqieReader                                            FanqieReader.txt
+  Fanqie chapter audio handling and font mapping are adapted from https://github.com/YLuzew/FanqieReader.
 
 The Kotlin standard library is also bundled (Apache License 2.0, same text as ZXing-Apache-2.0.txt).

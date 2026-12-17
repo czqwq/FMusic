@@ -12,11 +12,8 @@ import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import net.minecraft.util.StatCollector;
-
 import org.apache.logging.log4j.LogManager;
 
-import com.Lilith.FMusic.client.core.FMusicLog;
 import com.Lilith.FMusic.client.core.player.decoder.m4a.mp4.MP4InputStream;
 import com.Lilith.FMusic.client.core.player.decoder.m4a.mp4.boxes.Box;
 import com.Lilith.FMusic.client.core.player.decoder.m4a.mp4.boxes.BoxTypes;
@@ -420,12 +417,14 @@ public abstract class Track {
         int high = frames.size();
         while (low < high) {
             int middle = (low + high) >>> 1;
-            if (frames.get(middle).getTime() <= timestamp) low = middle + 1;
+            if (frames.get(middle)
+                .getTime() <= timestamp) low = middle + 1;
             else high = middle;
         }
         int containing = Math.max(0, low - 1);
         currentFrame = Math.max(0, containing - prerollFrames);
-        return frames.get(currentFrame).getTime();
+        return frames.get(currentFrame)
+            .getTime();
     }
 
     public double getDuration() {

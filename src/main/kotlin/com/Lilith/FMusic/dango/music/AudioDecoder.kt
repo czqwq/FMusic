@@ -168,14 +168,15 @@ private class ChapterOpus(bytes: ByteArray) : AudioDecoder {
     private var index = 0
     private var target = track.preSkip
 
-    override fun skipTo(ms: Long, active: () -> Boolean): Float {
+    override fun positionAt(ms: Long, active: () -> Boolean): AudioDecoder.Position {
         target = track.preSkip + ms.coerceIn(0L, track.samples / 48L).toInt() * 48
         // Warm up Opus prediction with 80 ms before the seek point.
         index = track.packetAt((target - 3840).coerceAtLeast(0))
         while (index < track.count() && track.start(index + 1) <= target && active()) {
             track.decode(decoder, index++, pcm)
         }
-        return (target - track.preSkip) / 48f
+        if (!active()) throw java.util.concurrent.CancellationException()
+        return AudioDecoder.Position((target - track.preSkip) / 48f, read())
     }
 
     override fun read(): AudioDecoder.Frame? {
@@ -215,9 +216,11 @@ internal class SpeechWave(bytes: ByteArray) : AudioDecoder {
         shorts.get(pcm, 0, n / 2)
         return AudioDecoder.Frame(pcm, n / 2, rate, channels)
     }
-    override fun skipTo(ms: Long, active: () -> Boolean): Float {
-        val frames = ms.coerceIn(0, durationMs) * rate / 1000
-        return input.skip(frames * format.frameSize) * 1000f / format.frameSize / rate
+    override fun positionAt(ms: Long, active: () -> Boolean): AudioDecoder.Position {
+        if (!active()) throw java.util.concurrent.CancellationException()
+        val frames = ((ms.coerceIn(0, durationMs) * rate + 999) / 1000).coerceAtMost(input.frameLength)
+        val skipped = input.skip(frames * format.frameSize)
+        return AudioDecoder.Position(skipped * 1000f / format.frameSize / rate, read())
     }
     override fun close() = input.close()
 }
