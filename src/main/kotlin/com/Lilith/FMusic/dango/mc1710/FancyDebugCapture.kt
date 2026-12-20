@@ -54,7 +54,10 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
         DEBUG_UNLOCKED, DEBUG_MODE, WALL_CONCAVE, WALL_CONVEX, FREECAM_RETURN, COCKPIT_SOLID, COCKPIT_GLASS,
         MODERN_HOME(Page.HOME), MODERN_FAVORITES(Page.PLAYLIST), MODERN_FAVORITES_UPDATED(Page.PLAYLIST),
         MODERN_LYRICS_PAUSED(Page.LYRICS), MODERN_LYRICS_PLAYING(Page.LYRICS), MODERN_SETTINGS(Page.SETTINGS),
-        MODERN_LEGACY_GLASS(Page.SETTINGS), MODERN_GRAYSCALE(Page.SETTINGS), MODERN_RESTORED(Page.SETTINGS),
+        MODERN_SETTINGS_MID(Page.SETTINGS), MODERN_SETTINGS_DIM(Page.SETTINGS),
+        MODERN_DARK(Page.SETTINGS), MODERN_LEGACY_GLASS(Page.SETTINGS), MODERN_GRAYSCALE(Page.SETTINGS),
+        MODERN_RESTORED(Page.SETTINGS), MODERN_SETTINGS_FULL(Page.SETTINGS), MODERN_LIGHT_DIM(Page.HOME),
+        MODERN_SEARCH(Page.HOME), MODERN_SEARCH_EDITED(Page.HOME),
     }
 
     private data class Wall(val x: Int, val y: Int, val z: Int, val concave: Boolean)
@@ -77,6 +80,7 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
     }
     private val playerModule get() = FancyMusic.instance.moduleManager.get(NeteaseMusicModule::class.java)
     private var originalAppearance: PlayerAppearance? = null
+    private var originalLightBrightness: Float? = null
     private var pausedRecord: BufferedImage? = null
     private val results = mutableListOf("page\tstatus\twidth\theight\tfile")
     private var startedAt = 0L
@@ -114,7 +118,9 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
                 if (!LegacyPlatform.inMainMenu) return
                 if (modernOnly) {
                     originalAppearance = playerModule.appearance
+                    originalLightBrightness = playerModule.lightBackgroundBrightness.value
                     playerModule.appearance = PlayerAppearance.MODERN
+                    playerModule.lightBackgroundBrightness.setValue(1f)
                     sample.modern = ModernCaptureCatalog().also { it.seedCovers() }
                 }
                 screen = LegacyMusicScreen(mc.currentScreen).also {
@@ -188,9 +194,29 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
             Shot.MODERN_FAVORITES_UPDATED -> catalog.updatedFavorites = true
             Shot.MODERN_LYRICS_PLAYING -> catalog.playing = true
             Shot.MODERN_SETTINGS -> screen.captureAppearanceSettings()
+            Shot.MODERN_SETTINGS_MID -> screen.captureBrightness(0.5f)
+            Shot.MODERN_SETTINGS_DIM -> screen.captureBrightness(0f)
+            Shot.MODERN_SETTINGS_FULL -> screen.captureBrightness(1f)
+            Shot.MODERN_DARK -> screen.captureChooseAppearance(PlayerAppearance.DARK)
             Shot.MODERN_LEGACY_GLASS -> screen.captureChooseAppearance(PlayerAppearance.GLASS)
             Shot.MODERN_GRAYSCALE -> screen.captureChooseAppearance(PlayerAppearance.GRAYSCALE)
             Shot.MODERN_RESTORED -> screen.captureChooseAppearance(PlayerAppearance.MODERN)
+            Shot.MODERN_LIGHT_DIM -> playerModule.lightBackgroundBrightness.setValue(0.5f)
+            Shot.MODERN_SEARCH -> {
+                screen.captureSearchClick("")
+                screen.captureText("A音乐B")
+                check(screen.capturedSearch == "A音乐B") { "Search did not accept mixed text" }
+            }
+            Shot.MODERN_SEARCH_EDITED -> {
+                screen.captureSearchClick("A音")
+                screen.captureText("🎵")
+                check(screen.capturedSearch == "A音🎵乐B") { "Search click missed the character boundary" }
+                screen.captureDebugKey(Keys.LEFT)
+                screen.captureDebugKey(Keys.DELETE)
+                screen.captureDebugKey(Keys.RIGHT)
+                screen.captureText("FM")
+                check(screen.capturedSearch == "A音乐FMB") { "Search cursor did not move by code point" }
+            }
             else -> Unit
         }
     }
@@ -223,8 +249,19 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
                 }
                 check(changed > 20) { "The tonearm did not move when playback began" }
             }
+            Shot.MODERN_SETTINGS, Shot.MODERN_SETTINGS_FULL -> checkSettingsBrightness(image, sampleColor, 1f)
+            Shot.MODERN_SETTINGS_MID -> checkSettingsBrightness(image, sampleColor, 0.75f)
+            Shot.MODERN_SETTINGS_DIM, Shot.MODERN_RESTORED -> checkSettingsBrightness(image, sampleColor, 0.5f)
+            Shot.MODERN_DARK -> {
+                check(playerModule.appearance == PlayerAppearance.DARK)
+                check(sampleColor.red < 115 && sampleColor.green < 125 && sampleColor.blue < 130) {
+                    "Dark appearance did not match the record-page background brightness: $sampleColor"
+                }
+            }
             Shot.MODERN_LEGACY_GLASS -> check(playerModule.appearance == PlayerAppearance.GLASS)
-            Shot.MODERN_RESTORED -> check(playerModule.appearance == PlayerAppearance.MODERN && sampleColor.red > 228)
+            Shot.MODERN_LIGHT_DIM -> check(sampleColor.red in 100..155 && kotlin.math.abs(sampleColor.red - sampleColor.blue) < 15) {
+                "Light background brightness did not dim the background: $sampleColor"
+            }
             Shot.MODERN_GRAYSCALE -> {
                 check(playerModule.appearance == PlayerAppearance.GRAYSCALE)
                 val corner = Color(image.getRGB(4, 4))
@@ -233,6 +270,23 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
                 }
             }
             else -> Unit
+        }
+    }
+
+    private fun checkSettingsBrightness(image: BufferedImage, background: Color, brightness: Float) {
+        check(playerModule.appearance == PlayerAppearance.MODERN)
+        check(playerModule.lightBackgroundBrightness.value == brightness) {
+            "Brightness slider expected $brightness, got ${playerModule.lightBackgroundBrightness.value}"
+        }
+        val (x, y) = checkNotNull(screen).captureBrightnessPanelPoint()
+        val panel = Color(image.getRGB(x, y))
+        val footer = Color(image.getRGB(image.width / 4, image.height - 8))
+        fun matches(color: Color, red: Int, green: Int, blue: Int) =
+            kotlin.math.abs(color.red - red * brightness) <= 3 &&
+                kotlin.math.abs(color.green - green * brightness) <= 3 &&
+                kotlin.math.abs(color.blue - blue * brightness) <= 3
+        check(matches(background, 245, 247, 250) && matches(panel, 255, 255, 255) && matches(footer, 255, 255, 255)) {
+            "Inconsistent brightness at $brightness: background=$background panel=$panel footer=$footer"
         }
     }
 
@@ -537,6 +591,7 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
         finished = true
         if (audioOnly) screen?.restoreAudioCapture()
         originalAppearance?.let { playerModule.appearance = it }
+        originalLightBrightness?.let { playerModule.lightBackgroundBrightness.setValue(it) }
         try {
             Files.write(destination.resolve("capture.tsv"), results, StandardCharsets.UTF_8)
             FancyLogger.info("[FMUSIC-CAPTURE] Report: {}", destination.resolve("capture.tsv"))

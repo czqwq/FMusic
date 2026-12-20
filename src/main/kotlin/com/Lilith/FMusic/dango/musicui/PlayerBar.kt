@@ -107,7 +107,7 @@ internal class PlayerBar(private val screen: MusicScreen, private val module: Ne
             ui.tip(coverBox,I18n.text("Read along"),above=true)
         } else if (t != null) {
             ui.hits += coverBox to { screen.toggleLyricsPage() }
-            ui.tip(coverBox, I18n.text(if (ui.darkPlayer) "Back" else "Open lyrics"), above = true)
+            ui.tip(coverBox, I18n.text(if (ui.lyricsScreen) "Back" else "Open lyrics"), above = true)
         }
         val infoX = coverBox.right + 12f
         // 窗口窄时歌名区跟着缩短，别压到中间的按钮上（红心也要留位置）

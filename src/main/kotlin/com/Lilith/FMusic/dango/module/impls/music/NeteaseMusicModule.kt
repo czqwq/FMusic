@@ -56,6 +56,9 @@ class NeteaseMusicModule : Module() {
     @ModuleValue("Player appearance", "Change the player layout and background")
     private val playerAppearance = IntValue(0, PlayerAppearance.entries.lastIndex, PlayerAppearance.MODERN.ordinal)
 
+    @ModuleValue("Light background brightness", "Brightness of the light player background")
+    internal val lightBackgroundBrightness = FloatValue(0.5f, 1f, 1f, 2)
+
     internal var appearance: PlayerAppearance
         get() = PlayerAppearance.entries[playerAppearance.value]
         set(value) = playerAppearance.setValue(value.ordinal)

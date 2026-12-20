@@ -71,7 +71,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     private val audioDropdownHits = mutableListOf<LayoutBounds>()
 
     /** 显示成百分比的选项 */
-    private val percentKeys = setOf("volume", "envStrength", "glowRadius", "posX", "posY", "cockpitTint", "cockpitX", "cockpitY")
+    private val percentKeys = setOf("volume", "envStrength", "glowRadius", "posX", "posY", "cockpitTint", "cockpitX", "cockpitY", "lightBackgroundBrightness")
 
     private val tabs: List<List<Group>> by lazy { buildSettings() }
     private val audioModeSetting: IntValue by lazy { fieldsOf(module).getValue("audioOutput").second as IntValue }
@@ -79,6 +79,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     private var captureAudioMode: Int? = null
     private var captureLanguage: Int? = null
     val captureAppearanceButtons = mutableMapOf<PlayerAppearance, LayoutBounds>()
+    var captureBrightnessTrack: LayoutBounds? = null
+        private set
     private val shownAudioMode: Int get() = captureAudioMode ?: audioModeSetting.value
     private val tabLabels = listOf("Lyrics", "Music & HUD")
     private var searchText = ""
@@ -160,6 +162,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     }
 
     fun beginFrame() {
+        captureBrightnessTrack = null
         pickerHits.clear()
         keyButtons.clear()
         keyResetButtons.clear()
@@ -337,6 +340,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             deps = mapOf("envRain" to "envAudio", "envStrength" to "envAudio", "envRays" to "envAudio", "systemMediaOffset" to "systemMedia"),
             fmts = mapOf(
                 "volume" to ::percent,
+                "lightBackgroundBrightness" to ::percent,
                 "envStrength" to ::percent,
                 "systemMediaOffset" to { v: Any -> "${(v as IntValue).value} ms" },
                 "audioBuffer" to { v: Any -> "${(v as FloatValue).value.roundToInt()} ms" },
@@ -357,7 +361,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val otherPlayers = player.take(listOf("systemMedia", "systemMediaOffset"))
             .takeIf { com.Lilith.FMusic.dango.music.SystemMedia.supported }
         val music = listOf(
-            Group("Player", "Playback", player.m, false, player.take(listOf("playerAppearance", "volume", "normalize", "audioQuality", "neteaseQuality", "audioOutput", "audioDevice", "language"))),
+            Group("Player", "Playback", player.m, false, player.take(listOf("playerAppearance", "lightBackgroundBrightness", "volume", "normalize", "audioQuality", "neteaseQuality", "audioOutput", "audioDevice", "language"))),
             Group("Playback continuity", "Resume, prefetch and buffering", player.m, false, player.take(listOf("resumeSession", "prefetchNext", "audioBuffer"))),
             Group("Audio cache", "Disk storage", player.m, false, cacheSettings),
             Group("Credential storage", "Login data", player.m, false, player.take(listOf("credentialsInConfig"))),
@@ -510,7 +514,9 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     }
 
     internal fun captureAppearanceSettings() {
-        updateSearch(I18n.text("Player appearance"))
+        clearSearch()
+        ScreenState.settingsTab = 1
+        resetScroll()
     }
 
     internal fun captureAudioDropdown(mode: Int, english: Boolean, device: Boolean) {
@@ -754,6 +760,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     private fun rowHeight(row: Row): Float = when {
         row.ctl == Ctl.CACHE -> cacheRowH
+        row.ctl == Ctl.APPEARANCE -> 64f
         row.ctl == Ctl.AUDIO_MODE || row.ctl == Ctl.AUDIO_DEVICE -> 64f
         row.key == "credentialsInConfig" -> 72f
         else -> rowH
@@ -988,11 +995,16 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             Ctl.FONT -> drawFontPicker(r.value as FontChoice, clip, cx, cy)
             Ctl.AUDIO_MODE, Ctl.AUDIO_DEVICE -> Unit
             Ctl.APPEARANCE -> {
+                // 四种外观按两行排，避免长标签在单个行里被挤窄
                 val modes = PlayerAppearance.entries
                 val gap = 4f
-                val width = (ctlW - gap * (modes.size - 1)) / modes.size
-                for (mode in modes) {
-                    val box = LayoutBounds(cx + mode.ordinal * (width + gap), cy - 12f, width, 24f)
+                val cols = 2
+                val width = (ctlW - gap * (cols - 1)) / cols
+                val rows = (modes.size + cols - 1) / cols
+                val top = cy - (rows * 24f + (rows - 1) * gap) / 2f
+                for ((index, mode) in modes.withIndex()) {
+                    val box = LayoutBounds(cx + (index % cols) * (width + gap), top + (index / cols) * (24f + gap),
+                        width, 24f)
                     val selected = module.appearance == mode
                     val fill = when {
                         selected -> RED
@@ -1252,6 +1264,9 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     private fun drawSlider(b: LayoutBounds, r: Row, clip: LayoutBounds, cx: Float, cy: Float) {
         val ctx = ui.ctx
         val track = LayoutBounds(cx + 2f, cy - 2f, 108f, 4f)
+        if (screen.captureSample?.modern != null && r.value === module.lightBackgroundBrightness) {
+            captureBrightnessTrack = track
+        }
         val p = when (val v = r.value) {
             is IntValue -> v.normalize()
             is FloatValue -> v.normalize()

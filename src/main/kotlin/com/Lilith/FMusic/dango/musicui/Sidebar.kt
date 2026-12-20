@@ -22,6 +22,7 @@ import com.Lilith.FMusic.dango.ui.ShapeStyle
 import com.Lilith.FMusic.dango.ui.Theme
 import com.Lilith.FMusic.dango.utils.Color
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -34,9 +35,22 @@ internal class Sidebar(private val screen: MusicScreen) {
 
     // 搜索框
     var searchText = ""
+        private set
+    private var pendingHighSurrogate: Char? = null
     var searchFocused = false
+        set(value) {
+            field = value
+            pendingHighSurrogate = null
+        }
+    /** 输入光标在 searchText 里的位置（0..length） */
+    var searchCursor = 0
+        private set
     var searchRect = LayoutBounds()
         private set
+
+    // 本帧画出来的那段文字：鼠标点进来时按它把点击位置换算回字符下标
+    private var searchTextLeft = 0f
+    private var searchView = SearchView("", 0, 0f, 0, 0, 0f)
 
     // 歌单列表：滚动目标（行）和平滑后的当前位置
     var listArea = LayoutBounds()
@@ -343,22 +357,85 @@ internal class Sidebar(private val screen: MusicScreen) {
         val my = box.y + box.height / 2f
         ctx.drawShape(LayoutBounds(x + 11f, my - 6f, 9f, 9f), ShapeStyle(Color.TRANSPARENT, 4.5f, 1.4f, icon))
         ctx.drawShape(LayoutBounds(x + 18.5f, my + 2f, 4.5f, 1.6f), ShapeStyle(icon, 0.8f))
-        val caret = if (searchFocused && caretVisible()) "|" else ""
-        val maxW = bounds.width - 40f
+        val textX = x + 30f
+        val maxW = (bounds.width - 40f).coerceAtLeast(4f)
+        searchTextLeft = textX
+        searchView = searchWindow(maxW)
         if (searchText.isEmpty()) {
             val fade = (1f - fc * 1.3f).coerceIn(0f, 1f)
             if (fade > 0.01f) {
                 val ph = ui.trim(I18n.text("Search songs..."), maxW - 12f * fc, 12f)
-                ui.text(ph, x + 30f + 12f * fc, my - 6f, 12f, ui.colors.tertiary.copy(a = ui.colors.tertiary.a * fade))
+                ui.text(ph, textX + 12f * fc, my - 6f, 12f, ui.colors.tertiary.copy(a = ui.colors.tertiary.a * fade))
             }
-            if (caret.isNotEmpty()) ui.text(caret, x + 30f, my - 6f, 12f, ui.colors.text)
         } else {
-            ui.text(ui.mt.tail(searchText + caret, maxW, 12f), x + 30f, my - 6f, 12f, ui.colors.text)
+            ui.text(searchView.visible, textX, my - 6f, 12f, ui.colors.text)
         }
+        if (searchFocused && caretVisible()) ui.text("|", textX + searchView.caretX, my - 6f, 12f, ui.colors.text)
         ui.hits += searchRect to {
             if (!searchFocused) searchPress.v -= 6f
             searchFocused = true
+            searchCursor = searchCursorAt(ui.mx.toFloat())
         }
+    }
+
+    private class SearchView(
+        val text: String, val caret: Int, val width: Float,
+        val start: Int, val end: Int, val caretX: Float,
+    ) {
+        val visible = text.substring(start, end)
+    }
+
+    /** 光标在可见范围内时保留文字位置。失焦时显示末尾，删除文字或窗口变宽时向左补齐。 */
+    private fun searchWindow(maxW: Float): SearchView {
+        val text = searchText
+        val caret = if (searchFocused) searchCursor else text.length
+        val width = (maxW - ui.width("|", 12f)).coerceAtLeast(0f)
+        val last = searchView
+        if (last.text == text && last.caret == caret && last.width == width) return last
+
+        var start = min(last.start, caret)
+        if (start in 1 until text.length && text[start].isLowSurrogate()) start--
+        while (start < caret && ui.width(text.substring(start, caret), 12f) > width) {
+            start = nextCursor(text, start)
+        }
+        var end = text.length
+        if (ui.width(text.substring(start), 12f) <= width) {
+            while (start > 0) {
+                val prev = prevCursor(text, start)
+                if (ui.width(text.substring(prev), 12f) > width) break
+                start = prev
+            }
+        } else {
+            end = caret
+            while (end < text.length) {
+                val next = nextCursor(text, end)
+                if (ui.width(text.substring(start, next), 12f) > width) break
+                end = next
+            }
+        }
+        return SearchView(text, caret, width, start, end, ui.width(text.substring(start, caret), 12f))
+    }
+
+    /** 鼠标点击搜索框时，按当前显示的文字范围找最近的字符边界。 */
+    private fun searchCursorAt(clickX: Float): Int {
+        val text = searchText
+        if (text.isEmpty()) return 0
+        val from = searchView.start.coerceIn(0, text.length)
+        val to = searchView.end.coerceIn(from, text.length)
+        if (clickX <= searchTextLeft) return from
+        val local = clickX - searchTextLeft
+        var best = from
+        var bestDist = local
+        var i = from
+        while (i < to) {
+            i = text.offsetByCodePoints(i, 1)
+            val dist = abs(ui.width(text.substring(from, i), 12f) - local)
+            if (dist < bestDist || (dist == bestDist && i > best)) {
+                best = i
+                bestDist = dist
+            }
+        }
+        return best
     }
 
     /** 设置按钮：点一下先缩一下再弹回来，选中的红色渐入渐出（点击区域固定，动画只改画出来的样子） */
@@ -602,6 +679,19 @@ internal class Sidebar(private val screen: MusicScreen) {
         }
     }
 
+    fun clearSearch() {
+        searchText = ""
+        searchCursor = 0
+        pendingHighSurrogate = null
+    }
+
+    /** Ctrl+F 聚焦搜索框时把光标放到末尾。 */
+    fun focusSearch() {
+        if (!searchFocused) searchPress.v -= 6f
+        searchFocused = true
+        searchCursor = searchText.length
+    }
+
     /** 搜索框有焦点时的按键；返回 true 表示按键被吃掉了 */
     fun keyTyped(typedChar: Char, keyCode: Int): Boolean {
         if (menuOpen && keyCode == Keys.ESCAPE) {
@@ -609,21 +699,72 @@ internal class Sidebar(private val screen: MusicScreen) {
             return true
         }
         if (!searchFocused) return false
+        // 输入法把一个补充字符分成两个 Char 事件。只插入完整的代理对。
+        val high = pendingHighSurrogate
+        pendingHighSurrogate = null
         when {
             keyCode == Keys.ESCAPE -> searchFocused = false
             keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> {
                 searchPress.v -= 6f
                 screen.doSearch()
             }
-            keyCode == Keys.BACK -> if (searchText.isNotEmpty()) searchText = searchText.dropLast(1)
+            keyCode == Keys.LEFT -> searchCursor = prevCursor(searchText, searchCursor)
+            keyCode == Keys.RIGHT -> searchCursor = nextCursor(searchText, searchCursor)
+            keyCode == Keys.HOME -> searchCursor = 0
+            keyCode == Keys.END -> searchCursor = searchText.length
+            keyCode == Keys.BACK -> deleteBeforeSearchCursor()
+            keyCode == Keys.DELETE -> deleteAfterSearchCursor()
             FancyClient.platform.ctrlDown && keyCode == Keys.V -> {
                 // 游戏里打不了中文时，可以复制后粘贴进来
                 val clip = FancyClient.platform.clipboard.replace(Regex("[\\r\\n]"), " ")
-                searchText = (searchText + clip).take(80)
+                insertSearchText(clip)
             }
-            FancyClient.platform.ctrlDown && keyCode == Keys.A -> searchText = ""
-            Keys.isAllowedChar(typedChar) -> searchText = (searchText + typedChar).take(80)
+            FancyClient.platform.ctrlDown && keyCode == Keys.A -> clearSearch()
+            !FancyClient.platform.ctrlDown && Keys.isAllowedChar(typedChar) -> when {
+                typedChar.isHighSurrogate() -> pendingHighSurrogate = typedChar
+                typedChar.isLowSurrogate() -> if (high != null) insertSearchText("$high$typedChar")
+                else -> insertSearchText(typedChar.toString())
+            }
         }
         return true
+    }
+
+    private fun prevCursor(text: String, index: Int): Int {
+        val safe = index.coerceIn(0, text.length)
+        return if (safe == 0) 0 else text.offsetByCodePoints(safe, -1)
+    }
+
+    private fun nextCursor(text: String, index: Int): Int {
+        val safe = index.coerceIn(0, text.length)
+        return if (safe == text.length) text.length else text.offsetByCodePoints(safe, 1)
+    }
+
+    private fun deleteBeforeSearchCursor() {
+        val end = searchCursor.coerceIn(0, searchText.length)
+        if (end <= 0) return
+        val start = searchText.offsetByCodePoints(end, -1)
+        searchText = searchText.removeRange(start, end)
+        searchCursor = start
+    }
+
+    private fun deleteAfterSearchCursor() {
+        val start = searchCursor.coerceIn(0, searchText.length)
+        if (start >= searchText.length) return
+        val end = searchText.offsetByCodePoints(start, 1)
+        searchText = searchText.removeRange(start, end)
+        searchCursor = start
+    }
+
+    private fun insertSearchText(value: String) {
+        if (value.isEmpty()) return
+        val cursor = searchCursor.coerceIn(0, searchText.length)
+        val room = 80 - searchText.length
+        if (room <= 0) return
+        var insert = value.take(room)
+        // 不要从代理对中间截断（emoji 等）
+        if (insert.isNotEmpty() && insert.last().isHighSurrogate()) insert = insert.dropLast(1)
+        if (insert.isEmpty()) return
+        searchText = searchText.substring(0, cursor) + insert + searchText.substring(cursor)
+        searchCursor = cursor + insert.length
     }
 }

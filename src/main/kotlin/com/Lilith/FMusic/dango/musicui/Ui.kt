@@ -42,6 +42,8 @@ internal class Ui(
     var colors = PlayerPalette.CLASSIC
     val modern: Boolean get() = colors !== PlayerPalette.CLASSIC
     val darkPlayer: Boolean get() = colors === PlayerPalette.DARK
+    /** 现代布局正在显示唱片/歌词全屏页；经典外观的歌词页仍保留侧栏。 */
+    val lyricsScreen: Boolean get() = modern && ScreenState.page == Page.LYRICS
 
     /** 界面缩放：按 1280×800 的逻辑分辨率画，再整体缩放到窗口 */
     var scale = 1f

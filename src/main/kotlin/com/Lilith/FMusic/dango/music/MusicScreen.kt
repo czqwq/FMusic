@@ -60,18 +60,29 @@ class MusicScreen(
     internal fun captureCredentialStorage() = settings.captureCredentialStorage()
     internal fun captureAppearanceSettings() = settings.captureAppearanceSettings()
     internal fun captureChooseAppearance(mode: PlayerAppearance) {
-        val box = settings.captureAppearanceButtons.getValue(mode)
+        captureClick(settings.captureAppearanceButtons.getValue(mode))
+        check(module.appearance == mode) { "Appearance control did not select ${mode.label}" }
+    }
+    internal fun captureBrightness(fraction: Float) {
+        captureClick(checkNotNull(settings.captureBrightnessTrack), fraction)
+        settings.stopDrag()
+    }
+    internal fun captureBrightnessPanelPoint(): Pair<Int, Int> {
+        val track = checkNotNull(settings.captureBrightnessTrack)
+        // 滑轨上方的留白，避开滑块、文字和分隔线。
+        return ((track.x + track.width / 2f) * ui.scale).toInt() to ((track.y - 10f) * ui.scale).toInt()
+    }
+    internal fun captureClick(box: LayoutBounds, fraction: Float = 0.5f) {
         val x = ui.mx
         val y = ui.my
         try {
-            ui.mx = (box.x + box.width / 2f).toInt()
+            ui.mx = Math.round(box.x + box.width * fraction)
             ui.my = (box.y + box.height / 2f).toInt()
             mouseClicked(0)
         } finally {
             ui.mx = x
             ui.my = y
         }
-        check(module.appearance == mode) { "Appearance control did not select ${mode.label}" }
     }
     internal fun captureAudioDropdown(mode: Int, english: Boolean, device: Boolean) = settings.captureAudioDropdown(mode, english, device)
     internal fun restoreAudioCapture() = settings.restoreAudioCapture()
@@ -134,7 +145,7 @@ class MusicScreen(
         if (Library.playlists.isEmpty()) Library.reloadPlaylists()
         else if (Library.stale) Library.softRefresh()
         Library.loadRecommend()
-        if (module.appearance == PlayerAppearance.MODERN && ScreenState.page == Page.HOME) Library.loadCharts()
+        if (module.appearance.modernLayout && ScreenState.page == Page.HOME) Library.loadCharts()
     }
 
     private fun close() {
@@ -161,7 +172,7 @@ class MusicScreen(
         if (source == MusicSources.selected) return
         module.selectSource(source)
         refreshAccount(source)
-        sidebar.searchText = ""
+        sidebar.clearSearch()
         sidebar.searchFocused = false
         ScreenState.lastQuery = ""
         ScreenState.opened = null
@@ -191,7 +202,7 @@ class MusicScreen(
             Page.HOME -> {
                 if (captureSample?.modern == null) {
                     Library.loadRecommend()
-                    if (module.appearance == PlayerAppearance.MODERN) Library.loadCharts()
+                    if (module.appearance.modernLayout) Library.loadCharts()
                 }
             }
             Page.CHARTS -> Library.loadCharts()
@@ -345,13 +356,8 @@ class MusicScreen(
     fun render(menuBackdropReady: Boolean = false) {
         val appearance = module.appearance
         val glass = appearance == PlayerAppearance.GLASS
-        ui.colors = when {
-            appearance != PlayerAppearance.MODERN -> PlayerPalette.CLASSIC
-            ScreenState.page == Page.LYRICS -> PlayerPalette.DARK
-            else -> PlayerPalette.LIGHT
-        }
         if (appearance != renderedAppearance) {
-            if (renderedAppearance != null && ui.modern && captureSample == null) Library.loadCharts()
+            if (renderedAppearance != null && appearance.modernLayout && captureSample == null) Library.loadCharts()
             renderedAppearance = appearance
             sidebar.menuOpen = false
         }
@@ -401,6 +407,13 @@ class MusicScreen(
             settings.tick()
             comments.tick()
 
+            // 滑条在 settings.tick() 里更新，整帧的背景、设置面板和播放栏共用更新后的配色。
+            ui.colors = when {
+                !appearance.modernLayout -> PlayerPalette.CLASSIC
+                appearance == PlayerAppearance.DARK || ScreenState.page == Page.LYRICS -> PlayerPalette.DARK
+                else -> PlayerPalette.light(module.lightBackgroundBrightness.value)
+            }
+
             ui.hits.clear()
             settings.beginFrame()
             ui.mt.clear()
@@ -435,7 +448,7 @@ class MusicScreen(
             ui.popup = if (songMenu.isOpen) songMenu.rect else null
             drawBar()
             ui.popup = null
-            if (ui.modern && !ui.darkPlayer) sidebar.drawSourceOverlay()
+            if (ui.modern && !ui.lyricsScreen) sidebar.drawSourceOverlay()
             songMenu.draw()
             ctx.popOpacity()
             ctx.popTransform()
@@ -651,7 +664,8 @@ class MusicScreen(
         ui.bottomInset = 0f
         ui.popup = if (songMenu.isOpen) songMenu.rect else bar.popupRect.takeIf { it.width > 0f }
 
-        val track = if (ui.darkPlayer) shownTrack else favoriteCoverTrack
+        val dark = ui.darkPlayer
+        val track = if (dark) shownTrack else favoriteCoverTrack
         val image = track?.let {
             CoverCache.image("t:${it.key}") ?: run {
                 CoverCache.track(it)
@@ -663,24 +677,32 @@ class MusicScreen(
             coverTone = image?.let { CoverArt.coverPalette(it, minColorWeight = 0.01).firstOrNull() }?.let { Color.fromARGB(it) }
                 ?.takeIf { maxOf(it.r, it.g, it.b) - minOf(it.r, it.g, it.b) > 0.06f }
         }
-        val tone = coverTone
         val base = ui.colors.background
-        if (ui.darkPlayer) {
-            val top = tone?.let { LYRICS_TOP.lerp(it, 0.10f) } ?: LYRICS_TOP
-            ui.ctx.drawShape(LayoutBounds(win.x, win.y, win.width, bodyHeight), ShapeStyle(top, bottomColor = base))
-            drawContent(LayoutBounds(win.x, win.y, win.width, bodyHeight))
-            drawClose(LayoutBounds(win.right - 46f, win.y + 18f, 28f, 28f))
+        val body = LayoutBounds(win.x, win.y, win.width, bodyHeight)
+        val tone = coverTone
+        val top = when {
+            dark -> tone?.let { LYRICS_TOP.lerp(it, 0.10f) } ?: LYRICS_TOP
+            tone != null -> base.lerp(tone.brighter(ui.colors.brightness), 0.21f)
+            else -> base
+        }
+        if (dark) {
+            ui.ctx.drawShape(body, ShapeStyle(top, bottomColor = base))
         } else {
-            val top = tone?.let { base.lerp(it, 0.21f) } ?: base
-            ui.card(LayoutBounds(win.x, win.y, win.width, bodyHeight), base, 0f)
+            ui.card(body, base, 0f)
             if (tone != null) {
                 ui.ctx.drawShape(LayoutBounds(win.x, win.y, win.width, bodyHeight * 0.62f), ShapeStyle(top, bottomColor = base))
             }
+        }
+        if (ui.lyricsScreen) {
+            drawContent(body)
+            drawClose(LayoutBounds(win.right - 46f, win.y + 18f, 28f, 28f))
+        } else {
+            val sidebarBase = ui.colors.sidebar
             val sideW = (win.width * 0.145f).coerceIn(156f, 218f)
             val pad = (win.width * 0.028f).coerceIn(18f, 40f)
             val side = LayoutBounds(win.x, win.y, sideW, bodyHeight)
-            val sideTop = if (tone == null) SIDEBAR_BACKGROUND else top.lerp(SIDEBAR_BACKGROUND, 0.30f)
-            ui.ctx.drawShape(side, ShapeStyle(sideTop, bottomColor = SIDEBAR_BACKGROUND))
+            val sideTop = if (!dark && tone == null) sidebarBase else top.lerp(sidebarBase, 0.30f)
+            ui.ctx.drawShape(side, ShapeStyle(sideTop, bottomColor = sidebarBase))
             sidebar.draw(side)
             val mainX = side.right + pad
             val mainWidth = win.right - pad - mainX
@@ -965,13 +987,13 @@ class MusicScreen(
         if (tracks.shortcutBefore(keyCode)) return
         when {
             // 其它页面 Ctrl+F 是全网搜索
-            platform.ctrlDown && keyCode == Keys.F && !ui.darkPlayer -> sidebar.searchFocused = true
+            platform.ctrlDown && keyCode == Keys.F && !ui.lyricsScreen -> sidebar.focusSearch()
             keyCode == Keys.SPACE -> MusicPlayer.togglePause()
             keyCode == Keys.BACK -> goBack()
             tracks.coverflowKey(keyCode) -> {}
             keyCode == Keys.RIGHT -> MusicPlayer.seek(MusicPlayer.positionMs + 5000)
             keyCode == Keys.LEFT -> MusicPlayer.seek(MusicPlayer.positionMs - 5000)
-            keyCode == Keys.ESCAPE -> if (ui.darkPlayer) goBack() else close()
+            keyCode == Keys.ESCAPE -> if (ui.lyricsScreen) goBack() else close()
         }
     }
 
@@ -1017,5 +1039,4 @@ private const val MOVE_STRIP = 22f
 private val MENU_BACKGROUND = Color.fromHex("#13161C")
 private val GRAYSCALE_BACKGROUND = Color.fromHex("#747474")
 private val MENU_SHADE = Color(0f, 0f, 0f, 0.22f)
-private val SIDEBAR_BACKGROUND = Color.fromHex("#EDF0F3")
 private val LYRICS_TOP = Color.fromHex("#3C474B")

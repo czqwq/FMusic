@@ -39,6 +39,14 @@ class LegacyMusicScreen(
     internal fun captureCredentialStorage() = screen.captureCredentialStorage()
     internal fun captureAppearanceSettings() = screen.captureAppearanceSettings()
     internal fun captureChooseAppearance(mode: PlayerAppearance) = screen.captureChooseAppearance(mode)
+    internal fun captureBrightness(fraction: Float) = screen.captureBrightness(fraction)
+    internal fun captureBrightnessPanelPoint() = screen.captureBrightnessPanelPoint()
+    internal fun captureSearchClick(prefix: String) {
+        val box = screen.sidebar.searchRect
+        screen.captureClick(box, (30f + screen.ui.width(prefix, 12f)) / box.width)
+    }
+    internal fun captureText(text: String) = text.forEach { screen.keyTyped(it, Keys.NONE) }
+    internal val capturedSearch get() = screen.sidebar.searchText
     internal fun captureAudioDropdown(mode: Int, english: Boolean, device: Boolean) = screen.captureAudioDropdown(mode, english, device)
     internal fun restoreAudioCapture() = screen.restoreAudioCapture()
     internal val debugAvailable: Boolean get() = screen.settingsDebugAction != null
