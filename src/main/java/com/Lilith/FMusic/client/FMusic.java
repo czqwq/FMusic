@@ -3,8 +3,11 @@ package com.Lilith.FMusic.client;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.InputStream;
+import java.util.Collections;
+import java.util.Set;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.audio.ISound;
 import net.minecraft.client.audio.SoundCategory;
 import net.minecraft.client.gui.ScaledResolution;
 import net.minecraft.client.network.NetHandlerPlayClient;
@@ -31,12 +34,14 @@ import com.Lilith.FMusic.client.pointsong.PointSongScreen;
 import com.Lilith.FMusic.client.pointsong.PointSongSettings;
 import com.Lilith.FMusic.client.pointsong.PointSongState;
 import com.Lilith.FMusic.network.PointSongChannel;
+import com.google.common.collect.MapMaker;
 
 import cpw.mods.fml.client.FMLClientHandler;
 import cpw.mods.fml.client.registry.ClientRegistry;
 import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.event.FMLLoadCompleteEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
+import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import cpw.mods.fml.common.network.FMLNetworkEvent;
@@ -50,6 +55,10 @@ public class FMusic implements FMusicBridge {
 
     public static final Logger LOGGER = LogManager.getLogger("FMusic Client");
     public static SoundSystem sound;
+    // Keep only weak identities. SoundManager owns the lifetime of the playing sounds.
+    private final Set<ISound> musicSounds = Collections.newSetFromMap(
+        new MapMaker().weakKeys()
+            .makeMap());
     private final KeyBinding pointSongKey = new KeyBinding(
         "key.fmusic.open_pointsong",
         Keyboard.KEY_NONE,
@@ -114,24 +123,13 @@ public class FMusic implements FMusicBridge {
         com.Lilith.FMusic.network.LocalMediaChannel.init(new com.Lilith.FMusic.client.network.LocalMediaClient());
     }
 
-    @SubscribeEvent
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onSound(final PlaySoundEvent17 e) {
-        if (!FMusicCore.isPlay()) return;
-        SoundCategory data = e.category;
-        if (data == null) return;
-        switch (data) {
-            case MUSIC:
-            case RECORDS:
-                new Thread(() -> {
-                    try {
-                        Thread.sleep(50);
-                    } catch (InterruptedException ex) {
-                        ex.printStackTrace();
-                    }
-                    FMLClientHandler.instance()
-                        .getClient()
-                        .func_152344_a(() -> { e.manager.stopSound(e.sound); });
-                }).start();
+        if (e.result == null || (e.category != SoundCategory.MUSIC && e.category != SoundCategory.RECORDS)) return;
+        if (FMusicCore.isPlay()) {
+            e.result = null;
+        } else {
+            musicSounds.add(e.result);
         }
     }
 
@@ -166,12 +164,15 @@ public class FMusic implements FMusicBridge {
 
     @Override
     public void stopPlayMusic() {
-        Minecraft.getMinecraft()
-            .getSoundHandler()
-            .stopSounds();
-        Minecraft.getMinecraft()
-            .getSoundHandler()
-            .stopSounds();
+        // PLAY can arrive on the network thread. Stopping all sounds would also discard running GT loops.
+        runMain(() -> {
+            for (ISound sound : musicSounds) {
+                Minecraft.getMinecraft()
+                    .getSoundHandler()
+                    .stopSound(sound);
+            }
+            musicSounds.clear();
+        });
     }
 
     @Override

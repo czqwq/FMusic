@@ -97,7 +97,7 @@ FMusic.loadComplete   → ClientProxy: fMusicClient.test(event)
 - 信道: **fmusic:channel** (原 allmusic:channel,已改名,与原版 AllMusic 不互通)
 - 编码: 1 字节 type 序号 + 各类型负载 (字符串= int 长度 + UTF-8;TIME= 2×long;POS= int;LYRIC= 3×字符串;LYRIC_KTV= 复杂结构)
 - 方向: 仅服务端→客户端 (客户端无上行包)
-- 客户端分发: FMusicCore.packRead → packDo 按 CommandType 处理 (PLAY 前先 stopPlayMusic 停 MC 原声)
+- 客户端由 FMusicCore.packRead → packDo 按 CommandType 分发。PLAY 前调用 stopPlayMusic，仅停止背景音乐和唱片，保留机器等游戏音效。
 
 ## 5. 客户端核心
 

@@ -36,7 +36,14 @@ import com.sun.net.httpserver.HttpServer
 import cpw.mods.fml.common.eventhandler.SubscribeEvent
 import cpw.mods.fml.common.gameevent.TickEvent
 import net.minecraft.client.Minecraft
+import net.minecraft.client.audio.ISound
+import net.minecraft.client.audio.MovingSound
+import net.minecraft.client.audio.SoundCategory
+import net.minecraft.client.audio.SoundHandler
+import net.minecraft.client.audio.SoundManager
+import net.minecraft.client.audio.SoundPoolEntry
 import net.minecraft.client.settings.KeyBinding
+import net.minecraft.util.ResourceLocation
 import net.minecraft.util.ScreenShotHelper
 import net.minecraft.world.WorldSettings
 import net.minecraft.world.WorldType
@@ -101,7 +108,7 @@ internal class PointSongDebugCapture(private val destination: Path) {
                     originalAppearance = module.appearance
                     val initialMode = if (AudioOutputMode.WASAPI in PointSongAudio.modes()) AudioOutputMode.WASAPI else AudioOutputMode.JAVA_SOUND
                     PointSongSettings.update(save = false) {
-                        it.copy(liquidGlass = true, quality = PointSongQuality.SERVER, outputMode = initialMode, outputDevice = "")
+                        it.copy(liquidGlass = true, quality = PointSongQuality.SERVER, outputMode = initialMode, outputDevice = "", fullMachineVolume = false)
                     }
                     val settings = WorldSettings(921L, WorldSettings.GameType.CREATIVE, false, false, WorldType.FLAT)
                     mc.launchIntegratedServer("debug-${destination.fileName}", "FMusic point-song capture", settings)
@@ -153,6 +160,10 @@ internal class PointSongDebugCapture(private val destination: Path) {
                 9 -> {
                     screen.captureClick("Volume")
                     check(PointSongSettings.values.volume in 47..52 && MusicPlayer.volume == originalVolume)
+                    checkMachineMix(mc, 0.25f)
+                    screen.captureClick("On")
+                    checkMachineMix(mc, 1f)
+                    check(PointSongSettings.values.fullMachineVolume && PointSongSettings.values.volume in 47..52)
                     screen.captureClick("Grey")
                     check(!PointSongSettings.values.liquidGlass && module.appearance == originalAppearance)
                     pass("PREFERENCES_ISOLATION", "point-song volume and background changed independently")
@@ -161,6 +172,9 @@ internal class PointSongDebugCapture(private val destination: Path) {
                 10 -> {
                     val position = PointSongState.snapshot.position
                     if (position < 6_000L) return
+                    screen.captureClick("Off")
+                    checkMachineMix(mc, 0.25f)
+                    pass("MACHINE_MIX", "GT5 blast furnace loop at 25%, 100%, 25% without changing song volume")
                     check(position + 4_000L < variantDurationMs) { "FLAC fixture is too short for the quality switch" }
                     qualitySwitchPosition = position
                     screen.captureClick("Lossless")
@@ -175,6 +189,7 @@ internal class PointSongDebugCapture(private val destination: Path) {
                 }
                 12 -> {
                     if (PointSongAudio.activeOutput != "Game OpenAL" || !FMusicCore.isPlay()) return
+                    checkMachineMix(mc, 0.25f)
                     pass("OUTPUT_SWITCH", "switched an active FMusic song to Game OpenAL")
                 }
                 13 -> {
@@ -185,6 +200,8 @@ internal class PointSongDebugCapture(private val destination: Path) {
                         check(serverPosition <= variantDurationMs + 2_000L) { "FLAC is still playing at $serverPosition ms" }
                         return
                     }
+                    checkMachineMix(mc, 1f)
+                    pass("MACHINE_RESTORE", "Game OpenAL loop gain restored after playback")
                     check(serverPosition in variantDurationMs - 2_000L..variantDurationMs + 2_000L) {
                         "FLAC ended at server position $serverPosition ms (panel ${state.position} ms); expected about $variantDurationMs ms"
                     }
@@ -238,6 +255,28 @@ internal class PointSongDebugCapture(private val destination: Path) {
         } catch (e: Exception) {
             fail(mc, e)
         }
+    }
+
+    // Exercise the transformed game method with a GT5 sound ID, without requiring GregTech in the dev client.
+    private fun checkMachineMix(mc: Minecraft, expected: Float) {
+        val manager = SoundHandler::class.java.declaredFields.single { it.type == SoundManager::class.java }
+            .apply { isAccessible = true }.get(mc.soundHandler)
+        val normalize = SoundManager::class.java.declaredMethods.single {
+            it.returnType == Float::class.javaPrimitiveType &&
+                it.parameterTypes.contentEquals(arrayOf(ISound::class.java, SoundPoolEntry::class.java, SoundCategory::class.java))
+        }.apply { isAccessible = true }
+        fun volume(name: String, loop: Boolean): Float {
+            val id = ResourceLocation(name)
+            val sound = object : MovingSound(id) {
+                init { repeat = loop }
+                override fun update() {}
+            }
+            return normalize.invoke(manager, sound, SoundPoolEntry(id, 1.0, 0.6, false), SoundCategory.BLOCKS) as Float
+        }
+        val base = volume("minecraft:tile.piston.in", true)
+        check(base > 0f)
+        check(volume("gregtech:machines.MTEElectricBlastFurnace", false) == base)
+        check(volume("gregtech:machines.MTEElectricBlastFurnace", true) == base * expected)
     }
 
     private fun startFixtureServer() {

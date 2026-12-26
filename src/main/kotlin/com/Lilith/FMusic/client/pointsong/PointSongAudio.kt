@@ -1,5 +1,6 @@
 package com.Lilith.FMusic.client.pointsong
 
+import com.Lilith.FMusic.client.core.FMusicCore
 import com.Lilith.FMusic.dango.mc1710.LegacyPlatform
 import com.Lilith.FMusic.dango.music.AudioOutput
 import com.Lilith.FMusic.dango.music.AudioOutputDevices
@@ -12,6 +13,7 @@ import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine
 import javax.sound.sampled.SourceDataLine
+import net.minecraft.client.audio.ISound
 import org.apache.logging.log4j.LogManager
 
 /** Independent FMusic streams using the same PCM output implementations as Fancy Music. */
@@ -30,6 +32,25 @@ internal object PointSongAudio {
     private set
 
   @JvmStatic fun volume(): Float = PointSongSettings.values.volume / 100f
+
+  @JvmStatic
+  fun softenMachineLoop(sound: ISound): Boolean {
+    val prefs = PointSongSettings.values
+    if (
+        prefs.fullMachineVolume || prefs.volume == 0 || !FMusicCore.isPlay() || FMusicCore.isMuted()
+    ) {
+      return false
+    }
+    // GT5 uses several sound domains, including gtceu for the bricked blast furnace.
+    val type = sound.javaClass.name
+    if (
+        type == "gregtech.client.GTSoundLoop" ||
+            type == "tectech.thing.metaTileEntity.multi.base.SoundLoopAnyBlock"
+    )
+        return true
+    val id = sound.positionedSoundLocation
+    return id.resourceDomain == "gregtech" && id.resourcePath.startsWith("machines.")
+  }
 
   @JvmStatic
   fun routing(): Routing = PointSongSettings.values.let { Routing(it.outputMode, it.outputDevice) }

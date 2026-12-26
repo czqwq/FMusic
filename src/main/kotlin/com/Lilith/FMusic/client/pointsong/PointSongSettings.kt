@@ -18,6 +18,7 @@ internal data class PointSongSettingsData(
     val quality: PointSongQuality = PointSongQuality.SERVER,
     val searchSource: MusicSource = MusicSource.NETEASE,
     val liquidGlass: Boolean = true,
+    val fullMachineVolume: Boolean = false,
 )
 
 internal object PointSongSettings {
@@ -59,6 +60,8 @@ internal object PointSongSettings {
                     it.name == json.get("searchSource")?.takeIf { !it.isJsonNull }?.asString
                   } ?: MusicSource.NETEASE,
               liquidGlass = runCatching { json.get("liquidGlass").asBoolean }.getOrDefault(true),
+              fullMachineVolume =
+                  runCatching { json.get("fullMachineVolume").asBoolean }.getOrDefault(false),
           )
     } catch (e: Exception) {
       log.warn("Could not read FMusic point-song preferences", e)

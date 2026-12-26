@@ -101,6 +101,7 @@ FLAC 用上游自带的 `FlacReader`（自包含，无外部依赖）。
 
 - Fancy Music 侧：客户端直连音源、自己的账号与歌单、Java Sound 出声。
 - FMusic 侧提供服务端点歌、投票和 B 站弹幕。客户端按点歌设置选择音频输出并流播服务端推送的地址。
+- 点歌开始时只停用已播放的背景音乐和唱片，保留运行中的机器循环声。默认情况下，点歌播放且未静音时，客户端在 `SoundManager.getNormalizedVolume` 返回时将 GT5 机器工作循环声乘以 0.25，保留距离衰减和启停淡入淡出。开启「点歌时保留 GT5 机器原音量」、点歌音量归零或播放结束时恢复原混音。此处理不修改点歌输出增益或游戏音量滑块。
 
 两个系统**同时只允许一个出声**，由 `mc1710/FancyAudioArbiter.kt` 仲裁。
 
@@ -133,6 +134,7 @@ FLAC 用上游自带的 `FlacReader`（自包含，无外部依赖）。
   - 在「音乐与 HUD」中点击亮度滑条，分别检查 100%、75%、50% 时主背景、设置选项卡片和底部播放栏的颜色，并验证切换外观后保留的亮度和调回 100% 的效果。
   - 在首页搜索框输入中英文混排文字，点击字符之间插入补充字符，再用方向键和 Delete 编辑并校验结果。
 - `FMUSIC_DEBUG_SCENARIO=point-song` 从 `FMUSIC_POINT_SONG_FIXTURES` 读取 `default.mp3`、`lossless.flac` 和 `fast.m4a`、`tail.m4a`、`fragmented.m4a`、`mono.m4a`。MP3 和 FLAC 可用同一段 45 秒测试音频，M4A 样本应为 48 kHz、约 2.1 秒。幅度回归使用 24 位 FLAC，例如 `ffmpeg -i input.wav -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 lossless.flac`。
+- `MACHINE_MIX` 和 `MACHINE_RESTORE` 使用电力高炉的声音标识和模拟循环声，检查游戏音量计算、开关和点歌结束后的恢复。该场景无需安装 GT5，实际机器旁的混音听感需要在整合包中确认。
 - 切档响应携带当前服务端进度，连接旧版服务端时沿用本地播放进度。点歌 FLAC 流丢弃定位时间之前的样本，再把有符号样本按位深转换为 PCM16。旧的 24 位转换曾把振幅减半。`capture.tsv` 中的 `DECODER` 比对定位后的 PCM16，`LOSSLESS_SYNC` 检查原始流延迟起播后切档时，实际音频结束时间与服务端进度的偏差。
 - 点歌 MP3 和 Ogg Vorbis 同样按解出的采样定位，支持前向连续定位；远距离跳转需要先读取目标之前的数据。`point-song` 会用短读、不能回退的输入检查 MP3 定位，也会检查变速器尾音。可在样本目录额外提供至少 3 秒的 `seek-32k.mp3`、`seek-48k-vbr.mp3`、`seek.ogg` 和 `stereo-32.flac`，覆盖不同 MP3 帧时长、VBR、Vorbis 断流，以及 32 位 FLAC。`audio-output` 场景另测 JNI 队列与排空分别暂停超过 8 秒后的行为。
 

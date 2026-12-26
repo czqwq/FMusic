@@ -67,6 +67,7 @@ Apple Music 目前需要 Windows x64、.NET 8 Desktop Runtime x64 和 WebView2 E
 
 - **服务器点歌**：首次启动后生成 `fmusic_server/`，单人游戏同样适用。可设置默认音源、空闲歌单、管理规则与各音源账号；修改后使用 `/music reload` 重载。
 - **客户端点歌显示**：设置保存在 `config/fmusic_client.json`；单人暂停跟随可使用 `/fmusic pause_at_freeze true` 开启。
+- **点歌与 GT5 机器声**　在「FMusic 点歌 → 设置」中可开启「点歌时保留 GT5 机器原音量」。默认关闭，点歌出声时机器工作循环声按原音量的 25% 播放。开启后恢复原混音。开关保存在 `config/fmusic-pointsong.json` 的 `fullMachineVolume`，切换即时生效。
 - **Fancy Music**：设置与播放记录保存在 `config/fmusic/dango/`。导出设置后可复制文件路径，账号资料单独保存；更换缓存目录不会迁移或删除旧缓存。
 - **登录资料**：默认存入用户目录下的 `.dango/<实例标识>/`。播放器设置 →“音乐与 HUD”→“凭证存储”可查看目录，或切回游戏配置目录，重启后生效。分享整合包、配置或日志时，请勿附带 Cookie 和账号资料。
 - **听歌房**：服务器配置位于 `config/fmusic/dango/listening-server.cfg`，可调整启用状态、附近共享范围和每房人数；也可使用 `/fancymusic list`、`/fancymusic create 房间名` 和 `/fancymusic join 房间名` 操作。`/dangomusic` 仍可用作兼容别名。

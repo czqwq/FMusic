@@ -463,7 +463,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     val modes = PointSongAudio.modes()
     val devices = PointSongAudio.devices(prefs.outputMode)
     val settingsHeight =
-        296f + devices.entries.size * 34f + if (devices.status.isBlank()) 0f else 27f
+        363f + devices.entries.size * 34f + if (devices.status.isBlank()) 0f else 27f
     setScroll(list, settingsHeight)
     ui.beginClip(list)
     var y = list.y - scroll
@@ -481,6 +481,17 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     choices(list, y + 22f, modes, prefs.outputMode, { tr(PointSongAudio.label(it)) }) { mode ->
       PointSongSettings.update { it.copy(outputMode = mode, outputDevice = "") }
       scroll = 0f
+    }
+    y += 67f
+    section(list, y, "Full GT5 machine volume during song requests")
+    choices(
+        list,
+        y + 22f,
+        listOf(false, true),
+        prefs.fullMachineVolume,
+        { tr(if (it) "On" else "Off") },
+    ) { fullVolume ->
+      PointSongSettings.update { it.copy(fullMachineVolume = fullVolume) }
     }
     y += 67f
     section(list, y, "Liquid glass background")

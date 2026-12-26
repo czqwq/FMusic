@@ -221,7 +221,7 @@ object LegacyPlatform : Platform {
      *
      * 所以这里只做两件靠谱的事：
      *   1. 让路开始时停一次正在放的声音（`stopSounds()`），原版音乐随之停掉。代价是那一瞬间
-     *      别的短音效也会被掐掉 —— 本模组点歌系统的 `FMusic#stopPlayMusic()` 用的就是同一条路；
+     *      别的音效也会被掐掉。服务端点歌另由 `FMusic#stopPlayMusic()` 按声音实例停止音乐和唱片。
      *   2. 之后靠 [VanillaMusicHold.active] 拦住**新**的原版音乐（由 `ForgeBridge` 里的
      *      PlaySoundEvent17 钩子消费）。
      * 不做 SRG 反射：那种写法在生产环境必然拿不到，宁可少掐一首（它最多自然放完，几秒到几分钟）。

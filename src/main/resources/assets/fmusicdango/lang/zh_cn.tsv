@@ -789,6 +789,8 @@ Active: user directory	当前使用用户目录
 Copy login directory	复制凭证目录
 Unable to open credential storage	无法打开凭证存储目录
 Liquid glass background	液态玻璃背景
+Full GT5 machine volume during song requests	点歌时保留 GT5 机器原音量
+On	开启
 Player appearance	播放器外观
 Change the player layout and background	切换播放器布局与背景
 Light background brightness	亮色背景亮度
