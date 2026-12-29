@@ -1,6 +1,6 @@
 package com.Lilith.FMusic.client.pointsong
 
-import com.Lilith.FMusic.dango.i18n.I18n
+import com.Lilith.FMusic.fancy.i18n.I18n
 import java.util.Locale
 import net.minecraft.client.Minecraft
 

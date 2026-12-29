@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.Lilith.FMusic.client.command.ClientCommandHint;
-import com.Lilith.FMusic.dango.mc1710.LegacyChatCopy;
+import com.Lilith.FMusic.fancy.mc1710.LegacyChatCopy;
 
 /**
  * 1) 在聊天输入框上方实时绘制 /music 用法提示 (输入即提示)。

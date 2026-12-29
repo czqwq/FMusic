@@ -452,7 +452,7 @@ static jstring javaString(JNIEnv* env, const char* value) {
         return nullptr;
     }
 }
-#define JNI_NAME(name) Java_com_Lilith_FMusic_dango_audio_JniAudio_##name
+#define JNI_NAME(name) Java_com_Lilith_FMusic_fancy_audio_JniAudio_##name
 extern "C" JNIEXPORT jint JNICALL JNI_NAME(version)(JNIEnv*, jclass) { return 1; }
 extern "C" JNIEXPORT jstring JNICALL JNI_NAME(devices)(JNIEnv* env, jclass, jint mode) {
     auto result = da_devices(mode); checkJni(env, !result); return result ? javaString(env, result) : nullptr;

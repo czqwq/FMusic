@@ -1,6 +1,6 @@
 package com.Lilith.FMusic;
 
-import com.Lilith.FMusic.dango.rooms.ListeningServer;
+import com.Lilith.FMusic.fancy.rooms.ListeningServer;
 import com.Lilith.FMusic.server.FMusicServer;
 
 import cpw.mods.fml.common.event.FMLInitializationEvent;

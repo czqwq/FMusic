@@ -51,7 +51,7 @@ def buildNativeAudio = tasks.register('buildNativeAudio', Exec) {
 
 def nativeProbeClasses = layout.buildDirectory.dir('native-audio-probe')
 def compileNativeAudioProbe = tasks.register('compileNativeAudioProbe', JavaCompile) {
-    source 'src/main/java/com/Lilith/FMusic/dango/audio/JniAudio.java', 'tools/native-audio/NativeAudioProbe.java'
+    source 'src/main/java/com/Lilith/FMusic/fancy/audio/JniAudio.java', 'tools/native-audio/NativeAudioProbe.java'
     classpath = files()
     destinationDirectory = nativeProbeClasses
     javaCompiler = javaToolchains.compilerFor {

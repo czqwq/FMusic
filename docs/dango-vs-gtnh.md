@@ -12,17 +12,17 @@
 | 代号 | 路径 | 当前快照 | 上游基线 | 许可 |
 |---|---|---|---|---|
 | **GTNH 版** | [tmp/DangoMusic-GTNH](../tmp/DangoMusic-GTNH) | 分支 `port/gtnh-1.7.10` @ `d201b93`（2026-11-17），`build.gradle.kts` 版本 **0.5.1-dev.1**（README 正式发行仍是 0.1.0 / dev.5.38 功能），2026-11-05 起共 124 个提交 | **v1.7.3**（`1e82730`，2026-11-04） | GPL-3.0 |
-| **我们（FMusic）** | `src/main/kotlin/com/Lilith/FMusic/dango` @ `2a57772` "Dango 1.7.6 port"（2026-11-17），FMusic 版本 2.8 | 包 `com.Lilith.FMusic.dango`，资源域 `fmusicdango`，配置 `config/fmusic/dango/` | **v1.7.6**（`149933a`，2026-11-15）+ `o.o`（`7d1609d`） | AGPL-3.0 |
+| **我们（FMusic）** | [现源码目录](../src/main/kotlin/com/Lilith/FMusic/fancy) | 对比快照为 `2a57772` "Dango 1.7.6 port"（2026-11-17），FMusic 版本 2.8。现包名 `com.Lilith.FMusic.fancy`，资源域 `fmusicdango`，配置 `config/fmusic/dango/` | **v1.7.6**（`149933a`，2026-11-15）+ `o.o`（`7d1609d`） | AGPL-3.0 |
 | **上游** | [tmp/DangoMusic-main](../tmp/DangoMusic-main) | `main` @ `149933a` = tag **v1.7.6**（2026-11-15） | — | GPL-3.0 |
 
 三者关系：GTNH 版和我们都是「DangoMusic 播放器 → Minecraft 1.7.10」的**平行移植**。GTNH 版从 v1.7.3 起家、在自己仓库里长出了一整套新功能，形态是**独立 mod**（`dangomusicgtnh`）；我们是从 v1.7.6 移植、并把上游 1.7.4 / 1.7.5 / 1.7.6 / o.o 全部落地，形态是 **FMusic 的内置子模块**。
 
-代码规模（`src` + `core`/`dango` 主源码，未计文档与工具脚本）：
+代码规模（各快照的播放器主源码，未计文档与工具脚本）：
 
 | 快照 | 文件数 | 行数 | 说明 |
 |---|---|---|---|
 | GTNH 版 | 168（155 `.kt` + 13 `.java`） | 27,681 | 含平台层、自研功能、`core` 子工程；另有 `tools/` 下 15 个验证用 Java 文件约 900 行 |
-| 我们的移植 | 137（`.kt`） | 20,661 | 仅 dango 包，不含 FMusic 原有代码 |
+| 我们的移植 | 137（`.kt`） | 20,661 | 仅内置播放器包，不含 FMusic 原有代码 |
 | 上游 1.8.9 目标 | 150（`.kt` + `.java`） | 21,670 | `common/core` + `common/ui` + `legacy`；不含 modern/modern26 |
 
 ## 二、一句话结论
@@ -75,7 +75,7 @@
 | 歌单 / 收藏 | 只有网易云红心 | **加到歌单**（三家）+ 网易云/酷狗红心 + 播放模式三态按钮（顺序→单曲→随机） |
 | 与其它系统集成 | 独立 mod，基本无外部集成（自带 Custom Main Menu 判断） | **右键「发送到点歌系统」**（新增 `fmusic:req` 通道，走权限/经济/禁歌/队列校验）、Custom Main Menu 适配、更新检查改查 FMusic release、聊天「点击复制」mixin |
 | 配置 / 账号 | `config/dangomusicgtnh/`；账号放实例外 `%LOCALAPPDATA%/DangoMusicGTNH/accounts/<实例>`，Windows 用 DPAPI 加密 | `config/fmusic/dango/`（另含 `sound_tuning.json`、`audio_cache`），登录凭证同目录 |
-| 服务端职责 | 可选服务端组件：附近/房间同步、群组持久化、L3 中转（默认关）、未装 mod 的客户端也能进服 | 无 dango 服务端；点歌系统的服务端逻辑由 FMusic 本体提供 |
+| 服务端职责 | 可选服务端组件：附近/房间同步、群组持久化、L3 中转（默认关）、未装 mod 的客户端也能进服 | 当时无独立播放器服务端；点歌系统的服务端逻辑由 FMusic 本体提供 |
 | 输入法 | lwjgl3ify SDL 文本输入 + 设置页「单按数字键录两次」修复 | lwjgl3ify 反射调用 + 纯 LWJGL2 回退 + 与 InputFix 共存（三种环境都覆盖，见 [dango-port.md](dango-port.md) §3.11） |
 | 渲染健壮性 | `GlStateManager` shim + `graphicsReady` 门控 + **玻璃渲染失败时降级到普通 `PlayerScreen`** | GL 调用审计（对照 Angelica 重定向表，72 个调用点全命中）+ `LegacyGfx.guarded` 异常兜底；无降级界面 |
 | 构建 / 许可 | GTNHGradle 2.0.33 + `dotnet publish` 把 Apple 组件打进 JAR + shadow relocate；GPL-3.0 | Elytra conventions + Kotlin（jvmTarget 1.8）+ shadow relocate（Kotlin/JLayer/ZXing）；AGPL-3.0 |

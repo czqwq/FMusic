@@ -67,11 +67,11 @@ spotless {
         trimTrailingWhitespace()
         leadingTabsToSpaces(4)
         endWithNewline()
-        targetExclude("src/main/kotlin/com/Lilith/FMusic/dango/**")
+        targetExclude("src/main/kotlin/com/Lilith/FMusic/fancy/**")
     }
     java {
         targetExclude(
-            "src/main/java/com/Lilith/FMusic/dango/**",
+            "src/main/java/com/Lilith/FMusic/fancy/**",
             // FancyVorbis 是移植过来的，为了能访问 package-private 的 vd/decode_ready 才放进这个包
             "src/main/java/com/Lilith/FMusic/client/core/player/decoder/ogg/jcraft/jorbis/FancyVorbis.java",
         )
@@ -82,16 +82,16 @@ spotless {
 // 用来在 1.7.10 平台层重写期间单独验证移植主体。平台层已完成，这段可以删掉。
 if (project.hasProperty("skipPlatform")) {
     kotlin.sourceSets.getByName("main").kotlin.exclude(
-        "com/Lilith/FMusic/dango/mc1710/**",
-        "com/Lilith/FMusic/dango/font/CjkFont.kt",
-        "com/Lilith/FMusic/dango/font/UiFont.kt",
-        "com/Lilith/FMusic/dango/font/FontManager.kt",
-        "com/Lilith/FMusic/dango/shader/**",
-        "com/Lilith/FMusic/dango/utils/render/**",
-        "com/Lilith/FMusic/dango/ui/GlassRenderContext.kt",
-        "com/Lilith/FMusic/dango/ui/glass/**",
-        "com/Lilith/FMusic/dango/lyrics/DeepGlow.kt",
-        "com/Lilith/FMusic/dango/events/ShadersLinkedEvent.kt",
+        "com/Lilith/FMusic/fancy/mc1710/**",
+        "com/Lilith/FMusic/fancy/font/CjkFont.kt",
+        "com/Lilith/FMusic/fancy/font/UiFont.kt",
+        "com/Lilith/FMusic/fancy/font/FontManager.kt",
+        "com/Lilith/FMusic/fancy/shader/**",
+        "com/Lilith/FMusic/fancy/utils/render/**",
+        "com/Lilith/FMusic/fancy/ui/GlassRenderContext.kt",
+        "com/Lilith/FMusic/fancy/ui/glass/**",
+        "com/Lilith/FMusic/fancy/lyrics/DeepGlow.kt",
+        "com/Lilith/FMusic/fancy/events/ShadersLinkedEvent.kt",
     )
 }
 

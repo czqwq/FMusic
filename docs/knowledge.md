@@ -1371,7 +1371,7 @@ PNS 频带原本应该解成"能量正确的噪声", 写错后变成静音, 听�
 
 ### 修复
 
-- 新增 `dango/mc1710/LegacyTextInput.kt` (平台层), 两条路都覆盖:
+- 新增 `fancy/mc1710/LegacyTextInput.kt` (平台层), 两条路都覆盖:
   - **lwjgl3ify 在场**: 反射调 `InputEvents.beginTextInput()/endTextInput()` 开关 SDL 文本输入,
     并用 `java.lang.reflect.Proxy` 注册一个 `KeyboardListener` 收 `onTextEvent` (一次提交的多个汉字
     作为一整段文本送进来);

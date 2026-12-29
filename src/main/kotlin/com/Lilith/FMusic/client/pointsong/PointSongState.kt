@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.client.pointsong
 
-import com.Lilith.FMusic.dango.music.MusicSource
-import com.Lilith.FMusic.dango.music.NeteaseTrack
+import com.Lilith.FMusic.fancy.music.MusicSource
+import com.Lilith.FMusic.fancy.music.NeteaseTrack
 import com.Lilith.FMusic.network.PointSongChannel
 
 object PointSongState {

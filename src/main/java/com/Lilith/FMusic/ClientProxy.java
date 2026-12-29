@@ -4,9 +4,9 @@ import net.minecraftforge.client.ClientCommandHandler;
 
 import com.Lilith.FMusic.client.FMusic;
 import com.Lilith.FMusic.client.command.CommandFMusic;
-import com.Lilith.FMusic.dango.mc1710.ForgeBridge;
-import com.Lilith.FMusic.dango.mc1710.LegacyFancyMusic;
-import com.Lilith.FMusic.dango.mc1710.LegacyKeyBindings;
+import com.Lilith.FMusic.fancy.mc1710.ForgeBridge;
+import com.Lilith.FMusic.fancy.mc1710.LegacyFancyMusic;
+import com.Lilith.FMusic.fancy.mc1710.LegacyKeyBindings;
 
 import cpw.mods.fml.common.event.FMLLoadCompleteEvent;
 import cpw.mods.fml.common.event.FMLPreInitializationEvent;
