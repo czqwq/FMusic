@@ -25,7 +25,7 @@ Windows requires MSVC (x64 or ARM64); Linux requires a C++17 compiler and ALSA d
 headers; macOS requires Xcode command-line tools. All need a JDK with JNI headers. CMake is
 resolved from PATH by default, or supplied with `-PnativeCmake=<cmake.exe>`; no machine-specific
 toolchain path is embedded in the build. The checked-in DLL has SHA-256
-`d8100c9d27b9072fc05e0e3e95e991cd1ff1ea48175d62240b8a16c1361bdede` (ABI 1, Windows x64).
+`59253b94655140f0688a4a87637043e1e06b8ffbeff85bcff7d066bedfa5bc3e` (ABI 1, Windows x64).
 See `prebuilt-manifest.json` for the source run, commit and all six file hashes.
 The Java/OpenAL compatibility path remains available if loading the DLL fails; ASIO requires
 the native library. Keep source changes and the distributed binary in sync when releasing.
@@ -55,21 +55,25 @@ ID to download each raw library. For example, PowerShell 7.4 or later preserves 
 when redirecting the command's output:
 
 ```powershell
-gh api repos/czqwq/FMusic/actions/artifacts/16223837281/zip > dango_audio-windows-x86_64.dll
+gh api repos/czqwq/FMusic/actions/artifacts/18169350145/zip > dango_audio-windows-x86_64.dll
 ```
 
 Verify the checksum and architecture, then rename the library to the resource filename and
 place it in `src/main/resources/assets/fmusicdango/native/<platform>/`. The six checked-in
-libraries come from source commit `93aa687fa61b5b487f1b0d1b1ad1e275c0b0d752`, where all six
+libraries come from source commit `f3f182642d60770609267dc75b5badfb211cf6dd`, where all six
 platform build and JNI checks succeeded. The downloaded hashes and architectures were
-verified before installation. [Run 48173780670](https://github.com/czqwq/FMusic/actions/runs/48173780670)
+verified before installation. [Run 52576348126](https://github.com/czqwq/FMusic/actions/runs/52576348126)
 The file-level provenance is recorded in `prebuilt-manifest.json`.
 
-CI loads the newly built library, verifies ABI 1, attempts device enumeration (an empty list
-or an unavailable audio service is reported in the log), and checks JNI exception propagation
-for an invalid handle. Library loading, ABI and exception checks are mandatory. It does not claim
-audio playback was tested without a real sound device. Windows exposes DirectSound/WASAPI/
-ASIO; Linux exposes ALSA and macOS CoreAudio through the added native-system mode (value 6).
+CI loads each library and calls all seven native methods of
+`com.Lilith.FMusic.fancy.audio.JniAudio`. It checks ABI 1 and device enumeration, then uses
+an invalid sample rate and invalid handles to exercise the remaining entry points without
+opening a stream. An empty device list or an unavailable audio service is allowed. A missing
+JNI symbol or incorrect exception fails the build. These checks do not test physical playback.
+The library filenames and resource domain are independent of the Java package name.
+
+Windows exposes DirectSound, WASAPI and ASIO. Native-system mode (value 6) selects ALSA on
+Linux and CoreAudio on macOS.
 The loader selects by the current JVM's OS/architecture, including `arm64`/`aarch64` aliases.
 Windows-only modes are disabled in the Linux/macOS selector. Missing or unloadable files
 leave Java Sound and game audio available. Linux artifacts are built on Ubuntu 22.04 and
