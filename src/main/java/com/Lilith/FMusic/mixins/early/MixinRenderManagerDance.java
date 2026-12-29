@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-import com.Lilith.FMusic.dango.mc1710.DanceRender;
+import com.Lilith.FMusic.fancy.mc1710.DanceRender;
 
 /**
  * 「生物跟着节奏跳」的实体分发外层挂点（YSMU / 替换渲染器兼容），具体原因和做法见

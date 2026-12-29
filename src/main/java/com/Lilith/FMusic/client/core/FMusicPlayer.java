@@ -41,7 +41,7 @@ import com.Lilith.FMusic.client.core.player.decoder.ogg.OggDecoder;
 import com.Lilith.FMusic.client.network.LocalMediaClient;
 import com.Lilith.FMusic.client.pointsong.PointSongAudio;
 import com.Lilith.FMusic.codec.PlayHeaders;
-import com.Lilith.FMusic.dango.music.AudioOutput;
+import com.Lilith.FMusic.fancy.music.AudioOutput;
 import com.Lilith.FMusic.server.core.FMusic;
 
 /**

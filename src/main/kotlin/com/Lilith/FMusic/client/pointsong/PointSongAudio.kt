@@ -1,14 +1,14 @@
 package com.Lilith.FMusic.client.pointsong
 
 import com.Lilith.FMusic.client.core.FMusicCore
-import com.Lilith.FMusic.dango.mc1710.LegacyPlatform
-import com.Lilith.FMusic.dango.music.AudioOutput
-import com.Lilith.FMusic.dango.music.AudioOutputDevices
-import com.Lilith.FMusic.dango.music.AudioOutputMode
-import com.Lilith.FMusic.dango.music.JavaSoundOutput
-import com.Lilith.FMusic.dango.music.JniAudioLibrary
-import com.Lilith.FMusic.dango.music.NativeAudioDevices
-import com.Lilith.FMusic.dango.music.openNativePcmOutput
+import com.Lilith.FMusic.fancy.mc1710.LegacyPlatform
+import com.Lilith.FMusic.fancy.music.AudioOutput
+import com.Lilith.FMusic.fancy.music.AudioOutputDevices
+import com.Lilith.FMusic.fancy.music.AudioOutputMode
+import com.Lilith.FMusic.fancy.music.JavaSoundOutput
+import com.Lilith.FMusic.fancy.music.JniAudioLibrary
+import com.Lilith.FMusic.fancy.music.NativeAudioDevices
+import com.Lilith.FMusic.fancy.music.openNativePcmOutput
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.DataLine

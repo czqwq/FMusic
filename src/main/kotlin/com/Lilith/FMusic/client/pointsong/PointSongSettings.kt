@@ -1,7 +1,7 @@
 package com.Lilith.FMusic.client.pointsong
 
-import com.Lilith.FMusic.dango.music.AudioOutputMode
-import com.Lilith.FMusic.dango.music.MusicSource
+import com.Lilith.FMusic.fancy.music.AudioOutputMode
+import com.Lilith.FMusic.fancy.music.MusicSource
 import com.Lilith.FMusic.network.PointSongQuality
 import com.google.gson.GsonBuilder
 import java.nio.file.AtomicMoveNotSupportedException

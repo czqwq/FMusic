@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import com.Lilith.FMusic.dango.mc1710.DanceRender;
+import com.Lilith.FMusic.fancy.mc1710.DanceRender;
 
 /**
  * 给「生物跟着节奏跳」划出“只在世界实体渲染里生效”的范围，见 {@link DanceRender}。

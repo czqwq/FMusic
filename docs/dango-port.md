@@ -54,8 +54,8 @@
 
 | 项 | 上游 | 本项目 |
 |---|---|---|
-| 根包名 | `me.sorihiko.dango` | `com.Lilith.FMusic.dango` |
-| 1.8.9 平台层包 | `me.sorihiko.dango.legacy` | `com.Lilith.FMusic.dango.mc1710` |
+| 根包名 | `me.sorihiko.dango` | `com.Lilith.FMusic.fancy` |
+| 1.8.9 平台层包 | `me.sorihiko.dango.legacy` | `com.Lilith.FMusic.fancy.mc1710` |
 | 资源域 | `assets/dangomusic` | `assets/fmusicdango` |
 | 客户端配置 / 登录凭证 / 缓存 | `.minecraft/config/dangomusic/` | `.minecraft/config/fmusic/dango/` |
 | 按键 lang key | `key.categories.dangomusic` / `key.dangomusic.*` | `key.categories.fmusic_dango` / `key.fmusic_dango.*` |
@@ -330,7 +330,7 @@ FMusic 原有 HUD（歌词 / KTV / 封面 / 进度条）与新移植的 Song car
 | 环境音效湿声修复（`EnvironmentAudio` 湿声峰值包络压缩 + 原声让位、`RoomAcoustics` 早期反射延迟改用第一次碰壁距离的中位数） | **移植** | 真实 bug：低音重、响度大的歌在石头房里发闷发颤、甚至中途没声（上游 #65） |
 | 「打开自己的歌单自动刷新」「QQ 音乐总放 128k」「网易云歌词卡半句」 | 无需额外移植 | 前两条分别属于 `o.o`（§3.10）和本项目的音质实现；歌词漂移已在 `o.o` 里修掉 |
 
-移植后的核对方式：把上游 `v1.7.6` 源码做包名归一化（`me.sorihiko.dango` → `com.Lilith.FMusic.dango`）
+移植后的核对方式：把上游 `v1.7.6` 源码做包名归一化（`me.sorihiko.dango` → `com.Lilith.FMusic.fancy`）
 再逐文件 diff——`EnvironmentAudio.kt` 与上游**逐字节一致**；`RoomAcoustics.kt` 只多我们本地「站着不动不重测」
 的优化；`Ui.kt` / `EqPanel.kt` / `TunePanel.kt` / `AddPanel.kt` 的对应片段与上游一致，`PlayerBar.kt`
 只差我们自己的悬浮提示层和音质徽章排版（上游没有这两块）。`d7d8908` 里的 `NeteaseMusicModule` 音质设置项、
@@ -453,7 +453,7 @@ Angelica 的 `GLSMRedirector` 会把 mod 里的 `org.lwjgl.opengl.GLxx` 调用�
 
 **新增 GL 调用时请先跑一遍这个审计**（脚本思路）：
 从 `GLSMRedirector.java` 抽出所有 `.add("名字")` / `.add("别名","目标")` 得到一个「已映射符号集」，
-再把 `src/main/kotlin/com/Lilith/FMusic/dango/**` 里所有 `GLxx.<名字>`、`OpenGlHelper.<名字>` 的调用
+再把 `src/main/kotlin/com/Lilith/FMusic/fancy/**` 里所有 `GLxx.<名字>`、`OpenGlHelper.<名字>` 的调用
 逐条比对；出现在「未映射」里的就换成 core 等价物或者改用已映射的变体。
 当前状态：**72 个调用点全部命中映射表**（`OpenGlHelper.defaultTexUnit` / `lightmapTexUnit` 是静态 int
 字段不是调用，属正常例外）。
@@ -593,7 +593,7 @@ Fancy Music 的歌曲模型和点歌系统的 `IMusicApi` 对得上，不需要�
 ### 7.4 验证
 
 - `gradlew build` 全绿（spotless / checkstyle / reobf / shadowJar）；`gradlew compileKotlin -PskipPlatform`
-  也能过（桥放在 `dango/music`，没有从核心 UI 反向引用 `mc1710` 平台层）。
+  也能过（桥放在 `fancy/music`，没有从核心 UI 反向引用 `mc1710` 平台层）。
 - 协议层不进游戏单独跑了 17 项（`tmp/smoke/PointSongProtocolSmoke.java`）：三种消息正常解析、
   中文歌名/作者、坏版本、未知类型、空包/截断/负长度/超大长度、FML 出站 `payload.array()` 尾部补 0 的兼容，
   全部通过。**这里抓到过一个真 bug**：结果包缺字段时 `read()` 会返回带 null 字段的消息，
@@ -616,14 +616,14 @@ DangoMusic 以 **GPL-3.0** 发布，本项目以 **AGPL-3.0** 发布，两者兼
 
 ## 附录 A：后续新增——网易云六档音质 / 歌曲评论 / 续播与预取
 
-> 2026-11 追加。以下功能在 1.7.6 移植完成之后新增，代码都在 `dango/**` 内，注释与文案不引用任何外部参考实现。
+> 2026-11 追加。以下功能在 1.7.6 移植完成之后新增，代码都在 `fancy/**` 内，注释与文案不引用任何外部参考实现。
 
 ### A.1 网易云六档音质
 
-- 新增 [NeteaseQuality.kt](../src/main/kotlin/com/Lilith/FMusic/dango/music/NeteaseQuality.kt)：`STANDARD / HIGHER / EXHIGH / LOSSLESS / HIRES / MASTER`（网易云 level：standard / higher / exhigh / lossless / hires / jymaster），默认无损。
-- [NeteasePlayback.kt](../src/main/kotlin/com/Lilith/FMusic/dango/music/NeteasePlayback.kt)：从请求档位逐档往下回退，最后兜底老码率接口；无损及以上请求 `encodeType=flac`。
+- 新增 [NeteaseQuality.kt](../src/main/kotlin/com/Lilith/FMusic/fancy/music/NeteaseQuality.kt)：`STANDARD / HIGHER / EXHIGH / LOSSLESS / HIRES / MASTER`（网易云 level：standard / higher / exhigh / lossless / hires / jymaster），默认无损。
+- [NeteasePlayback.kt](../src/main/kotlin/com/Lilith/FMusic/fancy/music/NeteasePlayback.kt)：从请求档位逐档往下回退，最后兜底老码率接口；无损及以上请求 `encodeType=flac`。
 - 网易云走 `MusicPlayer.neteaseQuality`，QQ/酷狗仍走原来的 `MusicPlayer.quality` 三档；**缓存 identity 追加 `netease:<档位>`**，六档之间不会静默复用别的档位（`AudioCache` 文件本身仍按实际音质命名）。
-- 设置项「网易云音质」（`NeteaseMusicModule.netQuality`），播放栏音质徽章和面板按当前音源显示 6 档或 3 档（[QualityPanel.kt](../src/main/kotlin/com/Lilith/FMusic/dango/musicui/QualityPanel.kt)）。
+- 设置项「网易云音质」（`NeteaseMusicModule.netQuality`），播放栏音质徽章和面板按当前音源显示 6 档或 3 档（[QualityPanel.kt](../src/main/kotlin/com/Lilith/FMusic/fancy/musicui/QualityPanel.kt)）。
 - 实际音质仍以音频文件判定（FLAC / 码率）；请求档位没拿到时播放栏提示「Requested quality unavailable; playing a lower quality」。
 
 ### A.2 网易云歌曲评论（读 + 写）
@@ -632,13 +632,13 @@ DangoMusic 以 **GPL-3.0** 发布，本项目以 **AGPL-3.0** 发布，两者兼
   - 读：`songComments(id, offset)`（公开 GET `/api/v1/resource/comments/R_SO_4_<id>?limit=20&offset=...`）；
   - 写：`addComment / replyComment / likeComment / deleteComment`（weapi：`/weapi/v1/resource/comments/add`、`/weapi/resource/comments/reply`、`/weapi/resource/comments/delete`、`/weapi/v1/comment/like`，带登录 Cookie + csrf）。
 - 数据模型 `SongComment / CommentPage`：含评论 id、用户、正文、时间、点赞数/是否已赞、被回复人昵称与原文。
-- UI：[CommentsPage.kt](../src/main/kotlin/com/Lilith/FMusic/dango/musicui/CommentsPage.kt)。播放栏评论按钮显示总数；页面支持分页加载、点赞/取消（先改界面再请求，失败回滚）、发表评论、回复某条评论、删除自己发的评论（两次点击确认）、长评自动折行、输入法/粘贴、140 字上限。
+- UI：[CommentsPage.kt](../src/main/kotlin/com/Lilith/FMusic/fancy/musicui/CommentsPage.kt)。播放栏评论按钮显示总数；页面支持分页加载、点赞/取消（先改界面再请求，失败回滚）、发表评论、回复某条评论、删除自己发的评论（两次点击确认）、长评自动折行、输入法/粘贴、140 字上限。
 - 路由：`Page.COMMENTS`，打开时记录返回页（Esc / 返回箭头逐层退出）；输入框聚焦时 `MusicScreen.textInputActive` 为真，平台层自动打开系统输入法。
 - 未登录时输入框置灰并提示先登录（登录方式同现有扫码 / Cookie）；写操作失败会显示具体原因（未登录、登录过期、内容违规、长度超限等）。
 
 ### A.3 续播 / 音频缓冲 / 下一首预取
 
-- [ResumeStore.kt](../src/main/kotlin/com/Lilith/FMusic/dango/music/ResumeStore.kt)：`resume-queue.json`（队列；超长歌单只存当前曲目前后 5000 首）+ `resume-state.json`（下标 / 曲目 key / 进度 / 时间）。换歌、暂停、拖动、播放中每 10 秒、退出游戏（同步写）各写一次；**主动停止会清掉**，超过 30 天不恢复。
+- [ResumeStore.kt](../src/main/kotlin/com/Lilith/FMusic/fancy/music/ResumeStore.kt)：`resume-queue.json`（队列；超长歌单只存当前曲目前后 5000 首）+ `resume-state.json`（下标 / 曲目 key / 进度 / 时间）。换歌、暂停、拖动、播放中每 10 秒、退出游戏（同步写）各写一次；**主动停止会清掉**，超过 30 天不恢复。
 - `MusicPlayer.restoreSession()`：启动后恢复为**暂停在原处**（队列、当前曲目、进度都对），按播放才真正下载解码；设置项「记住上次播放」默认开，侧栏/歌单也会跟着切到恢复出来的音源。
 - 音频缓冲：`MusicPlayer.audioBufferMs`（设置项 200–2000 ms，默认 1000），打开 / 重开 Java Sound 或 JNI 原生输出时生效；游戏 OpenAL 输出保持自己的流式缓冲。JNI 回调独立于 JVM，具体设备支持与验证结果见 `tools/native-audio/README.md`。
 - 下一首预取：开始播放 5 秒后在低优先级线程预取**下一首**（下载 + 缓存写入 + 响度分析），只在内存里留一份；切歌命中即用。电台 / 随机 / 单曲循环不预取；设置项「下一首预取」默认开。

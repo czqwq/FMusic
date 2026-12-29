@@ -1,0 +1,366 @@
+package com.Lilith.FMusic.fancy.musicui
+
+import com.Lilith.FMusic.fancy.FancyClient
+import com.Lilith.FMusic.fancy.font.MixedText
+import com.Lilith.FMusic.fancy.gfx.GuiCanvas
+import com.Lilith.FMusic.fancy.gfx.Texture
+import com.Lilith.FMusic.fancy.ui.GlassStyle
+import com.Lilith.FMusic.fancy.ui.LayoutBounds
+import com.Lilith.FMusic.fancy.ui.ShadowStyle
+import com.Lilith.FMusic.fancy.ui.ShapeStyle
+import com.Lilith.FMusic.fancy.ui.Theme
+import com.Lilith.FMusic.fancy.ui.Vec2
+import com.Lilith.FMusic.fancy.utils.Color
+
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+
+/** 网易云红（和菜单里 Music 分类同色） */
+internal val RED = Color.fromHex("#FF375F")
+
+/** 一块可点击区域和点下去要做的事 */
+internal typealias Hit = Pair<LayoutBounds, () -> Unit>
+
+internal fun fmtTime(ms: Long): String {
+    val s = max(0L, ms / 1000)
+    return "${s / 60}:${"%02d".format(s % 60)}"
+}
+
+/** 输入框光标：每半秒闪一次 */
+internal fun caretVisible(): Boolean = (System.currentTimeMillis() / 500) % 2 == 0L
+
+/**
+ * 播放器界面共用的绘制工具和每帧状态（鼠标位置、缩放、点击区域、切页动画）。
+ * 各个页面 / 部件都通过它来画东西、登记点击区域。
+ */
+internal class Ui(
+    private val canvas: () -> GuiCanvas = { ScreenState.context!! },
+) {
+    val ctx: GuiCanvas get() = canvas()
+    var colors = PlayerPalette.CLASSIC
+    val modern: Boolean get() = colors !== PlayerPalette.CLASSIC
+    val darkPlayer: Boolean get() = colors === PlayerPalette.DARK
+    /** 现代布局正在显示唱片/歌词全屏页；经典外观的歌词页仍保留侧栏。 */
+    val lyricsScreen: Boolean get() = modern && ScreenState.page == Page.LYRICS
+
+    /** 界面缩放：按 1280×800 的逻辑分辨率画，再整体缩放到窗口 */
+    var scale = 1f
+    var lw = 0f
+    var lh = 0f
+    var mx = 0
+    var my = 0
+    /** 上一帧到这一帧的毫秒数（动画用） */
+    var frameDt = 16f
+    /** 当前页面开始入场动画的时间 */
+    var pageAt = 0L
+
+    /** 这一帧登记的点击区域，按登记顺序优先 */
+    val hits = mutableListOf<Hit>()
+
+    /** 中英混排：英文用菜单字体，中日韩 / 符号用系统字体（玻璃层画完后统一画） */
+    val mt = MixedText()
+
+    // ---------------------------------------------------------------- 文字
+
+    /** y 是文字顶部 */
+    fun text(s: String, x: Float, y: Float, size: Float, color: Color, font: String = Theme.FONT_REGULAR) =
+        mt.text(ctx, s, x, y, size, color, font)
+
+    /** 图标符号（⌂ ≡ ♫ ♥ ↻ ⇄ ▶ ◀ …），按中心点放 */
+    fun icon(s: String, cx: Float, cy: Float, size: Float, color: Color) =
+        mt.icon(ctx, s, cx, cy, size, color)
+
+    fun width(s: String, size: Float, font: String = Theme.FONT_REGULAR): Float = mt.width(s, size, font)
+
+    fun trim(s: String, maxW: Float, size: Float, font: String = Theme.FONT_REGULAR): String =
+        mt.trim(s, maxW, size, font)
+
+    fun wrap2(s: String, maxW: Float, size: Float, font: String = Theme.FONT_REGULAR): List<String> =
+        mt.wrap2(s, maxW, size, font)
+
+    // ---------------------------------------------------------------- 裁剪
+
+    private fun scissor(b: LayoutBounds) {
+        ctx.scissor(
+            (b.x * scale).toInt(),
+            (FancyClient.platform.windowHeight - b.bottom * scale).toInt(),
+            max(0, (b.width * scale).toInt()),
+            max(0, (b.height * scale).toInt()),
+        )
+    }
+
+    fun beginClip(b: LayoutBounds) {
+        mt.clip = b
+        scissor(b)
+    }
+
+    fun endClip() {
+        mt.clip = null
+        ctx.noScissor()
+    }
+
+    // ---------------------------------------------------------------- 图形 / 控件
+
+    /**
+     * 浮在内容上面的东西（底部播放栏）占的地方：画内容时，鼠标在这里不算悬停在下面的内容上。
+     * 画播放栏本身时设回 null
+     */
+    var occluder: LayoutBounds? = null
+    /** 内容区底部被播放栏盖住的高度：能滚动的页面多留这么多，最后一项才能滚到播放栏上面 */
+    var bottomInset = 0f
+
+    /** 浮在最上面的小面板（变速变调）：画它下面的东西时，鼠标在这里也不算悬停 */
+    var popup: LayoutBounds? = null
+
+    fun hover(b: LayoutBounds) = b.contains(mx, my) && occluder?.contains(mx, my) != true && popup?.contains(mx, my) != true
+
+    /** 对齐到屏幕像素：逻辑坐标 × 缩放取整再换回来 */
+    fun snap(v: Float): Float {
+        val sc = scale.takeIf { it > 0f } ?: 1f
+        return Math.round(v * sc) / sc
+    }
+
+    /** 把一段逻辑长度取整成整数个屏幕像素（至少 [minPx] 个） */
+    fun snapLength(v: Float, minPx: Float = 1f): Float {
+        val sc = scale.takeIf { it > 0f } ?: 1f
+        return max(minPx, Math.round(v * sc).toFloat()) / sc
+    }
+
+    /**
+     * 水平或竖直的细线（图标用），两头圆头：粗细取整到整像素，线的中心对齐像素。
+     * 界面缩放不是整数时，几条平行细线才会一样粗、一样实（不然有的被抗锯齿摊开、看着又虚又细）
+     */
+    fun crispLine(x1: Float, y1: Float, x2: Float, y2: Float, thick: Float, color: Color) {
+        val sc = scale.takeIf { it > 0f } ?: 1f
+        val px = max(1f, Math.round(thick * sc).toFloat())
+        val t = px / sc
+        if (abs(y1 - y2) <= abs(x1 - x2)) {
+            val y = (Math.round(y1 * sc - px / 2f) + px / 2f) / sc
+            val l = min(x1, x2); val r = max(x1, x2)
+            card(LayoutBounds(l - t / 2f, y - t / 2f, r - l + t, t), color, t / 2f)
+        } else {
+            val x = (Math.round(x1 * sc - px / 2f) + px / 2f) / sc
+            val top = min(y1, y2); val bottom = max(y1, y2)
+            card(LayoutBounds(x - t / 2f, top - t / 2f, t, bottom - top + t), color, t / 2f)
+        }
+    }
+
+    // ---------------------------------------------------------------- 悬浮提示
+
+    /** 鼠标停在按钮上多久后弹出提示（毫秒） */
+    private val tipDelayMs = 380L
+    private var tipFrame: LayoutBounds? = null
+    private var tipFrameLabel = ""
+    private var tipFrameKey = ""
+    private var tipFrameAbove = false
+    private var tipFrameAnchor: LayoutBounds? = null
+    private var tipTarget: LayoutBounds? = null
+    private var tipLabel = ""
+    private var tipKey = ""
+    private var tipAbove = false
+    private var tipAnchor: LayoutBounds? = null
+    private var tipAt = 0L
+
+    /** 每帧开始画之前调用，清掉上一帧的悬停候选 */
+    fun beginTips() {
+        tipFrame = null
+        tipFrameLabel = ""
+        tipFrameKey = ""
+        tipFrameAbove = false
+        tipFrameAnchor = null
+    }
+
+    /**
+     * 给一个可点区域登记悬浮提示：鼠标停在该区域上 [tipDelayMs] 后弹出。
+     * [key] 是绑定好的快捷键名（没有就传 null）。[above] = true 时优先画在按钮上方
+     * （底部播放栏里的按钮用这个，免得挡住进度条）。[anchor] 只用来定位提示条，
+     * 命中判断还是用 [b]（比如进度条希望提示弹在播放栏上方，而不是盖住中间按钮）。
+     * 同一帧后登记的优先。
+     */
+    @JvmOverloads
+    fun tip(b: LayoutBounds, label: String, key: String? = null, above: Boolean = false, anchor: LayoutBounds? = null) {
+        if (label.isEmpty()) return
+        if (!b.contains(mx, my) || occluder?.contains(mx, my) == true || popup?.contains(mx, my) == true) return
+        tipFrame = b
+        tipFrameLabel = label
+        tipFrameKey = key.orEmpty()
+        tipFrameAbove = above
+        tipFrameAnchor = anchor
+    }
+
+    /** 所有内容画完后调用：悬停够久就把提示画在最上面（文字走 mt 队列，调用方随后 flush） */
+    fun drawTips() {
+        val target = tipFrame
+        if (target == null || tipFrameLabel.isEmpty()) {
+            tipTarget = null
+            return
+        }
+        if (target != tipTarget || tipFrameLabel != tipLabel || tipFrameKey != tipKey ||
+            tipFrameAbove != tipAbove || tipFrameAnchor != tipAnchor) {
+            tipTarget = target
+            tipLabel = tipFrameLabel
+            tipKey = tipFrameKey
+            tipAbove = tipFrameAbove
+            tipAnchor = tipFrameAnchor
+            tipAt = System.nanoTime()
+            return
+        }
+        if ((System.nanoTime() - tipAt) / 1_000_000L < tipDelayMs) return
+        drawTip(tipAnchor ?: target, tipLabel, tipKey, tipAbove)
+    }
+
+    private fun drawTip(target: LayoutBounds, label: String, key: String, above: Boolean) {
+        val labelSize = 10.5f
+        val keySize = 10f
+        val keyText = if (key.isEmpty()) "" else " ($key)"
+        val keyW = if (keyText.isEmpty()) 0f else width(keyText, keySize)
+        // 长说明（设置项的 desc）在窄窗口里先截断，别让提示条超出屏幕
+        val maxW = (lw - 24f).coerceAtLeast(80f)
+        val shown = trim(label, (maxW - keyW - 20f).coerceAtLeast(30f), labelSize, Theme.FONT_MEDIUM)
+        val labelW = width(shown, labelSize, Theme.FONT_MEDIUM)
+        val w = labelW + keyW + 20f
+        val h = 26f
+        val gap = 8f
+        val below = target.bottom + gap
+        val aboveY = target.y - h - gap
+        val y = when {
+            above && aboveY >= 4f -> aboveY
+            below + h <= lh - 4f -> below
+            else -> max(4f, aboveY)
+        }
+        val x = (target.x + target.width / 2f - w / 2f).coerceIn(4f, max(4f, lw - w - 4f))
+        panel(LayoutBounds(x, y, w, h), TIP_GLASS)
+        text(shown, x + 10f, y + h / 2f - labelSize * 0.39f - 0.5f, labelSize, colors.text, Theme.FONT_MEDIUM)
+        if (keyText.isNotEmpty()) {
+            text(keyText, x + 10f + labelW, y + h / 2f - keySize * 0.39f - 0.5f, keySize, colors.tertiary)
+        }
+    }
+
+    fun card(b: LayoutBounds, color: Color, radius: Float = 10f) =
+        ctx.drawShape(b, ShapeStyle(color, radius))
+
+    fun panel(b: LayoutBounds, style: GlassStyle) {
+        if (modern) {
+            ctx.drawShape(b, ShapeStyle(colors.panel, style.radius, 1f, colors.line,
+                ShadowStyle(Color(0f, 0f, 0f, 0.13f), 14f, Vec2(0f, -3f), outside = true)))
+        } else ctx.drawGlass(b, style)
+    }
+
+    fun drawCover(b: LayoutBounds, tex: Texture?, radius: Float = 8f) {
+        if (tex != null) ctx.drawImage(b, tex) else card(b, colors.track, radius)
+    }
+
+    /** 胶囊按钮：可选左侧图标 */
+    fun pill(b: LayoutBounds, fill: Color, label: String, glyph: String? = null, action: () -> Unit) {
+        ctx.drawShape(b, ShapeStyle(if (hover(b)) fill.copy(a = fill.a * 0.85f) else fill, b.height / 2f))
+        val tw = width(label, 12f, Theme.FONT_SEMIBOLD) + (if (glyph != null) 18f else 0f)
+        var tx = b.x + (b.width - tw) / 2f
+        val foreground = if (modern && fill == RED) Color.WHITE else colors.text
+        if (glyph != null) {
+            icon(glyph, tx + 6f, b.y + b.height / 2f, 12f, foreground)
+            tx += 18f
+        }
+        text(label, tx, b.y + b.height / 2f - 12f * 0.39f - 0.5f, 12f, foreground, Theme.FONT_SEMIBOLD)
+        hits += b to action
+    }
+
+    /**
+     * 进度条：[fraction] 为 0..1 时按比例填充；为 null（不知道总量）时一段红色来回滑动，表示还在加载。
+     */
+    fun progressBar(b: LayoutBounds, fraction: Float?) {
+        ctx.drawShape(b, ShapeStyle(colors.track, b.height / 2f))
+        if (fraction != null) {
+            val w = b.width * fraction.coerceIn(0f, 1f)
+            if (w > 0.5f) ctx.drawShape(LayoutBounds(b.x, b.y, max(b.height, w), b.height), ShapeStyle(RED, b.height / 2f))
+            return
+        }
+        val t = (System.currentTimeMillis() % 1400L) / 1400f
+        val e = if (t < 0.5f) 2f * t * t else 1f - (-2f * t + 2f) * (-2f * t + 2f) / 2f
+        val seg = b.width * 0.35f
+        val start = -seg + (b.width + seg) * e
+        val l = max(0f, start)
+        val r = min(b.width, start + seg)
+        if (r - l > 0.5f) ctx.drawShape(LayoutBounds(b.x + l, b.y, r - l, b.height), ShapeStyle(RED, b.height / 2f))
+    }
+
+    /** 每个开关自己的弹簧（按 [toggleSwitch] 的 key 记） */
+    private val switchAnim = HashMap<Any, Spring>()
+
+    /**
+     * iOS 风格开关。给了 [key]（比如这个开关对应的设置值）就带动画：圆钮用弹簧滑过去，稍微冲过一点再回来，
+     * 滑动时沿运动方向拉长一点（液体感），底色在灰和红之间渐变。
+     */
+    fun toggleSwitch(b: LayoutBounds, on: Boolean, clip: LayoutBounds, key: Any? = null, action: () -> Unit) {
+        val target = if (on) 1f else 0f
+        val anim = key?.let { switchAnim.getOrPut(it) { Spring(380f, 24f, target) } }
+        val p = anim?.tick(target) ?: target
+        val pc = p.coerceIn(0f, 1f)
+        val off = if (modern) colors.track.copy(a = if (hover(b)) 0.25f else 0.17f)
+            else Color(1f, 1f, 1f, if (hover(b)) 0.24f else 0.16f)
+        val fill = Color(off.r + (RED.r - off.r) * pc, off.g + (RED.g - off.g) * pc, off.b + (RED.b - off.b) * pc, off.a + (RED.a - off.a) * pc)
+        ctx.drawShape(b, ShapeStyle(fill, b.height / 2f))
+        val k = b.height - 4f
+        val stretch = min(6f, abs(anim?.v ?: 0f) * 0.9f)
+        val travel = b.width - 4f - k
+        val kx = b.x + 2f + travel * p.coerceIn(-0.08f, 1.08f) - (if ((anim?.v ?: 0f) > 0f) stretch else 0f)
+        ctx.drawShape(LayoutBounds(kx, b.y + 2f, k + stretch, k), ShapeStyle(Color(1f, 1f, 1f, 1f), k / 2f))
+        hits += b.expand(4f, 4f).intersect(clip) to action
+    }
+
+    // ---------------------------------------------------------------- 动画（照主菜单）
+    //   右侧内容：标题从右边 12px 滑入淡入（320ms），条目从下面 18px 升起淡入（380ms，每个晚 35ms）
+
+    fun easeOut(t: Float): Float {
+        val u = 1f - t.coerceIn(0f, 1f)
+        return 1f - u * u * u
+    }
+
+    /** 指数缓动：每帧往 target 靠近，time 越大越慢 */
+    fun approach(pos: Float, target: Float, timeMs: Float): Float = pos + (target - pos) * (1f - exp(-frameDt / timeMs))
+
+    /** 把滚动位置缓动到 target；跳得太远（定位、拖滚动条、Home/End）直接到位，免得中间几百行封面全去下载 */
+    fun easeScroll(pos: Float, target: Int, snapRows: Int): Float {
+        if (abs(pos - target) > snapRows) return target.toFloat()
+        val next = approach(pos, target.toFloat(), 70f)
+        return if (abs(next - target) < 0.002f) target.toFloat() else next
+    }
+
+    fun pageProgress(delayMs: Float, durMs: Float): Float =
+        easeOut((System.currentTimeMillis() - pageAt - delayMs) / durMs)
+
+    inline fun shifted(dx: Float, dy: Float, alpha: Float, block: () -> Unit) {
+        if (dx == 0f && dy == 0f && alpha >= 1f) {
+            block()
+            return
+        }
+        ctx.pushTranslate(dx, dy, 0f)
+        ctx.pushOpacity(alpha)
+        mt.shiftX += dx
+        mt.shiftY += dy
+        try {
+            block()
+        } finally {
+            mt.shiftX -= dx
+            mt.shiftY -= dy
+            ctx.popOpacity()
+            ctx.popTransform()
+        }
+    }
+
+    /** 页面标题区：从右边滑入 */
+    inline fun headerAnim(block: () -> Unit) {
+        val p = pageProgress(0f, 320f)
+        shifted((1f - p) * 12f, 0f, p, block)
+    }
+
+    /** 第 i 个条目：从下面升起，逐个错开 */
+    inline fun itemAnim(i: Int, block: () -> Unit) {
+        val p = pageProgress(min(i, 14) * 35f, 380f)
+        shifted(0f, (1f - p) * 18f, p, block)
+    }
+}
+
+/** 悬浮提示的小玻璃条：复用侧栏/播放栏那套玻璃，圆角和阴影小一点 */
+private val TIP_GLASS = Theme.GLASS_SIDEBAR.copy(radius = 8f, shadow = ShadowStyle(Color(0f, 0f, 0f, 0.30f), 12f, Vec2(0f, -3f)))
