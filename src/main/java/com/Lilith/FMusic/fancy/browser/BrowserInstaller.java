@@ -21,8 +21,12 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.BooleanSupplier;
@@ -34,22 +38,54 @@ import java.util.zip.ZipInputStream;
 public final class BrowserInstaller {
     private static final String VERSION = BrowserProcess.VERSION;
     private static final String PLATFORM = BrowserProcess.PLATFORM;
+    private static final int MAX_ENTRIES = 650;
     private static final boolean WINDOWS = PLATFORM.startsWith("windows-");
-    private static final boolean ARM = PLATFORM.equals("windows-arm64");
-    private static final String FILE = "electron-v" + VERSION + "-win32-" + (ARM ? "arm64" : "x64") + ".zip";
+    private static final boolean MAC = PLATFORM.startsWith("macos-");
+    private static final String APP_DIR = MAC ? "app/" : "resources/app/";
+    private static final String FILE = "electron-v" + VERSION + "-" +
+        PLATFORM.replace("windows-", "win32-").replace("macos-", "darwin-") + ".zip";
     private static final String[] SOURCES = {
         "https://github.com/electron/electron/releases/download/v" + VERSION + "/" + FILE,
         "https://cdn.npmmirror.com/binaries/electron/" + VERSION + "/" + FILE
     };
-    // Pinned from the electron npm package checksums.json. Both mirrors must supply identical bytes.
-    private static final long ZIP_SIZE = ARM ? 156279973L : 158598101L;
-    private static final String ZIP_HASH = ARM
-        ? "5d12016a128e277d8f765daccd6102ceae349f526b6f77879fb7b75fe8a55e94"
-        : "995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3";
-    // SHA-256 over sorted (UTF-8 relative path, NUL, raw SHA-256) from that ZIP, excluding default_app.
-    private static final String TREE_HASH = ARM
-        ? "b783c548c7d7a86fadec56da7dbb3edeab188e220dfd0a37e53d26496c2acbfd"
-        : "8dc067888f7ae3e841984c820ae3808d39ddbe343b576243051a2c440811535b";
+
+    // Both mirrors must supply the same official ZIP. The tree digest also protects offline reuse.
+    private static final class Distribution {
+        final long size;
+        final String zipHash, treeHash;
+
+        Distribution(long size, String zipHash, String treeHash) {
+            this.size = size;
+            this.zipHash = zipHash;
+            this.treeHash = treeHash;
+        }
+    }
+
+    private static Distribution distribution() {
+        switch (PLATFORM) {
+            case "windows-x64": return new Distribution(158598101L,
+                "995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3",
+                "8dc067888f7ae3e841984c820ae3808d39ddbe343b576243051a2c440811535b");
+            case "windows-arm64": return new Distribution(156279973L,
+                "5d12016a128e277d8f765daccd6102ceae349f526b6f77879fb7b75fe8a55e94",
+                "b783c548c7d7a86fadec56da7dbb3edeab188e220dfd0a37e53d26496c2acbfd");
+            case "linux-x64": return new Distribution(124257934L,
+                "fac4e412c83c71d4fe78c098aba46486db84e76e7511bce28dfe914ee2c737a3",
+                "33689306f123d3d456f0c54dccabb5b294e355d63c35b498dfc4d4da45b54a2c");
+            case "linux-arm64": return new Distribution(125209705L,
+                "95495383472fad0dd0ad369db46ec53b59ec74b47ce44efc3f67011b8b31eecc",
+                "12fe859aa0e4236a1e224f919d73ad7d9923fbc5e491c136cad78131c252c57d");
+            case "macos-x64": return new Distribution(125430584L,
+                "5f24b6b10fdc4c40ca1ff4927cc4f7f29a3743f63230a4970d10c282f5b8ab2f",
+                "6ed63733dfbab9a5e709125c6ba855a7ce8a1caeba39730c86d95f385e9b2dcb");
+            case "macos-arm64": return new Distribution(121176633L,
+                "4b70082b29acbb746d1a0d4f20290ca7f988f2c07a29a2082b2b3b88bac79b1e",
+                "f3f2e7124e4f420768697d0b6cd7cc41c86967c64ef094f692e875f3e792c6ed");
+            default: return null;
+        }
+    }
+
+    private static final Distribution DIST = distribution();
     private static final String LICENSE = "LICENSE.node-api-headers.txt";
     private static final String[] APP = WINDOWS
         ? new String[]{"main.js", "gpu.js", "features.js", "package.json", "frame.node", "FancyGpu.dll", LICENSE}
@@ -71,7 +107,7 @@ public final class BrowserInstaller {
 
     /** A speculative launch may reuse local files but must never trigger a download. */
     public static Path ensure(Path base, Consumer<String> progress, BooleanSupplier cancelled, boolean allowDownload) throws IOException {
-        if (!WINDOWS) throw new IOException("Automatic browser installation is unavailable for " + PLATFORM);
+        if (DIST == null) throw new IOException("Unsupported browser platform: " + PLATFORM);
         return new BrowserInstaller(progress, cancelled).install(base.toAbsolutePath().normalize(), false, allowDownload);
     }
 
@@ -127,16 +163,22 @@ public final class BrowserInstaller {
         progress.accept("");
         for (String file : APP) {
             try (InputStream in = resource(file)) {
-                app.put(external || file.equals(LICENSE) ? file : "resources/app/" + file, hash(in));
+                app.put(external || file.equals(LICENSE) ? file : APP_DIR + file, hash(in));
             }
         }
         Path managed = Files.createDirectories(base.resolve("managed"));
-        String prefix = external ? "app-" + PLATFORM + "-" : ARM ? "electron-arm64-" : "electron-";
+        String prefix = "electron-" + PLATFORM + "-";
+        if (external) prefix = "app-" + PLATFORM + "-";
+        else if (WINDOWS) prefix = PLATFORM.endsWith("-arm64") ? "electron-arm64-" : "electron-";
         Path runtime = managed.resolve(prefix + VERSION + "-" + fingerprint(app).substring(0, 20));
         try (FileChannel channel = FileChannel.open(managed.resolve("install.lock"),
                  StandardOpenOption.CREATE, StandardOpenOption.WRITE);
              FileLock lease = acquire(channel)) {
-            if (valid(runtime, external)) return runtime;
+            if (valid(runtime, external)) {
+                if (!external && !BrowserProcess.Runtime.ELECTRON.installed(runtime))
+                    throw new IOException("Browser runtime is not executable: " + runtime);
+                return runtime;
+            }
             Path archive = external ? null : archive(base.resolve("cache"), allowDownload);
             if (!external && archive == null) return null;
             Path stage = Files.createTempDirectory(managed, ".install-");
@@ -150,7 +192,8 @@ public final class BrowserInstaller {
                     }
                 }
                 progress.accept("99%");
-                if (!valid(stage, external)) throw new IOException("Browser integrity check failed");
+                if (!valid(stage, external) || (!external && !BrowserProcess.Runtime.ELECTRON.installed(stage)))
+                    throw new IOException("Browser integrity or executable check failed for " + PLATFORM);
                 check();
                 // Never update a live executable in place or delete an unrecognized installation.
                 if (Files.exists(runtime, LinkOption.NOFOLLOW_LINKS)) {
@@ -190,7 +233,12 @@ public final class BrowserInstaller {
     }
 
     private byte[] hash(InputStream in) throws IOException {
+        return hash(in, 0);
+    }
+
+    private byte[] hash(InputStream in, int type) throws IOException {
         MessageDigest digest = sha256();
+        if (type != 0) digest.update((byte) type);
         for (int n; (n = in.read(buffer)) != -1;) {
             check();
             digest.update(buffer, 0, n);
@@ -214,19 +262,82 @@ public final class BrowserInstaller {
         return hex(digest.digest());
     }
 
-    /** Recheck contents on every launch, including DLLs and scripts. No local manifest is trusted. */
+    // Java 8 ZipInputStream does not expose Unix mode bits. Restore only the executables
+    // and framework aliases from the pinned distribution. Never install setuid bits.
+    private static boolean executable(String name) {
+        if (MAC) {
+            if (name.contains("/Contents/MacOS/")) return true;
+            String leaf = name.substring(name.lastIndexOf('/') + 1);
+            return Arrays.asList("Electron Framework", "ReactiveObjC", "Mantle", "Squirrel", "ShipIt",
+                "chrome_crashpad_handler", "app_shim_loader", "libffmpeg.dylib", "libvk_swiftshader.dylib").contains(leaf);
+        }
+        return Arrays.asList("electron", "chrome_crashpad_handler", "chrome-sandbox",
+            "libffmpeg.so", "libvk_swiftshader.so", "libvulkan.so.1").contains(name);
+    }
+
+    private static Map<String, String> frameworkLinks() {
+        Map<String, String> links = new HashMap<>();
+        if (MAC) {
+            for (String framework : Arrays.asList("Electron Framework", "ReactiveObjC", "Mantle", "Squirrel")) {
+                String base = "Electron.app/Contents/Frameworks/" + framework + ".framework/";
+                links.put(base + "Versions/Current", "A");
+                links.put(base + framework, "Versions/Current/" + framework);
+                links.put(base + "Resources", "Versions/Current/Resources");
+                if (framework.equals("Electron Framework")) {
+                    links.put(base + "Helpers", "Versions/Current/Helpers");
+                    links.put(base + "Libraries", "Versions/Current/Libraries");
+                }
+            }
+        }
+        return links;
+    }
+
+    private static final Map<String, String> LINKS = frameworkLinks();
+
+    // Sorted relative path + NUL + SHA-256 of entry. POSIX hashes prefix the content
+    // with d (directory), l (link target), x (executable) or f (file), including empty .lproj dirs.
     private boolean valid(Path dir, boolean external) throws IOException {
         if (!Files.isDirectory(dir, LinkOption.NOFOLLOW_LINKS)) return false;
         Map<String, byte[]> files = new TreeMap<>();
         Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
+            private String name(Path path) {
+                String relative = dir.relativize(path).toString();
+                return WINDOWS ? relative.replace('\\', '/') : relative;
+            }
+
+            private FileVisitResult invalid() {
+                files.clear();
+                return FileVisitResult.TERMINATE;
+            }
+
+            @Override public FileVisitResult preVisitDirectory(Path path, BasicFileAttributes attrs) throws IOException {
+                check();
+                if (dir.equals(path)) return FileVisitResult.CONTINUE;
+                if (external || files.size() >= MAX_ENTRIES) return invalid();
+                String key = name(path) + "/";
+                if (!WINDOWS && !key.equals(APP_DIR)) files.put(key, sha256().digest(new byte[]{'d'}));
+                return FileVisitResult.CONTINUE;
+            }
+
             @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) throws IOException {
                 check();
-                if (!attrs.isRegularFile() || attrs.isSymbolicLink() || files.size() >= (external ? 0 : 72) + app.size()) {
-                    files.clear();
-                    return FileVisitResult.TERMINATE;
-                }
-                try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-                    files.put(dir.relativize(file).toString().replace('\\', '/'), hash(in));
+                String key = name(file);
+                if (files.size() >= MAX_ENTRIES || files.containsKey(key)) return invalid();
+                if (attrs.isSymbolicLink()) {
+                    String target = LINKS.get(key);
+                    if (external || target == null || !target.equals(Files.readSymbolicLink(file).toString())) return invalid();
+                    files.put(key, sha256().digest(("l" + target).getBytes(StandardCharsets.UTF_8)));
+                } else {
+                    if (!attrs.isRegularFile() || LINKS.containsKey(key)) return invalid();
+                    int type = 0;
+                    if (!WINDOWS && !app.containsKey(key)) {
+                        boolean exec = Files.getPosixFilePermissions(file, LinkOption.NOFOLLOW_LINKS)
+                            .contains(PosixFilePermission.OWNER_EXECUTE);
+                        type = exec ? 'x' : 'f';
+                    }
+                    try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                        files.put(key, hash(in, type));
+                    }
                 }
                 return FileVisitResult.CONTINUE;
             }
@@ -234,16 +345,16 @@ public final class BrowserInstaller {
         for (Map.Entry<String, byte[]> item : app.entrySet()) {
             if (!MessageDigest.isEqual(item.getValue(), files.remove(item.getKey()))) return false;
         }
-        Path appDir = external ? dir : dir.resolve("resources/app");
-        return (external ? files.isEmpty() : TREE_HASH.equals(fingerprint(files))) &&
+        Path appDir = external ? dir : dir.resolve(APP_DIR);
+        return (external ? files.isEmpty() : DIST.treeHash.equals(fingerprint(files))) &&
             BrowserProcess.matchesHost(appDir.resolve("frame.node")) &&
             (!WINDOWS || BrowserProcess.matchesHost(appDir.resolve("FancyGpu.dll")));
     }
 
     private boolean verified(Path file) throws IOException {
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) != ZIP_SIZE) return false;
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) != DIST.size) return false;
         try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
-            return ZIP_HASH.equals(hex(hash(in)));
+            return DIST.zipHash.equals(hex(hash(in)));
         }
     }
 
@@ -293,9 +404,9 @@ public final class BrowserInstaller {
                 for (int n; (n = in.read(buffer)) != -1;) {
                     check();
                     total += n;
-                    if (total > ZIP_SIZE) throw new IOException("Electron ZIP exceeds expected size");
+                    if (total > DIST.size) throw new IOException("Electron ZIP exceeds expected size");
                     out.write(buffer, 0, n);
-                    int percent = (int) (90 * total / ZIP_SIZE);
+                    int percent = (int) (90 * total / DIST.size);
                     if (percent > previous) {
                         previous = percent;
                         progress.accept(percent + "%");
@@ -318,11 +429,15 @@ public final class BrowserInstaller {
             for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
                 check();
                 String name = entry.getName();
-                if (++entries > 100 || !name.matches("[a-zA-Z0-9._/-]+") || name.contains(".."))
+                if (++entries > MAX_ENTRIES || !name.matches("[a-zA-Z0-9._/() -]+") || name.startsWith("/") || name.contains(".."))
                     throw new IOException("Invalid browser archive entry");
                 Path path = stage.resolve(name).normalize();
                 if (!path.startsWith(stage) || path.equals(stage)) throw new IOException("Invalid browser archive path");
-                if (entry.isDirectory() || name.equals("resources/default_app.asar")) continue;
+                if (entry.isDirectory()) {
+                    Files.createDirectories(path);
+                    continue;
+                }
+                if (name.equals("resources/default_app.asar") || LINKS.containsKey(name)) continue;
                 Files.createDirectories(path.getParent());
                 try (OutputStream out = new BufferedOutputStream(
                          Files.newOutputStream(path, StandardOpenOption.CREATE_NEW), buffer.length)) {
@@ -337,7 +452,15 @@ public final class BrowserInstaller {
                         }
                     }
                 }
+                if (!WINDOWS && executable(name)) {
+                    Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rwxr-xr-x"));
+                }
             }
+        }
+        // Link only after all writes. Targets are constants and never come from archive data.
+        for (Map.Entry<String, String> link : LINKS.entrySet()) {
+            check();
+            Files.createSymbolicLink(stage.resolve(link.getKey()), stage.getFileSystem().getPath(link.getValue()));
         }
     }
 

@@ -145,8 +145,7 @@ internal object BrowserManager {
                 val manual = System.getProperty("fancymusic.browserDir")?.let { Paths.get(it).toAbsolutePath() }
                     ?: base.resolve("electron-$arch").takeIf { BrowserProcess.Runtime.ELECTRON.installed(it) }
                     ?: base.resolve("win-x64").takeIf { windows && arch == "x64" && BrowserProcess.Runtime.CEF.installed(it) }
-                if ((stock == null && manual == null && !windows) ||
-                    ((stock != null || manual == null) && !BrowserInstaller.hasBridge())) {
+                if ((stock != null || manual == null) && !BrowserInstaller.hasBridge()) {
                     event(generation, "ERROR", "Install FancyBrowser in ${base.resolve("electron-$arch")}")
                     event(generation, "EXIT", "")
                     return@Thread

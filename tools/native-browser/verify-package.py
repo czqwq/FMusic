@@ -80,12 +80,38 @@ def verify(root, platform, arch, output):
     (output / "SHA256SUMS").write_bytes("".join(map(checksum, files)).encode())
 
 
+def verify_installer(platform, arch, cache, native):
+    """Use the freshly built bridge and the same official archive, without downloading or starting a game."""
+    java = SOURCE.parents[2] / "src/main/java/com/Lilith/FMusic/fancy/browser"
+    system = {"windows": "win32", "linux": "linux", "macos": "darwin"}[platform]
+    archives = list(cache.glob(f"electron-v*-{system}-{arch}.zip"))
+    if len(archives) != 1:
+        raise ValueError(f"Expected one original Electron ZIP for {platform}-{arch}")
+    with tempfile.TemporaryDirectory() as folder:
+        classes = Path(folder).resolve()
+        resources = classes / "fmusic-browser"
+        bridge = resources / f"{platform}-{arch}"
+        bridge.mkdir(parents=True)
+        for name in ("main.js", "features.js", "gpu.js", "package.json"):
+            shutil.copyfile(SOURCE / name, resources / name)
+        shutil.copyfile(native / LICENSE, resources / LICENSE)
+        shutil.copyfile(native / "frame.node", bridge / "frame.node")
+        if platform == "windows":
+            shutil.copyfile(native / "FancyGpu.dll", bridge / "FancyGpu.dll")
+        subprocess.run(["javac", "--release", "8", "-proc:none", "-encoding", "UTF-8", "-d", classes,
+                        java / "BrowserInstaller.java", java / "BrowserProcess.java",
+                        SOURCE.parent / "BrowserInstallerSmoke.java"], check=True)
+        subprocess.run(["java", f"-Djava.io.tmpdir={classes}", "-cp", classes,
+                        "BrowserInstallerSmoke", archives[0].resolve()], check=True, timeout=300)
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("platform", choices=("linux", "macos", "windows"))
     args.add_argument("arch", choices=("x64", "arm64"))
     args.add_argument("packages", type=Path)
     args.add_argument("output", type=Path)
+    args.add_argument("--installer-cache", type=Path, help="Directory with the original Electron ZIP for installer checks")
     options = args.parse_args()
     system = {"windows": "win", "linux": "linux", "macos": "darwin"}[options.platform]
     extension = "zip" if system == "win" else "tar.gz"
@@ -102,6 +128,8 @@ def main():
             with tarfile.open(package, "r:gz") as archive:
                 archive.extractall(folder, filter="data")
         verify(Path(folder).resolve(), options.platform, options.arch, options.output)
+    if options.installer_cache:
+        verify_installer(options.platform, options.arch, options.installer_cache, options.output)
 
 
 if __name__ == "__main__":

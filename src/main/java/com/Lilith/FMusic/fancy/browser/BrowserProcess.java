@@ -2,6 +2,7 @@ package com.Lilith.FMusic.fancy.browser;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.DataInputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
@@ -40,19 +41,20 @@ public final class BrowserProcess implements AutoCloseable {
     // Official archives and our bridges are thin x64/arm64 binaries. Reject mismatches before launch.
     static boolean matchesHost(Path file) throws IOException {
         boolean arm = PLATFORM.endsWith("-arm64");
-        try (RandomAccessFile in = new RandomAccessFile(file.toFile(), "r")) {
-            if (in.length() < 64) return false;
-            if (PLATFORM.startsWith("windows-")) {
-                if (in.readUnsignedShort() != 0x4d5a) return false;
+        if (PLATFORM.startsWith("windows-")) {
+            try (RandomAccessFile in = new RandomAccessFile(file.toFile(), "r")) {
+                if (in.length() < 64 || in.readUnsignedShort() != 0x4d5a) return false;
                 in.seek(0x3c);
                 long offset = Integer.toUnsignedLong(Integer.reverseBytes(in.readInt()));
                 if (offset > in.length() - 6) return false;
                 in.seek(offset);
                 return in.readInt() == 0x50450000 && in.readUnsignedShort() == (arm ? 0x64aa : 0x6486);
             }
+        }
+        if (Files.size(file) < 64) return false;
+        try (DataInputStream in = new DataInputStream(Files.newInputStream(file))) {
             if (PLATFORM.startsWith("linux-")) {
-                if (in.readInt() != 0x7f454c46 || in.readUnsignedShort() != 0x0201) return false;
-                in.seek(18);
+                if (in.readInt() != 0x7f454c46 || in.readUnsignedShort() != 0x0201 || in.skipBytes(12) != 12) return false;
                 return in.readUnsignedShort() == (arm ? 0xb700 : 0x3e00);
             }
             return PLATFORM.startsWith("macos-") && in.readInt() == 0xcffaedfe &&

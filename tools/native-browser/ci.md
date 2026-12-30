@@ -15,6 +15,8 @@
 
 下载运行包后先解开 Actions 外层 ZIP。核对内层归档和工作流摘要中的 SHA-256。Windows 可用 `Get-FileHash`，Linux 可用 `sha256sum -c *.sha256`，macOS 可用 `shasum -a 256 -c *.sha256`。再按[手动安装说明](README.md)展开内层 ZIP 或 `.tar.gz`。Linux 和 macOS 请保留可执行权限与符号链接。只安装来源可信的构建。
 
+工作流也会用本次构建的原生桥、官方 ZIP 和 Java 8 兼容的安装器执行离线安装回归，检查空缓存预加载、取消、并发、已安装版本复用及损坏修复。Linux 和 macOS 还会检查执行权限修复，macOS 检查签名应用目录布局和框架链接修复。此步骤不启动 Minecraft。修改安装器或安装回归脚本也会触发六平台验证。
+
 ## 依赖更新 PR
 
 手动构建和 fork PR 只上传产物。同仓 PR 的六个平台均验证通过后，单独的写入任务核对源 PR 状态、构建输入与各平台清单，只将原生桥、许可证和清单写入 `tools/native-browser/electron/<系统>-<架构>/`。该任务不执行下载的产物或源 PR 脚本。运行包仅保留在 Actions。
@@ -36,5 +38,7 @@ Windows ARM64 把上述 `x64` 换为 `arm64`，并安装对应 Visual Studio C++
 bash tools/native-browser/electron/build.sh
 python3 tools/native-browser/verify-package.py linux x64 build/browser build/checked-linux-x64
 ```
+
+传入 `--installer-cache <目录>` 可额外运行安装器检查，目录内应只有一个匹配该平台架构的官方 Electron ZIP，需使用支持 `javac --release 8` 的本机 JDK。
 
 验证脚本检查归档摘要、许可证和应用源码，启动包内 Electron 的 Node 模式，核对架构并加载 `frame.node`。随后写入一帧 2×1 的测试图像，逐字节比对共享文件中的帧头与像素。Windows 额外核对 GPU 库的 PE 架构与 JNI 符号。游戏内渲染、GPU 互操作、音频、网页播放和小窗操作仍需客户端回归。

@@ -2,11 +2,11 @@
 
 浏览器与点歌一样使用独立面板，Fancy Music 的侧栏只保留入口。新版菜单、标签、工作区、快捷键和原生小窗的使用范围见 [Edge 功能对照](edge.md)。
 
-## Windows x64 安装
+## 自动安装（Windows、Linux、macOS 的 x64 和 ARM64）
 
 1. 将正式版 FMusic JAR 放入客户端的 `mods`，保留原有前置模组。请勿同时加载两个版本的 FMusic。
 2. 默认按 `B` 直接打开浏览器，也可按 `M` 打开 Fancy Music，点侧栏的「浏览器」。输入 HTTP(S) 网址后回车。裸域名默认使用 HTTPS，普通搜索词会发送到 Bing。
-3. 默认在客户端初始化时异步校验本地运行包或缓存并启动隐藏的空白页。缺少本地文件时，首次打开浏览器面板会在后台从 GitHub 下载 Electron 45.8.2。下载失败会尝试 npmmirror，两处使用相同的固定大小和 SHA-256。下载约 151 MiB，缓存和安装合计约 509 MiB，另需预留网站数据空间。点击浏览器工具栏的 × 可取消。无需在服务端安装运行包，玩家无需单独安装 Node.js、FFmpeg 命令行或 MCEF。
+3. 默认在客户端初始化时异步校验本地运行包或缓存并启动隐藏的空白页。缺少本地文件时，首次打开浏览器面板会在后台从 GitHub 下载 Electron 45.8.2。下载失败会尝试 npmmirror，两处使用相同的固定大小和 SHA-256。下载约 116～151 MiB，建议为原包和安装目录预留至少 600 MiB，站点数据与旧版目录另计。架构按运行游戏的 JVM 选择。点击浏览器工具栏的 × 可取消。无需在服务端安装运行包，玩家无需单独安装 Node.js、FFmpeg 命令行或 MCEF。
 
 通过客户端 JVM 参数选择启动时机。预加载会占用额外内存，每次启动游戏只自动尝试一次，手动关闭后不会自动重启。
 
@@ -16,14 +16,16 @@
 | `-Dfancymusic.browserPreload=true` | 允许在客户端初始化时就联网下载安装并启动 |
 | `-Dfancymusic.browserPreload=false` | 关闭预加载，提交网址或创建标签时才启动 |
 
-默认根目录为 `%LOCALAPPDATA%\FancyMusic\Browser\`。自动安装器将原包保存在 `cache`，按 Electron 版本和应用文件摘要分别安装到 `managed`。每次启动前校验完整文件树，损坏目录移至 `.invalid-*` 并重建。关闭游戏后可清理确认不用的旧版目录。自动安装器只使用模组指定版本。
+Windows 默认根目录为 `%LOCALAPPDATA%\FancyMusic\Browser\`，Linux 和 macOS 为 `~/FancyMusic/Browser/`。自动安装器将原包保存在 `cache`，按 Electron 版本和应用文件摘要分别安装到 `managed`。每次启动前校验完整文件树，损坏目录移至 `.invalid-*` 并重建。关闭游戏后可清理确认不用的旧版目录。自动安装器只使用模组指定版本。
+
+Linux 需要本机图形会话、Electron 所需的系统共享库及可用的 Chromium 沙盒。安装器会设置程序和辅助进程的执行权限，不提权或关闭沙盒。macOS 会保留完整的 Electron.app、框架符号链接及原有签名资源，浏览器脚本与原生桥单独放在旁边的 `app/`。Linux 和 macOS 通过 CPU 传帧。安装目录所在的文件系统需要支持执行权限，macOS 还需支持符号链接。
 
 ### 手动安装和离线使用
 
 使用旧版手动安装包的玩家请先退出游戏，将新版运行包解压到新目录并重新指定 `browserDir`，或移走旧的默认运行目录并取消该参数，使用自动安装。仅换 JAR 不会更新手动目录内的播放器适配脚本。保留独立的 `profiles` 目录即可保留站点数据。
 
-- **已有官方原包**　设置 JVM 参数 `-Dfancymusic.browserArchive=D:\example\electron-v45.8.2-win32-x64.zip`。该参数只在自动安装需要原包时生效。请保留官方 ZIP 原样，SHA-256 为 `995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3`。
-- **已有 FancyBrowser 运行包**　将下表中的 ZIP 解压到默认根目录，保留子目录、DLL、resources、locales 和许可证。或者设置 `-Dfancymusic.browserDir=D:\example\electron-x64` 指向直接包含可执行文件的目录。手动目录优先级依次为显式路径、默认 Electron、默认 CEF。自动安装器不会改动这些目录。旧运行包需手动换新才能使用新功能，请只使用可信来源。
+- **已有官方原包**　设置 JVM 参数 `-Dfancymusic.browserArchive=<官方 ZIP 绝对路径>`，原包无须解压。文件名为 `electron-v45.8.2-<系统>-<架构>.zip`，系统分别为 `win32`、`linux` 和 `darwin`，架构为 `x64` 或 `arm64`。安装器只接受对应版本、架构、大小和 SHA-256 均匹配的原包。此参数仅在需要安装或修复时使用。
+- **已有 FancyBrowser 运行包**　将相应平台的手动 ZIP 或 .tar.gz 解压到默认根目录，保留子目录、DLL、resources、locales 和许可证。或者设置 `-Dfancymusic.browserDir=D:\example\electron-x64` 指向直接包含可执行文件的目录。手动目录优先级依次为显式路径、默认 Electron、默认 CEF。自动安装器不会改动这些目录。旧运行包需手动换新才能使用新功能，请只使用可信来源。
 
 | 运行包 | 解压后的相对路径 | 本地测试结果 |
 | --- | --- | --- |
@@ -72,7 +74,7 @@ B 站适配范围为 HTTPS 下的 `www.bilibili.com`、`player.bilibili.com`、`
 
 后台标签停止绘制，保留原来的播放和静音状态。点击标签页的扬声器可单独静音或恢复该标签，Ctrl+M 控制当前标签。收起面板仍保留页面及其声音。网站自身仍可在失去焦点时暂停。新版 Electron 报告任一标签或画中画正在出声时，暂时静音个人播放器、听歌房本地输出与同步点歌，阻止新原版背景音乐开始。此操作不改变用户音量、暂停状态或播放进度，所有网页停止出声后重新按播放器状态计算输出。
 
-浏览器的 Cookie、缓存等位于 `%LOCALAPPDATA%\FancyMusic\Browser\profiles\<实例标识>\` 下。CEF 使用 `profile`，Electron 使用 `electron\profile`。两者互相独立，与 Apple Music 和系统浏览器隔离。近期记录只在内存保留最多 100 条，跳过带常见敏感参数的网址。主动收藏的完整网址和标题以明文存入模组配置目录的 `browser-bookmarks.tsv`，最多 500 条。请勿分享 profiles 或含有私人链接的收藏文件。
+浏览器的 Cookie、缓存等位于上述根目录的 `profiles/<实例标识>/` 下。CEF 使用 `profile`，Electron 使用 `electron\profile`。两者互相独立，与 Apple Music 和系统浏览器隔离。近期记录只在内存保留最多 100 条，跳过带常见敏感参数的网址。主动收藏的完整网址和标题以明文存入模组配置目录的 `browser-bookmarks.tsv`，最多 500 条。请勿分享 profiles 或含有私人链接的收藏文件。
 
 ## 构建和打包
 
@@ -94,15 +96,15 @@ $work = Join-Path $env:TEMP 'FMusic-browser-build'
 
 ### 六平台工作流与官方原包
 
-[原生构建工作流](ci.md) 包括 Windows、Linux 和 macOS 的 x64、arm64 运行包及桥接库验证。Windows 可加 `-Architecture arm64` 构建 ARM64 版。Windows 自动安装要求 JAR 中有相应架构的桥接库。本次本地打包提供 Windows x64，其余五个平台需用工作流或对应平台工具链生成，再在目标机上验证。
+[原生构建工作流](ci.md) 包括 Windows、Linux 和 macOS 的 x64、arm64 运行包及桥接库验证。Windows 可加 `-Architecture arm64` 构建 ARM64 版。自动安装要求 JAR 中有相应架构的桥接库。六个平台可共用一个 JAR，普通 Gradle 构建从仓库内的平台目录打包原生桥。
 
 如果 JAR 包含目标平台桥接库，也可用 `-Dfancymusic.electronDir=<目录>` 指向同平台、同架构的官方 Electron 45.8.2 原样解压目录，内含 `version` 和原始默认应用。此参数优先于 `browserDir`。模组会将自己的应用和原生桥安装到独立目录，不写入原包。缺少桥时请使用完整的 FancyBrowser 手动运行包。
 
-### Linux 和 macOS 实验移植
+### Linux 和 macOS 手动运行包构建
 
 在目标平台上运行 `bash tools/native-browser/electron/build.sh`，可传入缓存目录作为首个参数。需要 Bash、C++17 编译器、curl、tar 和平台解压工具。脚本根据本机 CPU 选择 x64 或 arm64，验证官方 Electron ZIP 与 Node-API 头文件摘要，生成 `build/browser/FancyBrowser-Electron-<平台>-<架构>.tar.gz`。将压缩包解压至 `~/FancyMusic/Browser/` 并保留执行权限和符号链接，或用 browserDir 指向其中的 electron-x64 或 electron-arm64。macOS 的 app 目录放在 Electron.app 旁边，原应用签名文件保持原样。
 
-这两个平台使用 POSIX 共享内存文件和 CPU 传帧，需手动安装。四个目标架构的 frame.node 已通过交叉编译，尚未在目标系统运行 Electron 或 Minecraft。Linux 需要图形会话和可用的 Chromium 沙盒。请保留系统沙盒和权限检查。
+以上构建步骤仅用于生成可选手动包，正常使用自动安装时玩家无须安装编译工具链。
 
 ## 原生接口
 
@@ -139,7 +141,7 @@ Electron 测试时将 Runtime 改为构建日志中 Runtime 行给出的实际�
 
 使用 `python tools/native-browser/playback.py <运行目录>` 单独测 CPU 传帧。脚本生成 1920×1080、30 FPS 的 H.264 测试图和静音 AAC 音轨，输出网页视频状态及 Java 端实际收到的完整帧数。本机一次测试为 625 帧，平均 29.41 FPS。这个数值只代表该次 CPU 帧传输，不代表游戏帧率。测试公开网页时可用 BrowserPlaybackProbe，加入 JVM 参数 `-Dprobe.pin=true` 可检查全屏与恢复事件。
 
-安装器回归直接使用正式模组 JAR。以下命令使用本地官方 ZIP，并在临时目录内模拟取消、并发安装、脚本损坏和缺失 DLL。
+安装器回归直接使用正式模组 JAR。以下 Windows 示例使用本地官方 ZIP，在临时目录内检查取消、并发安装、脚本损坏及媒体库缺失。Linux 和 macOS 使用本机对应原包，额外检查权限及 macOS 框架链接修复。
 
 ```powershell
 $jar = (Get-ChildItem build/libs/*.jar | Where-Object Name -NotMatch '(-dev|-sources|-javadoc)(-|\.)' |

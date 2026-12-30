@@ -10,7 +10,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 
-/** Java 8. Pass the original Windows ZIP, "online", or "stock" and an extracted Electron directory. */
+/** Java 8. Pass the original Electron ZIP for the host, "online", or "stock" and an extracted Electron directory. */
 public final class BrowserInstallerSmoke {
     private static Path install(Path base) {
         try {
@@ -95,13 +95,35 @@ public final class BrowserInstallerSmoke {
             Files.write(version, new byte[]{'0'});
             if (BrowserProcess.Runtime.detect(runtime) != null) throw new AssertionError("Unknown version accepted");
             Files.write(version, original);
-            Path js = runtime.resolve("resources/app/main.js"), dll = runtime.resolve("ffmpeg.dll");
-            long jsSize = Files.size(js), dllSize = Files.size(dll);
-            if (Files.exists(runtime.resolve("resources/default_app.asar"))) throw new AssertionError("Default app retained");
+            boolean mac = System.getProperty("os.name").startsWith("Mac");
+            boolean windows = System.getProperty("os.name").startsWith("Windows");
+            Path js = runtime.resolve(mac ? "app/main.js" : "resources/app/main.js");
+            Path library = runtime.resolve(mac ? "Electron.app/Contents/Frameworks/Electron Framework.framework/Versions/A/Libraries/libffmpeg.dylib"
+                : windows ? "ffmpeg.dll" : "libffmpeg.so");
+            long jsSize = Files.size(js), librarySize = Files.size(library);
+            if (mac) {
+                Path framework = runtime.resolve("Electron.app/Contents/Frameworks/Electron Framework.framework");
+                Path link = framework.resolve("Versions/Current");
+                if (!Files.isSymbolicLink(link) || !Files.isSameFile(library, framework.resolve("Libraries/libffmpeg.dylib")) ||
+                    !Files.isRegularFile(runtime.resolve("Electron.app/Contents/Resources/default_app.asar")) ||
+                    Files.exists(runtime.resolve("Electron.app/Contents/Resources/app")))
+                    throw new AssertionError("Incorrect macOS bundle layout");
+                Files.delete(link);
+                Files.createSymbolicLink(link, manual);
+                if (!runtime.equals(install(base)) || !Files.isSameFile(library, framework.resolve("Libraries/libffmpeg.dylib")))
+                    throw new AssertionError("Link repair failed");
+            } else if (Files.exists(runtime.resolve("resources/default_app.asar"))) {
+                throw new AssertionError("Default app retained");
+            }
+            if (!windows) {
+                Path exe = runtime.resolve(mac ? "Electron.app/Contents/MacOS/Electron" : "electron");
+                if (!exe.toFile().setExecutable(false, false) || !runtime.equals(install(base)) || !Files.isExecutable(exe))
+                    throw new AssertionError("Executable permission repair failed");
+            }
             Files.write(js, new byte[]{32}, StandardOpenOption.APPEND);
             if (!runtime.equals(install(base)) || Files.size(js) != jsSize) throw new AssertionError("App repair failed");
-            Files.delete(dll);
-            if (!runtime.equals(install(base)) || Files.size(dll) != dllSize) throw new AssertionError("DLL repair failed");
+            Files.delete(library);
+            if (!runtime.equals(install(base)) || Files.size(library) != librarySize) throw new AssertionError("Library repair failed");
             System.setProperty(override, manual.toString());
             if (!runtime.equals(install(base))) throw new AssertionError("Installed offline launch failed");
             if (Files.readAllBytes(manual)[0] != 42) throw new AssertionError("Manual runtime modified");

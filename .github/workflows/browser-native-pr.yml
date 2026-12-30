@@ -19,6 +19,8 @@ env:
   INPUT_PATHS: >-
     .github/workflows/browser-native-pr.yml
     tools/native-browser/verify-package.py
+    tools/native-browser/BrowserInstallerSmoke.java
+    src/main/java/com/Lilith/FMusic/fancy/browser/BrowserInstaller.java
     tools/native-browser/host/frame.h
     :(glob)tools/native-browser/electron/*.*
     src/main/kotlin/com/Lilith/FMusic/fancy/browser/BrowserGpu.kt
@@ -75,10 +77,10 @@ jobs:
         include:
           - { os: windows, arch: x64, runner: windows-2022, java: x64 }
           - { os: windows, arch: arm64, runner: windows-11-arm, java: aarch64 }
-          - { os: linux, arch: x64, runner: ubuntu-22.04 }
-          - { os: linux, arch: arm64, runner: ubuntu-22.04-arm }
-          - { os: macos, arch: x64, runner: macos-26-intel }
-          - { os: macos, arch: arm64, runner: macos-26 }
+          - { os: linux, arch: x64, runner: ubuntu-22.04, java: x64 }
+          - { os: linux, arch: arm64, runner: ubuntu-22.04-arm, java: aarch64 }
+          - { os: macos, arch: x64, runner: macos-26-intel, java: x64 }
+          - { os: macos, arch: arm64, runner: macos-26, java: aarch64 }
     steps:
       - uses: actions/checkout@v5
         with:
@@ -89,8 +91,7 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Install JNI headers
-        if: runner.os == 'Windows'
+      - name: Install JDK for installer checks and JNI headers
         uses: actions/setup-java@v6
         with:
           distribution: zulu
@@ -114,11 +115,11 @@ jobs:
         shell: bash
         run: bash tools/native-browser/electron/build.sh "$RUNNER_TEMP/browser" "$RUNNER_TEMP/runtime"
 
-      - name: Verify the packaged Electron and publish a test frame
+      - name: Verify the Electron package, frame transport and automatic installer
         shell: bash
         run: |
           set -euo pipefail
-          python tools/native-browser/verify-package.py ${{ matrix.os }} ${{ matrix.arch }} "$RUNNER_TEMP/runtime" "$RUNNER_TEMP/native"
+          python tools/native-browser/verify-package.py ${{ matrix.os }} ${{ matrix.arch }} "$RUNNER_TEMP/runtime" "$RUNNER_TEMP/native" --installer-cache "$RUNNER_TEMP/browser"
           {
             echo '### ${{ matrix.os }}-${{ matrix.arch }}'
             echo '```'
