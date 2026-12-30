@@ -64,6 +64,10 @@ class DynamicIslandModule : Module() {
     @ModuleValue("Scale", "Island size")
     private val scale = FloatValue(0.6f, 1.6f, 1f, 2)
 
+    @ModuleValue internal val hudIslandX = FloatValue(-1f, 1f, -1f, 4)
+    @ModuleValue internal val hudIslandY = FloatValue(-1f, 1f, -1f, 4)
+    private val anchor = com.Lilith.FMusic.fancy.mc1710.HudAnchor(hudIslandX, hudIslandY)
+
     @ModuleValue("Notify time", "How long song notifications stay (seconds)")
     private val notifyTime = FloatValue(1f, 8f, 3.5f, 1)
 
@@ -249,7 +253,7 @@ class DynamicIslandModule : Module() {
             val lw = platform.windowWidth / k
             val sf = platform.guiScale
             val top = 18f * sf / k                       // 和原来一样，留出 Boss 血条的位置
-            val pill = LayoutBounds((lw - w) / 2f, top, w, h)
+            val pill = anchor.place(w, h, lw, platform.windowHeight / k, (lw - w) / 2f, top)
             val r = min(h / 2f, 22f)
 
             ctx.pushScale(k, k, 1f)

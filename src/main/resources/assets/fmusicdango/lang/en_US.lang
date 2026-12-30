@@ -6,3 +6,5 @@ key.fmusic_dango.next=Next track
 key.fmusic_dango.volume_up=Volume up
 key.fmusic_dango.volume_down=Volume down
 key.fmusic_dango.toggle_lyrics=Toggle lyrics
+key.fmusic_dango.open_browser=Open browser
+key.fmusic_dango.hud_cursor=Show HUD cursor (hold)

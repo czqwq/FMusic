@@ -3,6 +3,7 @@ package com.Lilith.FMusic.fancy.mc1710
 import com.Lilith.FMusic.fancy.FancyClient
 import com.Lilith.FMusic.fancy.FancyLogger
 import com.Lilith.FMusic.fancy.FancyMusic
+import com.Lilith.FMusic.fancy.browser.BrowserManager
 import com.Lilith.FMusic.fancy.events.HudRenderEvent
 import com.Lilith.FMusic.fancy.events.TickEvent
 import com.Lilith.FMusic.fancy.events.WorldRenderEndEvent
@@ -44,6 +45,8 @@ class ForgeBridge {
             if (FMLCommonHandler.instance().bus() !== MinecraftForge.EVENT_BUS) {
                 FMLCommonHandler.instance().bus().register(bridge)
             }
+            // Overlap local runtime verification and process startup with resource loading.
+            BrowserManager.preload()
         }
     }
 
@@ -67,7 +70,9 @@ class ForgeBridge {
         FancyMusic.callEvent(TickEvent)
         ListeningClient.tick()
         FancyAudioArbiter.tick()
+        HudCursorScreen.tick()
         CockpitLyricsScreen.tick()
+        BrowserRenderer.tick()
     }
 
     @SubscribeEvent
@@ -77,7 +82,11 @@ class ForgeBridge {
 
     @SubscribeEvent
     fun onOverlay(e: RenderGameOverlayEvent.Pre) {
-        if (e.type == RenderGameOverlayEvent.ElementType.HELMET) FancyMusic.callEvent(HudRenderEvent)
+        if (e.type == RenderGameOverlayEvent.ElementType.HELMET) {
+            (mc.currentScreen as? HudCursorScreen)?.beginFrame()
+            FancyMusic.callEvent(HudRenderEvent)
+            BrowserRenderer.drawHud(e.resolution.scaledWidth, e.resolution.scaledHeight)
+        }
     }
 
     @SubscribeEvent
@@ -110,7 +119,8 @@ class ForgeBridge {
      */
     @SubscribeEvent
     fun onPlaySound(e: PlaySoundEvent17) {
-        if (VanillaMusicHold.active && e.category == SoundCategory.MUSIC) e.result = null
+        if ((VanillaMusicHold.active || BrowserManager.audible) &&
+            e.category == SoundCategory.MUSIC) e.result = null
     }
 
     // 生物跟着节奏跳（Dance）的渲染挂点不走这里：原先的 RenderLivingEvent.Pre/Post 在 YSMU

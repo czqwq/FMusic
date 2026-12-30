@@ -23,6 +23,7 @@ class LegacyMusicScreen(
     private val screen = FancyClient.newMusicScreen(
         close = { mc.displayGuiScreen(parent) },
         openPointSong = { mc.displayGuiScreen(PointSongScreen(this)) },
+        openBrowser = { mc.displayGuiScreen(BrowserScreen(this)) },
     )
     internal var capturedPage: Page? = null
         private set
@@ -46,12 +47,29 @@ class LegacyMusicScreen(
         screen.captureClick(box, (30f + screen.ui.width(prefix, 12f)) / box.width)
     }
     internal fun captureText(text: String) = text.forEach { screen.keyTyped(it, Keys.NONE) }
+    internal val captureSearchField get() = screen.sidebar.search
+    internal fun captureSearchDrag(from: String, to: String) {
+        val ui = screen.ui
+        val box = screen.sidebar.searchRect
+        fun x(prefix: String) = Math.round(box.x + 30f + ui.width(prefix, 12f))
+        ui.mx = x(from)
+        ui.my = (box.y + box.height / 2f).toInt()
+        screen.mouseClicked(0)
+        ui.mx = x(to)
+        check(ui.releaseText()) { "Music field did not capture drag" }
+    }
+    internal fun captureSettingsSearch() = screen.captureSettingsSearch()
     internal val capturedSearch get() = screen.sidebar.searchText
     internal fun captureAudioDropdown(mode: Int, english: Boolean, device: Boolean) = screen.captureAudioDropdown(mode, english, device)
     internal fun restoreAudioCapture() = screen.restoreAudioCapture()
     internal val debugAvailable: Boolean get() = screen.settingsDebugAction != null
     internal fun captureDebugKey(key: Int, repeat: Boolean = false) = screen.keyTyped('\u0000', key, repeat)
     internal fun captureOpenDebug() = checkNotNull(screen.settingsDebugAction).invoke()
+    internal fun captureOpenBrowser() = screen.openBrowser()
+    internal val captureWindow get() = screen.captureWindow
+    internal val capturePreview get() = screen.resizePreview
+    internal fun captureResize(dx: Int, dy: Int) = screen.captureResize(dx, dy)
+    internal fun captureRelease() = screen.captureRelease()
     internal fun captureOpenPointSong() = screen.openPointSong()
 
     // 复用已初始化的主菜单，仅调用它的全景绘制，不画按钮、标题或 Realms。
@@ -72,6 +90,8 @@ class LegacyMusicScreen(
     }
 
     override fun initGui() {
+        screen.ui.cancelTextDrag()
+        NativeCursor.close(this)
         screen.openDebug = if (FreecamScreen.canEnter(mc)) ({ openDebug() }) else null
         Keyboard.enableRepeatEvents(true)
         // 切界面时 lwjgl3ify 会把 SDL 文本输入的计数清零（GuiOpenEvent → resetTextInput），我们跟着复位
@@ -93,6 +113,9 @@ class LegacyMusicScreen(
     }
 
     override fun onGuiClosed() {
+        screen.cancelWindowDrag()
+        screen.ui.cancelTextDrag()
+        NativeCursor.close(this)
         Keyboard.enableRepeatEvents(false)
         LegacyTextInput.reset()
         LegacyTextInput.unsubscribe()
@@ -126,6 +149,8 @@ class LegacyMusicScreen(
             menuBackdrop = CustomMainMenuCompat.renderBackdrop(menu, mouseX, mouseY, partialTicks)
         }
         screen.render(menuBackdrop)
+        NativeCursor.show(this, screen.pointerShape)
+        screen.resizePreview?.let { ResizeFeedback.outline(it, screen.ui.scale) }
         if (screen.captureSample != null) capturedPage = ScreenState.page
     }
 
@@ -153,7 +178,7 @@ class LegacyMusicScreen(
         // SDL 文本输入开着的时候，可打印字符会同时从"按键事件"和"TextEvent"两条路进来：
         // 只认 TextEvent（ModularUI2 的输入框也是这么处理的），否则英文会输入两遍。
         // 回车 / Esc / 退格 / Ctrl 组合这类控制键不受影响，照旧按 keyCode 走。
-        if (LegacyTextInput.textEventsActive && Keys.isAllowedChar(typedChar)) return
+        if (LegacyTextInput.textEventsActive && Keys.isAllowedChar(typedChar) && !LegacyPlatform.ctrlDown) return
         screen.keyTyped(typedChar, keyCode, Keyboard.isRepeatEvent())
     }
 

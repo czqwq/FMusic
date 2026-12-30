@@ -38,8 +38,8 @@ object FancyClient {
 
     /** 平台层打开播放器界面时用：新建一个播放器界面，[close] 由平台层提供（关掉这个界面） */
     @JvmStatic
-    fun newMusicScreen(close: () -> Unit, openPointSong: () -> Unit): MusicScreen =
-        MusicScreen(FancyMusic.instance.moduleManager.get(NeteaseMusicModule::class.java), close, openPointSong)
+    fun newMusicScreen(close: () -> Unit, openPointSong: () -> Unit, openBrowser: () -> Unit): MusicScreen =
+        MusicScreen(FancyMusic.instance.moduleManager.get(NeteaseMusicModule::class.java), close, openPointSong, openBrowser)
 
     @JvmStatic
     fun renderMainMenuNowPlaying() {

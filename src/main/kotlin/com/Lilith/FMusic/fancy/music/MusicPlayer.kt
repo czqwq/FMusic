@@ -45,6 +45,8 @@ object MusicPlayer {
     /** 0..1 */
     @Volatile var volume = 0.2f
     @Volatile internal var focusGain = 1f
+    @Volatile internal var mutedForBrowser = false
+    internal val outputVolume: Float get() = if (mutedForBrowser) 0f else volume * focusGain
     @Volatile internal var fadeMs = 0
 
     /** 声音从哪里放：自动、Java Sound、游戏 OpenAL、DirectSound、WASAPI、ASIO 或 ALSA/CoreAudio。 */
@@ -1249,7 +1251,7 @@ object MusicPlayer {
                     Thread.sleep(15)
                 }
                 if (gen != generation) break
-                val outputVolume = volume * focusGain
+                val outputVolume = MusicPlayer.outputVolume
                 if (outputVolume != appliedVolume) {
                     out.setVolume(outputVolume)
                     appliedVolume = outputVolume

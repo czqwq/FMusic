@@ -611,7 +611,11 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
                 Files.createDirectories(root)
                 val destination = Files.createTempDirectory(root, "fmusic-")
                 val scenario = System.getProperty("fmusic.debugScenario") ?: System.getenv("FMUSIC_DEBUG_SCENARIO")
-                val capture = if (scenario == "point-song") PointSongDebugCapture(destination) else FancyDebugCapture(destination)
+                val capture = when (scenario) {
+                    "point-song" -> PointSongDebugCapture(destination)
+                    "browser" -> BrowserDebugCapture(destination)
+                    else -> FancyDebugCapture(destination)
+                }
                 FMLCommonHandler.instance().bus().register(capture)
                 MinecraftForge.EVENT_BUS.register(capture)
                 FancyLogger.info("[FMUSIC-CAPTURE] Output: {}", destination)

@@ -11,11 +11,11 @@ import com.Lilith.FMusic.fancy.platform.Keys
 import com.Lilith.FMusic.fancy.ui.LayoutBounds
 
 internal class RequestsPage(private val screen: MusicScreen, private val module: NeteaseMusicModule) {
-    private enum class Field { ROOM, MESSAGE }
     private val ui = screen.ui
-    private var edit: Field? = null
-    private var input = ""
-    private var simulated = ""
+    private val roomNumber = TextField(ui, 18, transform = { value -> value.filter { it in '0'..'9' } })
+        .apply { reset(module.bilibiliRoom.value) }
+    private val messageText = TextField(ui, 260)
+    private var edit: TextField? = null
     private var activeField = LayoutBounds()
     private var scroll = 0f
     private var maxScroll = 0f
@@ -27,8 +27,8 @@ internal class RequestsPage(private val screen: MusicScreen, private val module:
     }
 
     fun blur() {
-        if (edit == Field.ROOM) module.bilibiliRoom.value = input
-        if (edit == Field.MESSAGE) simulated = input
+        if (edit === roomNumber) module.bilibiliRoom.value = roomNumber.text
+        edit?.cancel()
         edit = null
     }
 
@@ -38,23 +38,15 @@ internal class RequestsPage(private val screen: MusicScreen, private val module:
 
     fun keyTyped(char: Char, key: Int): Boolean {
         val field = edit ?: return false
-        val platform = FancyClient.platform
         when {
             key == Keys.ESCAPE -> blur()
             key == Keys.RETURN || key == Keys.NUMPADENTER -> {
-                if (field == Field.ROOM) { blur(); connect() } else { BilibiliRequests.simulate(input); blur() }
+                blur()
+                if (field === roomNumber) connect() else BilibiliRequests.simulate(messageText.text)
             }
-            key == Keys.BACK -> input = input.dropLast(1)
-            platform.ctrlDown && key == Keys.A -> input = ""
-            platform.ctrlDown && key == Keys.V -> append(platform.clipboard)
-            !platform.ctrlDown && Keys.isAllowedChar(char) -> append(char.toString())
+            else -> field.key(char, key)
         }
         return true
-    }
-
-    private fun append(text: String) {
-        input = if (edit == Field.ROOM) (input + text.filter { it in '0'..'9' }).take(18)
-        else (input + text.filter(Keys::isAllowedChar)).take(260)
     }
 
     private fun connect() {
@@ -72,13 +64,13 @@ internal class RequestsPage(private val screen: MusicScreen, private val module:
             .joinToString(" · ")
         ui.text(ui.trim(status, page.width, 11f), page.x, page.y + 29f, 11f, ui.colors.secondary)
         val room = LayoutBounds(page.x, page.y + 49f, (page.width - 180f).coerceAtLeast(80f), 28f)
-        field(room, Field.ROOM, module.bilibiliRoom.value, "Live room number")
+        field(room, roomNumber, "Live room number")
         button(LayoutBounds(room.right + 6f, room.y, 88f, 28f), "Connect / retry") { connect() }
         button(LayoutBounds(room.right + 99f, room.y, 76f, 28f), "Disconnect") { service.disconnect() }
         val message = LayoutBounds(page.x, room.bottom + 7f, (page.width - 180f).coerceAtLeast(80f), 28f)
-        field(message, Field.MESSAGE, simulated, "/song song name or ID")
+        field(message, messageText, "/song song name or ID")
         button(LayoutBounds(message.right + 6f, message.y, 88f, 28f), "Simulate chat") {
-            service.simulate(simulated)
+            service.simulate(messageText.text)
         }
         button(LayoutBounds(message.right + 99f, message.y, 76f, 28f), "Copy cookie path") {
             runCatching { FancyClient.platform.clipboard = service.cookiePath.toString() }
@@ -129,19 +121,18 @@ internal class RequestsPage(private val screen: MusicScreen, private val module:
         ui.text(ui.trim(title, row.width - 150f, 12f), row.x + 8f, row.y + 10f, 12f, ui.colors.text)
     }
 
-    private fun field(box: LayoutBounds, field: Field, value: String, hint: String) {
-        val editing = edit == field
+    private fun field(box: LayoutBounds, field: TextField, hint: String) {
+        val editing = edit === field
         if (editing) activeField = box
         ui.card(box, if (editing) ui.colors.hover else ui.colors.card, 8f)
-        val text = if (editing) input + if (caretVisible()) "|" else "" else value.ifEmpty { I18n.text(hint) }
-        ui.text(ui.trim(text, box.width - 16f, 12f), box.x + 8f, box.y + 8f, 12f, ui.colors.text)
+        field.draw(box.expand(-8f, 0f), if (editing) "" else I18n.text(hint), editing)
         ui.hits += box to {
-            if (!editing) {
+            if (edit !== field) {
                 screen.blurTextFields()
                 edit = field
                 activeField = box
-                input = value
             }
+            field.press()
         }
     }
 

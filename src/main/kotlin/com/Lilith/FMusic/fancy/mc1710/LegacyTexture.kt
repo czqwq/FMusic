@@ -10,9 +10,13 @@ import org.lwjgl.opengl.GL11
 
 import java.awt.image.BufferedImage
 
-/** 1.8.9 的贴图：交给原版 TextureManager 管理 */
-class LegacyTexture(val location: ResourceLocation) : Texture {
-    fun bind() {
+/** Both managed images and streaming textures can be sampled by the UI image shader. */
+interface LegacyBindableTexture : Texture {
+    fun bind()
+}
+
+class LegacyTexture(val location: ResourceLocation) : LegacyBindableTexture {
+    override fun bind() {
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0)
         mc.textureManager.bindTexture(location)
     }

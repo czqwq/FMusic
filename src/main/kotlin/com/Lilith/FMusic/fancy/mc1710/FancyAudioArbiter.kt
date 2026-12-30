@@ -1,32 +1,13 @@
 package com.Lilith.FMusic.fancy.mc1710
 
 import com.Lilith.FMusic.client.core.FMusicCore
+import com.Lilith.FMusic.fancy.browser.BrowserManager
 import com.Lilith.FMusic.fancy.music.MusicPlayer
 
 /**
- * 「同时只允许一个播放器出声」的仲裁器。**Fancy Music 绝对优先。**
- *
- * 两个播放系统是独立的：
- *   - FMusic 原有播放器：服务端点歌，OpenAL 流式播放，**和服务器同步**（服务端按歌曲时长推进，
- *     歌词/KTV 由服务端推送）；
- *   - Fancy Music 播放器：自己下载 mp3/flac/ogg，Java Sound / 游戏 OpenAL 输出。
- *
- * 所以两边"让路"的方式必须不一样：
- *
- *   - **点歌让路 = 静音，不是暂停**。点歌的位置和服务端绑定，本地一旦暂停就和服务器上其他人
- *     错开了，恢复时歌词/进度对不上（而且 `closePlayer()` 会把播放任务直接销毁，服务端不会重推，
- *     等于这首歌没了）。这里只把 OpenAL 源的增益压到 0，流照常按实时推进，
- *     Fancy Music 一停下来，取消静音听到的就是此刻的正确位置。
- *   - **Fancy Music 永远不需要让路**。它是纯客户端的，优先级更高：
- *     只要它在出声，点歌就一直静音；服务端推来新歌也**不会**打断它。
- *
- * 行为（纯电平判断，没有边沿逻辑）：
- *   - Fancy Music 在出声  → 点歌静音（无论此刻有没有在放，先静着，新歌进来也不会漏出一声）；
- *   - Fancy Music 不出声  → 点歌取消静音（只还原我们做的静音，用户自己调的音量不动）。
- *
- * 接线只有一处：客户端 tick 里调 [tick]（已接在
- * `com.Lilith.FMusic.fancy.mc1710.ForgeBridge#onClientTick` 里、`FancyMusic.callEvent(TickEvent)` 旁边）。
- * 不装回调、不建线程、不做 IO，两边的播放路径都不用改。
+ * 声音优先级为正在出声的浏览器、Fancy Music、服务端点歌。
+ * 仅临时静音本地输出，保持用户的音量、暂停状态、听歌房与点歌进度。
+ * 浏览器无声或关闭时由下一个客户端 tick 解除静音。
  */
 object FancyAudioArbiter {
 
@@ -47,16 +28,18 @@ object FancyAudioArbiter {
     @JvmStatic
     fun tick() {
         try {
-            val playing = fancyPlaying
+            val browser = BrowserManager.audible
+            MusicPlayer.mutedForBrowser = browser
+            val playing = fancyPlaying || browser
             if (playing) {
-                // Fancy Music 在出声 → 点歌静音。这里不管点歌当前有没有在放：
+                // 网页或 Fancy Music 在出声 → 点歌静音。这里不管点歌当前有没有在放：
                 // 提前静着，服务端下一首推过来时就不会先漏出一两声。
                 if (!mutedByUs) {
                     FMusicCore.setMuted(true)
                     mutedByUs = true
                 }
             } else if (mutedByUs) {
-                // Fancy Music 不出声了 → 放开点歌的声音（处于实时位置，和服务器同步）
+                // 网页和 Fancy Music 都不出声了 → 放开点歌的声音（处于实时位置，和服务器同步）
                 FMusicCore.setMuted(false)
                 mutedByUs = false
             }

@@ -1,6 +1,5 @@
 package com.Lilith.FMusic.fancy.musicui
 
-import com.Lilith.FMusic.fancy.FancyClient
 import com.Lilith.FMusic.fancy.FancyLogger
 import com.Lilith.FMusic.fancy.i18n.I18n
 import com.Lilith.FMusic.fancy.music.CommentPage
@@ -63,7 +62,10 @@ internal class CommentsPage(private val screen: MusicScreen) {
 
     /** 正在输入评论（平台层据此打开系统输入法） */
     var editing = false
-        private set
+        private set(value) {
+            if (field && !value) input.cancel()
+            field = value
+        }
 
     private var track: NeteaseTrack? = null
     private var trackKey = ""
@@ -77,7 +79,7 @@ internal class CommentsPage(private val screen: MusicScreen) {
     private var layoutWidth = 0f
     private var lines: List<List<String>> = emptyList()
 
-    private var inputText = ""
+    private val input = TextField(ui, MAX_COMMENT)
     private var replyTo: SongComment? = null
     private var inputRect = LayoutBounds()
     private var sendRect = LayoutBounds()
@@ -113,7 +115,7 @@ internal class CommentsPage(private val screen: MusicScreen) {
         lines = emptyList()
         editing = false
         replyTo = null
-        inputText = ""
+        input.reset()
         armedDeleteId = 0L
         load(feed!!)
     }
@@ -222,7 +224,7 @@ internal class CommentsPage(private val screen: MusicScreen) {
             showStatus(feed, "Log in to NetEase first.")
             return
         }
-        val text = inputText.trim()
+        val text = input.text.trim()
         if (text.isEmpty()) return
         if (text.length > MAX_COMMENT) {
             showStatus(feed, "Comment too long (max 140 characters).")
@@ -307,6 +309,10 @@ internal class CommentsPage(private val screen: MusicScreen) {
     }
 
     private fun startReply(comment: SongComment) {
+        if (!NeteaseApi.loggedIn) {
+            feed?.let { showStatus(it, "Log in to NetEase first.") }
+            return
+        }
         replyTo = comment
         editing = true
         armedDeleteId = 0L
@@ -323,7 +329,7 @@ internal class CommentsPage(private val screen: MusicScreen) {
             feed.sent = false
             editing = false
             replyTo = null
-            inputText = ""
+            input.reset()
         }
         if (armedDeleteId != 0L && System.currentTimeMillis() - armedDeleteAt > 3_000L) armedDeleteId = 0L
     }
@@ -398,36 +404,31 @@ internal class CommentsPage(private val screen: MusicScreen) {
 
     private fun drawInput(feed: Feed, top: Float) {
         val loggedIn = NeteaseApi.loggedIn
-        val focused = editing && loggedIn
+        if (!loggedIn && (editing || replyTo != null)) close()
+        val focused = editing
         ui.card(inputRect, if (focused) ui.colors.hover else ui.colors.card, 12f)
         if (focused) ui.ctx.drawShape(inputRect, ShapeStyle(Color(0f, 0f, 0f, 0f), 12f, 1f, RED.copy(a = 0.8f)))
-        val placeholder = if (loggedIn) "Write a comment…" else "Log in to comment"
-        val size = 12f
-        val maxW = inputRect.width - 24f
-        val text = if (inputText.isEmpty()) I18n.text(placeholder) else inputText
-        val color = if (inputText.isEmpty()) ui.colors.tertiary else ui.colors.text
-        if (inputText.isEmpty()) {
-            ui.text(ui.trim(text, maxW, size), inputRect.x + 12f, top + 15f, size, color)
+        val inner = LayoutBounds(inputRect.x + 12f, top + 8f, inputRect.width - 24f, 24f)
+        if (loggedIn) {
+            input.draw(inner, I18n.text("Write a comment…"), focused)
         } else {
-            // 长评论显示尾巴：从末尾往前留能放下的部分，光标在最后
-            var shown = inputText
-            while (shown.length > 1 && ui.width(shown, size) > maxW - 8f) shown = shown.substring(1)
-            val caret = if (focused && caretVisible()) "|" else ""
-            ui.text(shown + caret, inputRect.x + 12f, top + 15f, size, color)
+            ui.text(ui.trim(I18n.text("Log in to comment"), inner.width, 12f), inner.x, top + 15f, 12f, ui.colors.tertiary)
         }
         ui.hits += inputRect to {
             if (loggedIn) {
                 editing = true
+                input.press()
             } else {
                 showStatus(feed, "Log in to NetEase first.")
             }
         }
         // 字数（接近上限时变红）
-        val count = I18n.format("%d/%d", inputText.length, MAX_COMMENT)
+        val length = if (loggedIn) input.text.length else 0
+        val count = I18n.format("%d/%d", length, MAX_COMMENT)
         ui.text(count, inputRect.right - ui.width(count, 9f) - 10f, top + 31f, 9f,
-            if (inputText.length >= MAX_COMMENT) RED else ui.colors.tertiary)
+            if (length >= MAX_COMMENT) RED else ui.colors.tertiary)
 
-        val enabled = loggedIn && !feed.sending && inputText.isNotBlank()
+        val enabled = loggedIn && !feed.sending && input.text.isNotBlank()
         val fill = if (enabled) RED else ui.colors.track
         ui.card(sendRect, fill, 12f)
         val label = I18n.text(if (feed.sending) "Sending…" else "Send")
@@ -568,13 +569,7 @@ internal class CommentsPage(private val screen: MusicScreen) {
                 if (replyTo != null) replyTo = null else editing = false
             }
             keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> send()
-            keyCode == Keys.BACK -> if (inputText.isNotEmpty()) inputText = inputText.dropLast(1)
-            FancyClient.platform.ctrlDown && keyCode == Keys.V -> {
-                val clip = FancyClient.platform.clipboard.replace(Regex("[\\r\\n]"), " ")
-                inputText = (inputText + clip).take(MAX_COMMENT)
-            }
-            FancyClient.platform.ctrlDown && keyCode == Keys.A -> inputText = ""
-            Keys.isAllowedChar(typedChar) -> if (inputText.length < MAX_COMMENT) inputText += typedChar
+            else -> input.key(typedChar, keyCode)
         }
         return true
     }

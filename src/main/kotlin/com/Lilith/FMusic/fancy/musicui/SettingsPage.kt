@@ -83,9 +83,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         private set
     private val shownAudioMode: Int get() = captureAudioMode ?: audioModeSetting.value
     private val tabLabels = listOf("Lyrics", "Music & HUD")
-    private var searchText = ""
+    private val search = TextField(ui, 128, fontSize = 11f)
     private var searchFocused = false
-    private var searchSelected = false
     private var searchRect = LayoutBounds()
     private var searchResults: List<Group> = emptyList()
 
@@ -102,8 +101,10 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     // 点数值手动输入
     private var editRow: Row? = null
-    private var editText = ""
-    private var cacheTextSelected = false
+    private val cachePath = TextField(ui, 4096, fontSize = 10f)
+    private val number = TextField(ui, 10, fontSize = 11f, transform = { value ->
+        value.trim().takeIf { it.all { c -> c.isDigit() || c in ".,-" } }.orEmpty()
+    })
     private var editRect = LayoutBounds()
     private var clearCacheUntil = 0L
     private var clearCacheDirectory = ""
@@ -132,7 +133,9 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     /** 本帧取色器（和颜色那一行）占的点击区域：点到这些以外的地方就收起面板 */
     private val pickerHits = mutableListOf<LayoutBounds>()
     private var hexEditing = false
-    private var hexText = ""
+    private val hex = TextField(ui, 6, fontSize = 11f, transform = { value ->
+        value.trim().removePrefix("#").uppercase().takeIf { it.all { c -> c in '0'..'9' || c in 'A'..'F' } }.orEmpty()
+    })
     private val presets = intArrayOf(0xF7E1D7, 0xFFFFFF, 0xFFB3C8, 0xFF5C8A, 0xFFD27A, 0xA8E6CF, 0x8EC5FF, 0xC5A3FF)
 
     private var copiedAt = 0L
@@ -205,9 +208,13 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         if (editRow === r) return
         commitEdit()
         editRow = r
-        editText = numberText(r)
-        cacheTextSelected = false
-        if (r.ctl == Ctl.CACHE) clearCacheUntil = 0L
+        if (r.ctl == Ctl.CACHE) {
+            clearCacheUntil = 0L
+            cachePath.reset(numberText(r))
+        } else {
+            number.reset(numberText(r))
+            number.selectAll()
+        }
         screen.blurTextFields()
         bindingKey = null
     }
@@ -217,7 +224,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val r = editRow ?: return
         editRow = null
         if (r.ctl == Ctl.CACHE) {
-            val input = editText.trim().removeSurrounding("\"")
+            cachePath.cancel()
+            val input = cachePath.text.trim().removeSurrounding("\"")
             val value = try { if (input.isEmpty()) "" else MusicCache.directoryText(input) } catch (_: Exception) {
                 Library.showStatus(I18n.text("Invalid cache directory"))
                 return
@@ -227,7 +235,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             MusicCache.configure(value)
             return
         }
-        val n = editText.trim().replace(',', '.').toFloatOrNull() ?: return
+        number.cancel()
+        val n = number.text.trim().replace(',', '.').toFloatOrNull() ?: return
         when (val v = r.value) {
             is IntValue -> v.setValue((n / r.scale).roundToInt())
             is FloatValue -> v.setValue(n / r.scale)
@@ -252,7 +261,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             // 播放器窗口的位置和大小（windowX/windowY/windowW/windowH）是拖窗口边缘改的，设置页里不显示。
             // 上游是在 take 之前逐个 remove 掉；这里按前缀统一跳过，省得以后再加字段时漏一个、
             // 让它掉进"其它 / Hotkeys"组里变成 4 个没意义的滑块。
-            if (f.name.startsWith("window")) continue
+            // HUD anchors are changed by dragging the visible card.
+            if (f.name.startsWith("window") || f.name.startsWith("hud") && ann.name.isEmpty()) continue
             f.isAccessible = true
             val v = f.get(m) ?: continue
             out[f.name] = ann to v
@@ -421,7 +431,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val view = LayoutBounds(page.x, top, page.width, page.bottom - top)
         area = view
         val tab = ScreenState.settingsTab.coerceIn(0, tabs.size - 1)
-        val searching = searchText.isNotBlank()
+        val searching = search.text.isNotBlank()
         val groups = if (searching) searchResults else tabs[tab]
         val contentH = layoutHeight(groups, view)
         maxScroll = max(0f, contentH + ui.bottomInset - view.height)
@@ -475,33 +485,33 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         if (searchFocused) {
             ui.ctx.drawShape(bounds, ShapeStyle(Color(0f, 0f, 0f, 0f), 12f, 1f, RED))
         }
-        val textX = bounds.x + 12f
-        val placeholder = searchText.isEmpty()
-        val caret = if (searchFocused && !searchSelected && caretVisible()) "|" else ""
+        val placeholder = search.text.isEmpty()
         val available = bounds.width - (if (placeholder) 24f else 48f)
-        var visible = if (placeholder) I18n.text("Search all settings (Ctrl+F)") + caret else searchText + caret
-        while (visible.length > 1 && ui.width(visible, 11f) > available) visible = visible.drop(1)
-        if (searchSelected && !placeholder) {
-            ui.card(LayoutBounds(textX - 2f, bounds.y + 6f, ui.width(visible, 11f) + 4f, 18f), RED.copy(a = 0.45f), 4f)
-        }
-        ui.text(visible, textX, bounds.y + 9f, 11f, if (placeholder) ui.colors.secondary else ui.colors.text)
+        search.draw(LayoutBounds(bounds.x + 12f, bounds.y, available, bounds.height),
+            I18n.text("Search all settings (Ctrl+F)"), searchFocused, muted = ui.colors.secondary)
         if (!placeholder) {
             val clear = LayoutBounds(bounds.right - 30f, bounds.y + 4f, 22f, 22f)
             if (ui.hover(clear)) ui.card(clear, ui.colors.hover, 8f)
             ui.icon("×", clear.x + 11f, clear.y + 11f, 12f, ui.colors.secondary)
             ui.hits += clear to { updateSearch(""); focusSearch() }
         }
-        ui.hits += bounds to { focusSearch() }
+        ui.hits += bounds to { focusSearch(); search.press() }
+    }
+
+    internal fun captureSearch(): TextField {
+        screen.captureClick(searchRect)
+        check(searchFocused && !screen.sidebar.searchFocused)
+        return search
     }
 
     private fun focusSearch() {
-        screen.blurTextFields()
+        if (!searchFocused) screen.blurTextFields()
         searchFocused = true
     }
 
     fun blurSearch() {
         searchFocused = false
-        searchSelected = false
+        search.cancel()
     }
 
     fun clearSearch() {
@@ -542,9 +552,13 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     }
 
     private fun updateSearch(value: String) {
-        if (value == searchText) return
-        searchText = value
-        searchSelected = false
+        if (value == search.text) return
+        search.reset(value)
+        refreshSearch()
+    }
+
+    private fun refreshSearch() {
+        val value = search.text
         resetScroll()
         if (value.isBlank()) {
             searchResults = emptyList()
@@ -624,7 +638,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     private fun applyHex() {
         hexEditing = false
         val v = picker ?: return
-        val c = ColorValue.parse(hexText) ?: return
+        hex.cancel()
+        val c = ColorValue.parse(hex.text) ?: return
         v.setValue(c)
         setPick(c)
     }
@@ -666,13 +681,16 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val hexBox = LayoutBounds(x + 36f, y + 2f, 86f, 24f)
         ui.card(hexBox, if (hexEditing) ui.colors.hover else ui.colors.card, 6f)
         if (hexEditing) ctx.drawShape(hexBox, ShapeStyle(Color(0f, 0f, 0f, 0f), 6f, 1f, RED))
-        val hexShown = if (hexEditing) "#" + hexText + (if (caretVisible()) "|" else "") else v.hex()
-        ui.text(hexShown, hexBox.x + 8f, hexBox.y + 12f - 11f * 0.39f - 0.5f, 11f, ui.colors.text, Theme.FONT_SEMIBOLD)
+        if (!hexEditing) {
+            val digits = v.hex().removePrefix("#")
+            if (digits != hex.text) hex.reset(digits)
+        }
+        ui.text("#", hexBox.x + 8f, hexBox.y + 7f, 11f, ui.colors.text, Theme.FONT_SEMIBOLD)
+        hex.draw(LayoutBounds(hexBox.x + 17f, hexBox.y, hexBox.width - 22f, hexBox.height), focused = hexEditing)
         hits += hexBox to {
-            if (!hexEditing) {
-                hexEditing = true
-                hexText = v.hex().removePrefix("#")
-            }
+            if (!hexEditing) hex.reset(v.hex().removePrefix("#"))
+            hex.press(selectOnClick = !hexEditing)
+            hexEditing = true
         }
         val reset = I18n.text("Reset")
         val resetBox = LayoutBounds(px + w - 12f - ui.width(reset, 11f, Theme.FONT_MEDIUM) - 16f, y + 2f, ui.width(reset, 11f, Theme.FONT_MEDIUM) + 16f, 24f)
@@ -874,11 +892,12 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             editRect = input
             ui.ctx.drawShape(input, ShapeStyle(Color(0f, 0f, 0f, 0f), 6f, 1f, RED))
         }
-        var path = if (editing) editText + if (!cacheTextSelected && caretVisible()) "|" else "" else numberText(r)
-        if (editing) while (path.isNotEmpty() && ui.width(path, 10f) > input.width - 14f) path = path.drop(1)
-        if (editing && cacheTextSelected) ui.card(LayoutBounds(input.x + 5f, input.y + 4f, (ui.width(path, 10f) + 4f).coerceAtMost(input.width - 10f), 18f), RED.copy(a = 0.3f), 3f)
-        ui.text(ui.trim(path, input.width - 14f, 10f), input.x + 7f, input.y + 8f, 10f, ui.colors.text)
-        ui.hits += input.intersect(clip) to { startEdit(r); cacheTextSelected = false }
+        if (!editing) {
+            val path = numberText(r)
+            if (path != cachePath.text) cachePath.reset(path)
+        }
+        cachePath.draw(input.expand(-7f, 0f), focused = editing)
+        ui.hits += input.intersect(clip) to { startEdit(r); cachePath.press() }
         if (!editing) ui.tip(input, I18n.text("Click to edit"))
         ui.text(ui.trim(I18n.text("Relative to game directory · Enter save"), b.width, 9.5f), b.x, b.y + 59f, 9.5f, ui.colors.tertiary)
         val usage = status.bytes?.let { bytes ->
@@ -1284,10 +1303,9 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             editRect = vb
             ui.card(vb, ui.colors.hover, 6f)
             ctx.drawShape(vb, ShapeStyle(Color(0f, 0f, 0f, 0f), 6f, 1f, RED))
-            val caret = if (caretVisible()) "|" else ""
-            val et = editText + caret
-            ui.text(et, vb.right - 6f - ui.width(et, 11f, Theme.FONT_SEMIBOLD), cy - 11f * 0.39f - 0.5f, 11f, ui.colors.text, Theme.FONT_SEMIBOLD)
+            number.draw(vb.expand(-4f, 0f))
         } else {
+            ui.textArea(vb.intersect(clip))
             val s = r.fmt(r.value)
             val sw = ui.width(s, 11f, Theme.FONT_SEMIBOLD)
             val hot = ui.hover(vb)
@@ -1295,7 +1313,9 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             ui.text(s, b.right - sw - (if (hot) 3f else 0f), cy - 11f * 0.39f - 0.5f, 11f,
                 if (active) RED else if (hot) ui.colors.text else ui.colors.secondary, Theme.FONT_SEMIBOLD)
         }
-        ui.hits += vb.intersect(clip) to { startEdit(r) }
+        ui.hits += vb.intersect(clip) to {
+            if (editRow === r) number.press() else startEdit(r)
+        }
         ui.hits += track.expand(8f, 12f).intersect(clip) to {
             dragValue = r.value
             dragTrack = track
@@ -1368,17 +1388,18 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             commitEdit()
             closePicker()
             focusSearch()
-            searchSelected = searchText.isNotEmpty()
+            search.selectAll()
             return true
         }
         // 取色器里输入十六进制：Enter 确定，Esc 取消
         if (hexEditing) {
             when {
                 keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> applyHex()
-                keyCode == Keys.ESCAPE -> hexEditing = false
-                keyCode == Keys.BACK -> if (hexText.isNotEmpty()) hexText = hexText.dropLast(1)
-                FancyClient.platform.ctrlDown && keyCode == Keys.A -> hexText = ""
-                (typedChar.isDigit() || typedChar.lowercaseChar() in 'a'..'f') && hexText.length < 6 -> hexText += typedChar.uppercaseChar()
+                keyCode == Keys.ESCAPE -> {
+                    hex.cancel()
+                    hexEditing = false
+                }
+                else -> hex.key(typedChar, keyCode)
             }
             return true
         }
@@ -1386,36 +1407,17 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             closePicker()
             return true
         }
-        // 正在输入数值：Enter 确定，Esc 取消
-        if (editRow?.ctl == Ctl.CACHE) {
-            when {
-                keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> commitEdit()
-                keyCode == Keys.ESCAPE -> editRow = null
-                keyCode == Keys.BACK || keyCode == Keys.DELETE -> {
-                    editText = if (cacheTextSelected) "" else if (keyCode == Keys.BACK) editText.dropLast(1) else editText
-                    cacheTextSelected = false
-                }
-                FancyClient.platform.ctrlDown && keyCode == Keys.A -> cacheTextSelected = true
-                FancyClient.platform.ctrlDown && keyCode == Keys.C -> FancyClient.platform.clipboard = editText
-                FancyClient.platform.ctrlDown && keyCode == Keys.V -> {
-                    editText = ((if (cacheTextSelected) "" else editText) + FancyClient.platform.clipboard.filter { it >= ' ' && it != '\u007f' }).take(4096)
-                    cacheTextSelected = false
-                }
-                !FancyClient.platform.ctrlDown && typedChar >= ' ' && typedChar != '\u007f' && (cacheTextSelected || editText.length < 4096) -> {
-                    editText = (if (cacheTextSelected) "" else editText) + typedChar
-                    cacheTextSelected = false
-                }
-            }
-            return true
-        }
+        // 输入数值或缓存目录时，Enter 确定，Esc 取消。
         if (editRow != null) {
+            val field = if (editRow?.ctl == Ctl.CACHE) cachePath else number
             when {
                 keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> commitEdit()
-                keyCode == Keys.ESCAPE -> editRow = null
-                keyCode == Keys.BACK -> if (editText.isNotEmpty()) editText = editText.dropLast(1)
-                FancyClient.platform.ctrlDown && keyCode == Keys.A -> editText = ""
-                (typedChar.isDigit() || typedChar == '.' || typedChar == ',' || typedChar == '-') && editText.length < 10 ->
-                    editText += typedChar
+                keyCode == Keys.ESCAPE -> {
+                    field.cancel()
+                    editRow = null
+                }
+                field === cachePath && ctrl && keyCode == Keys.C && !field.selected -> platform.clipboard = field.text
+                else -> field.key(typedChar, keyCode)
             }
             return true
         }
@@ -1434,16 +1436,11 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         when {
             keyCode == Keys.ESCAPE -> clearSearch()
             keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> blurSearch()
-            ctrl && keyCode == Keys.A -> searchSelected = searchText.isNotEmpty()
-            ctrl && keyCode == Keys.C && searchSelected -> platform.clipboard = searchText
-            ctrl && keyCode == Keys.V -> {
-                val paste = platform.clipboard.filter(Keys::isAllowedChar)
-                if (paste.isNotEmpty()) updateSearch(((if (searchSelected) "" else searchText) + paste).take(128))
+            else -> {
+                val old = search.text
+                search.key(typedChar, keyCode)
+                if (search.text != old) refreshSearch()
             }
-            keyCode == Keys.BACK || keyCode == Keys.DELETE -> {
-                if (searchSelected) updateSearch("") else if (keyCode == Keys.BACK) updateSearch(searchText.dropLast(1))
-            }
-            !ctrl && Keys.isAllowedChar(typedChar) -> updateSearch(((if (searchSelected) "" else searchText) + typedChar).take(128))
         }
         return true
     }

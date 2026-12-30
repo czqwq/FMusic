@@ -6,3 +6,5 @@ key.fmusic_dango.next=下一首
 key.fmusic_dango.volume_up=增大音量
 key.fmusic_dango.volume_down=减小音量
 key.fmusic_dango.toggle_lyrics=显示 / 隐藏歌词
+key.fmusic_dango.open_browser=打开浏览器
+key.fmusic_dango.hud_cursor=唤出光标（按住）

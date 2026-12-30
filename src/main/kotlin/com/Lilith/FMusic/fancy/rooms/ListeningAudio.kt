@@ -46,7 +46,7 @@ internal object ListeningAudio {
     @Volatile var message = ""
         private set
 
-    val volume: Float get() = (MusicPlayer.volume * MusicPlayer.focusGain * gain).coerceIn(0f, 1f)
+    val volume: Float get() = (MusicPlayer.outputVolume * gain).coerceIn(0f, 1f)
     val hasAudioOutput: Boolean get() = state == MusicPlayer.State.PLAYING && outputGeneration == generation
 
     val position: Long get() =

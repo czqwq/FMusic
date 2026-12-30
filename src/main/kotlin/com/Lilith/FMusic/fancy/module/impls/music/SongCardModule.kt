@@ -47,6 +47,7 @@ class SongCardModule : Module() {
 
     @ModuleValue("Pos Y", "Vertical position (or drag it with chat open)")
     private val posY = FloatValue(0f, 1f, 0.05f, 3)
+    private val anchor = com.Lilith.FMusic.fancy.mc1710.HudAnchor(posX, posY)
 
     private var context: GuiCanvas? = null
 
@@ -96,8 +97,8 @@ class SongCardModule : Module() {
                 dragDY = my - y
             }
             if (dragging) {
-                x = (mx - dragDX).coerceIn(0f, lw - w)
-                y = (my - dragDY).coerceIn(0f, lh - h)
+                x = (mx - dragDX).coerceIn(0f, (lw - w).coerceAtLeast(0f))
+                y = (my - dragDY).coerceIn(0f, (lh - h).coerceAtLeast(0f))
                 posX.setValue(if (lw > w) x / (lw - w) else 0f)
                 posY.setValue(if (lh > h) y / (lh - h) else 0f)
             }
@@ -111,7 +112,7 @@ class SongCardModule : Module() {
             ctx.pushScale(uiScale, uiScale, 1f)
             ctx.pushOpacity(appear)
             mt.clear()
-            drawCard(ctx, LayoutBounds(x, y + (1f - appear) * 10f, w, h), chatOpen)
+            drawCard(ctx, anchor.place(w, h, lw, lh, offsetY = (1f - appear) * 10f), chatOpen)
             ctx.popOpacity()
             ctx.popTransform()
             mt.flush(uiScale)

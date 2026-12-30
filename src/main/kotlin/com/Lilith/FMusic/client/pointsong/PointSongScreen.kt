@@ -4,13 +4,14 @@ import com.Lilith.FMusic.client.core.FMusicCore
 import com.Lilith.FMusic.fancy.mc1710.LegacyGfx
 import com.Lilith.FMusic.fancy.mc1710.LegacyGl
 import com.Lilith.FMusic.fancy.mc1710.LegacyTextInput
+import com.Lilith.FMusic.fancy.mc1710.NativeCursor
 import com.Lilith.FMusic.fancy.music.CatalogSearch
 import com.Lilith.FMusic.fancy.music.CatalogSearchResult
 import com.Lilith.FMusic.fancy.music.CoverCache
 import com.Lilith.FMusic.fancy.music.MusicSource
 import com.Lilith.FMusic.fancy.musicui.RED
+import com.Lilith.FMusic.fancy.musicui.TextField
 import com.Lilith.FMusic.fancy.musicui.Ui
-import com.Lilith.FMusic.fancy.musicui.caretVisible
 import com.Lilith.FMusic.fancy.musicui.fmtTime
 import com.Lilith.FMusic.fancy.musicui.trackRow
 import com.Lilith.FMusic.fancy.platform.Keys
@@ -42,8 +43,16 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
 
   private val ui = Ui { canvas }
   private var page = Page.QUEUE
-  private var query = ""
+  private val searchInput = TextField(ui, 80)
+  private val query
+    get() = searchInput.text
+
   private var editing = false
+    set(value) {
+      if (field && !value) searchInput.cancel()
+      field = value
+    }
+
   @Volatile private var search: Search? = null
   private var searchBox = LayoutBounds()
   private var scrollArea = LayoutBounds()
@@ -63,9 +72,26 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
 
   internal fun captureSearch(term: String, result: CatalogSearchResult) {
     captureControls = mutableListOf()
-    query = term
+    searchInput.reset(term)
     search = Search(term, result)
     navigate(Page.SEARCH)
+  }
+
+  internal fun captureSearchSelection() {
+    val x = ((searchBox.x + 32f) * width / ui.lw).toInt()
+    val y = ((searchBox.y + 16f) * height / ui.lh).toInt()
+    mouseClicked(x, y, 0)
+    mouseMovedOrUp(x, y, 0)
+    check(editing)
+    searchInput.insert("Fancy 点歌")
+    repeat(2) { searchInput.key(Char.MIN_VALUE, Keys.LEFT, ctrl = false, shift = true) }
+    check(searchInput.selection == "点歌")
+  }
+
+  internal fun captureReturn() {
+    keyTyped(Char.MIN_VALUE, Keys.ESCAPE)
+    check(!editing)
+    keyTyped(Char.MIN_VALUE, Keys.ESCAPE)
   }
 
   internal fun captureClick(label: String, occurrence: Int = 0) {
@@ -83,10 +109,12 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
   override fun initGui() {
     LegacyGl.init()
     Keyboard.enableRepeatEvents(true)
+    ui.cancelTextDrag()
+    NativeCursor.close(this)
     LegacyTextInput.reset()
     LegacyTextInput.subscribe { text ->
       if (mc.currentScreen === this && editing && LegacyTextInput.textEventsActive) {
-        text.forEach(::appendSearchChar)
+        if (!isCtrlKeyDown()) searchInput.insert(text, typing = true)
       }
     }
     statePollAt = 0L
@@ -96,6 +124,8 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
   override fun onGuiClosed() {
     finishVolume()
     Keyboard.enableRepeatEvents(false)
+    ui.cancelTextDrag()
+    NativeCursor.close(this)
     LegacyTextInput.reset()
     LegacyTextInput.unsubscribe()
   }
@@ -135,6 +165,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     val prefs = PointSongSettings.values
     val state = PointSongState.snapshot
     ui.hits.clear()
+    ui.beginTextFrame()
     captureControls?.clear()
     ui.mt.clear()
     ui.beginTips()
@@ -191,6 +222,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     } finally {
       canvas.end()
     }
+    NativeCursor.show(this, if (menu == null && !volumeDrag) ui.textCursor else null)
   }
 
   private fun drawRail(rail: LayoutBounds) {
@@ -201,19 +233,19 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     searchBox = LayoutBounds(rail.x, rail.y + 52f, rail.width, 34f)
     ui.card(searchBox, if (editing) Theme.CARD_HOVER else Theme.CARD, 9f)
     ui.icon("⌕", searchBox.x + 16f, searchBox.y + 17f, 14f, Theme.TEXT_SECONDARY)
-    val input =
-        if (editing) query + if (caretVisible()) "|" else ""
-        else query.ifBlank { tr("Search songs...") }
-    val max = searchBox.width - 60f
-    val visible = if (editing) ui.mt.tail(input, max, 12f) else ui.trim(input, max, 12f)
-    ui.text(
-        visible,
-        searchBox.x + 30f,
-        searchBox.y + 10f,
-        12f,
-        if (query.isEmpty() && !editing) Theme.TEXT_TERTIARY else Theme.TEXT_PRIMARY,
+    searchInput.draw(
+        LayoutBounds(searchBox.x + 30f, searchBox.y, searchBox.width - 60f, searchBox.height),
+        if (editing) "" else tr("Search songs..."),
+        editing,
+        Theme.TEXT_PRIMARY,
+        Theme.TEXT_TERTIARY,
     )
-    ui.hits += searchBox to { editing = true }
+    ui.hits +=
+        searchBox to
+            {
+              editing = true
+              searchInput.press()
+            }
     if (query.isNotBlank()) {
       val enter = LayoutBounds(searchBox.right - 26f, searchBox.y + 4f, 22f, 26f)
       button(enter, "↵") { startSearch() }
@@ -851,7 +883,12 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
 
   override fun mouseMovedOrUp(mouseX: Int, mouseY: Int, state: Int) {
     super.mouseMovedOrUp(mouseX, mouseY, state)
-    if (state == 0) finishVolume()
+    if (state == 0) {
+      ui.mx = (mouseX * ui.lw / width).toInt()
+      ui.my = (mouseY * ui.lh / height).toInt()
+      ui.releaseText()
+      finishVolume()
+    }
   }
 
   override fun handleMouseInput() {
@@ -863,21 +900,15 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
     }
   }
 
-  private fun appendSearchChar(char: Char) {
-    if (Keys.isAllowedChar(char) && !isCtrlKeyDown() && query.length < 80) query += char
-  }
-
   override fun keyTyped(typedChar: Char, keyCode: Int) {
     if (editing) {
       when {
         keyCode == Keys.ESCAPE -> editing = false
         keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> startSearch()
-        keyCode == Keys.BACK -> query = query.dropLast(1)
-        isCtrlKeyDown() && keyCode == Keys.V ->
-            query = (query + getClipboardString().replace(Regex("[\r\n]"), " ")).take(80)
-        isCtrlKeyDown() && keyCode == Keys.A -> query = ""
-        // SDL ??????????? 0 ??????????????????
-        !LegacyTextInput.textEventsActive -> appendSearchChar(typedChar)
+        else -> {
+          val ch = if (LegacyTextInput.textEventsActive) Char.MIN_VALUE else typedChar
+          searchInput.key(ch, keyCode)
+        }
       }
       return
     }
@@ -892,7 +923,7 @@ class PointSongScreen(private val parent: GuiScreen? = null) : GuiScreen() {
   override fun handleKeyboardInput() {
     if (!Keyboard.getEventKeyState() && editing) {
       val ime = LegacyTextInput.imeCharOrNul()
-      if (ime != '\u0000') appendSearchChar(ime)
+      if (ime != '\u0000') searchInput.key(ime, Keys.NONE)
     }
     super.handleKeyboardInput()
   }

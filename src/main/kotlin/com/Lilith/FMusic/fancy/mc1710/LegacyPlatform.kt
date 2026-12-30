@@ -188,6 +188,10 @@ object LegacyPlatform : Platform {
         return true
     }
 
+    override fun openBrowserScreen() {
+        mc.displayGuiScreen(BrowserScreen(mc.currentScreen, fromHotkey = true))
+    }
+
     override fun openMusicScreen() {
         mc.displayGuiScreen(LegacyMusicScreen(mc.currentScreen))
     }

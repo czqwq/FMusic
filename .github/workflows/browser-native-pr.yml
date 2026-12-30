@@ -1,0 +1,240 @@
+name: FancyBrowser native packages
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Keep a running build when a later commit only changes unrelated game code.
+concurrency:
+  group: browser-native-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
+  cancel-in-progress: true
+
+env:
+  BUILD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+  # The single-level glob excludes all generated platform subdirectories.
+  INPUT_PATHS: >-
+    .github/workflows/browser-native-pr.yml
+    tools/native-browser/verify-package.py
+    tools/native-browser/host/frame.h
+    :(glob)tools/native-browser/electron/*.*
+    src/main/kotlin/com/Lilith/FMusic/fancy/browser/BrowserGpu.kt
+    src/main/java/com/Lilith/FMusic/fancy/browser/BrowserProcess.java
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.changes.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.BUILD_SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect browser build inputs
+        id: changes
+        shell: bash
+        env:
+          ACTION: ${{ github.event.action }}
+          BEFORE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            echo "build=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          range="$BASE_SHA...$BUILD_SHA"
+          if [[ "$ACTION" == synchronize && -n "$BEFORE_SHA" ]] &&
+             git cat-file -e "$BEFORE_SHA^{commit}" 2>/dev/null; then
+            range="$BEFORE_SHA..$BUILD_SHA"
+          fi
+          read -r -a inputs <<< "$INPUT_PATHS"
+          git diff --name-only --no-renames "$range" -- "${inputs[@]}" > "$RUNNER_TEMP/changes"
+          if [[ -s "$RUNNER_TEMP/changes" ]]; then
+            cat "$RUNNER_TEMP/changes"
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build and verify ${{ matrix.os }}-${{ matrix.arch }}
+    needs: changes
+    if: needs.changes.outputs.build == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows, arch: x64, runner: windows-2022, java: x64 }
+          - { os: windows, arch: arm64, runner: windows-11-arm, java: aarch64 }
+          - { os: linux, arch: x64, runner: ubuntu-22.04 }
+          - { os: linux, arch: arm64, runner: ubuntu-22.04-arm }
+          - { os: macos, arch: x64, runner: macos-26-intel }
+          - { os: macos, arch: arm64, runner: macos-26 }
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.BUILD_SHA }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Install JNI headers
+        if: runner.os == 'Windows'
+        uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: '25'
+          architecture: ${{ matrix.java }}
+
+      - name: Install Linux Electron runtime dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2 libgbm1 libgtk-3-0 libnss3 libxss1
+
+      - name: Build Windows runtime and GPU bridge
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./tools/native-browser/electron/build.ps1 -Architecture ${{ matrix.arch }} -Package -WorkDir "$env:RUNNER_TEMP/browser" -OutputDir "$env:RUNNER_TEMP/runtime"
+
+      - name: Build Linux or macOS runtime
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash tools/native-browser/electron/build.sh "$RUNNER_TEMP/browser" "$RUNNER_TEMP/runtime"
+
+      - name: Verify the packaged Electron and publish a test frame
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/native-browser/verify-package.py ${{ matrix.os }} ${{ matrix.arch }} "$RUNNER_TEMP/runtime" "$RUNNER_TEMP/native"
+          {
+            echo '### ${{ matrix.os }}-${{ matrix.arch }}'
+            echo '```'
+            cat "$RUNNER_TEMP"/runtime/*.sha256 "$RUNNER_TEMP/native/SHA256SUMS"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload manual installation package and checksum
+        uses: actions/upload-artifact@v7
+        with:
+          name: FancyBrowser-runtime-${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/runtime/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload only the native dependencies
+        uses: actions/upload-artifact@v7
+        with:
+          name: FancyBrowser-native-${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/native/
+          if-no-files-found: error
+          retention-days: 30
+
+  native-pr:
+    name: Propose updated FancyBrowser native dependencies
+    needs: build
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # No source scripts or artifacts are executed with a write token.
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: FancyBrowser-native-*
+          path: ${{ runner.temp }}/artifacts
+          merge-multiple: false
+
+      - name: Update the dependency PR targeting the original branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          AUTOMATION: codex/browser-native-pr-${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          pr_head() {
+            gh pr view "$PR" --json state,headRefOid --jq 'select(.state == "OPEN") | .headRefOid'
+          }
+          current=$(pr_head)
+          if [[ -z "$current" || "$BRANCH" == "$AUTOMATION" ]]; then
+            echo "Skipping closed PR or automation branch."
+            exit 0
+          fi
+          previous=$(git ls-remote --heads origin "refs/heads/$AUTOMATION" | cut -f1)
+          git fetch --no-tags origin "$BUILD_SHA" "$current"
+          read -r -a inputs <<< "$INPUT_PATHS"
+          if ! git diff --quiet "$BUILD_SHA" "$current" -- "${inputs[@]}"; then
+            echo "Browser inputs changed during this build. Skipping stale binaries."
+            exit 0
+          fi
+
+          # Work directly in the index. Never write into a PR-controlled directory.
+          git read-tree "$current"
+          for platform in {windows,linux,macos}-{x64,arm64}; do
+            dir="$RUNNER_TEMP/artifacts/FancyBrowser-native-$platform"
+            files=(frame.node)
+            if [[ "$platform" == windows-* ]]; then files+=(FancyGpu.dll); fi
+            files+=(LICENSE.node-api-headers.txt)
+            (cd "$dir" && sha256sum -- "${files[@]}" | cmp - SHA256SUMS)
+            for name in "${files[@]}" SHA256SUMS; do
+              file="$dir/$name"
+              [[ -f "$file" && -s "$file" && ! -L "$file" ]]
+              blob=$(git hash-object -w --stdin < "$file")
+              git update-index --add --cacheinfo "100644,$blob,tools/native-browser/electron/$platform/$name"
+            done
+          done
+          if git diff --cached --quiet "$current"; then
+            echo "Browser dependencies are up to date."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          title="Rebuild FancyBrowser native dependencies for #$PR"
+          commit=$(git commit-tree "$(git write-tree)" -p "$current" -m "$title")
+          if [[ "$(pr_head)" != "$current" ]]; then
+            echo "Original PR changed during publication. Skipping update."
+            exit 0
+          fi
+          git push --force-with-lease="refs/heads/$AUTOMATION:$previous" origin "$commit:refs/heads/$AUTOMATION"
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "Updates the six Windows, Linux and macOS x64 and ARM64 browser bridges for #$PR."
+            echo
+            echo "Built from $BUILD_SHA. [Runtime packages and checksums]($RUN_URL)."
+            echo
+            echo "Merge into the source branch of #$PR to include these native dependencies."
+          } > "$body"
+          url=$(gh pr list --state open --head "$AUTOMATION" --base "$BRANCH" --json url --jq '.[0].url // empty')
+          if [[ -n "$url" ]]; then
+            gh pr edit "$url" --title "$title" --body-file "$body"
+          else
+            url=$(gh pr create --draft --head "$AUTOMATION" --base "$BRANCH" --title "$title" --body-file "$body")
+            gh pr comment "$PR" --body "FancyBrowser native dependency update for all six platforms: $url"
+          fi
+          echo "Browser dependency update: $url" >> "$GITHUB_STEP_SUMMARY"

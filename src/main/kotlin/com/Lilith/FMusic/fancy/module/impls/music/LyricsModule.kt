@@ -12,6 +12,7 @@ import com.Lilith.FMusic.fancy.lyrics.Lyrics
 import com.Lilith.FMusic.fancy.lyrics.LyricsProvider
 import com.Lilith.FMusic.fancy.lyrics.TextFlash
 import com.Lilith.FMusic.fancy.mc1710.CockpitLyricsScreen
+import com.Lilith.FMusic.fancy.mc1710.HudAnchor
 import com.Lilith.FMusic.fancy.mc1710.LegacyWallLyrics
 import com.Lilith.FMusic.fancy.module.Category
 import com.Lilith.FMusic.fancy.module.Module
@@ -120,6 +121,13 @@ class LyricsModule : Module() {
 
     @ModuleValue("Cockpit position Y", "Vertical placement of the lyric HUD")
     private val cockpitY = FloatValue(0f, 1f, 0.45f, 2)
+    private val cockpitAnchor = HudAnchor(cockpitX, cockpitY)
+    @ModuleValue private val hudSideX = FloatValue(-1f, 1f, -1f, 4)
+    @ModuleValue private val hudSideY = FloatValue(-1f, 1f, -1f, 4)
+    private val sideAnchor = HudAnchor(hudSideX, hudSideY)
+    @ModuleValue private val hudTrackX = FloatValue(-1f, 1f, -1f, 4)
+    @ModuleValue private val hudTrackY = FloatValue(-1f, 1f, -1f, 4)
+    private val trackAnchor = HudAnchor(hudTrackX, hudTrackY)
 
     @ModuleValue("Cockpit lyric color", "Color of the currently sung line")
     private val cockpitColor = ColorValue(0xF7E1D7)
@@ -565,8 +573,9 @@ class LyricsModule : Module() {
         val lines = lyrics.lines.subList(first, minOf(first + cockpitLines.value, lyrics.lines.size))
         val showTranslation = translation.get() && index in first until first + lines.size && !lyrics.lines[index].translation.isNullOrBlank()
         val boxHeight = lines.size * 12 + 8 + (if (showTranslation) 11 else 0) + (if (interaction != null) 14 else 0)
-        val x = ((width - boxWidth) * cockpitX.value).toInt()
-        val y = ((height - boxHeight) * cockpitY.value).toInt()
+        val box = cockpitAnchor.place(boxWidth.toFloat(), boxHeight.toFloat(), width.toFloat(), height.toFloat())
+        val x = box.x.toInt()
+        val y = box.y.toInt()
         val hits = mutableListOf<Pair<IntRange, Long>>()
         val seekable = interaction != null && !MusicPlayer.external && !MusicPlayer.listening
         gfx.guarded {
@@ -629,7 +638,7 @@ class LyricsModule : Module() {
         }
         FancyClient.gfx.guarded {
             side.draw(frame, SideLyrics.Settings(cockpitSide.value == 1, cockpitGlass.get(),
-                cockpitInertia.get(), translation.get(), cockpitColors.value, cockpitColor.value, cockpitTint.value))
+                cockpitInertia.get(), translation.get(), cockpitColors.value, cockpitColor.value, cockpitTint.value), sideAnchor)
         }
     }
 
@@ -1303,8 +1312,15 @@ class LyricsModule : Module() {
     private fun drawNowPlaying(s: NowPlaying, lyrics: Lyrics?) {
         val hud = FancyClient.gfx.hud
         hud.begin()
-        val x = 6
-        val y = 6
+        val platform = FancyClient.platform
+        val sf = platform.guiScale.coerceAtLeast(1)
+        val title = s.title.let { if (it.length > 40) it.take(39) + "…" else it }
+        val text = FancyClient.gfx.text
+        val w = maxOf(12 + text.pixelWidth(title), text.pixelWidth(s.artist)) + if (showCover.get()) 38 else 0
+        val area = trackAnchor.place(w.toFloat(), if (showCover.get()) 32f else 21f,
+            platform.windowWidth.toFloat() / sf, platform.windowHeight.toFloat() / sf, 6f, 6f)
+        val x = if (platform.inMainMenu) 6 else area.x.toInt()
+        val y = if (platform.inMainMenu) 6 else area.y.toInt()
         val coverSize = 32
 
         // 封面（换歌时淡入）；还没加载到时画一个占位方块
@@ -1340,7 +1356,6 @@ class LyricsModule : Module() {
             hud.rect(bx, y + 8 - h, bx + 2, y + 8, barColor)
         }
 
-        val title = s.title.let { if (it.length > 40) it.take(39) + "…" else it }
         hud.text(title, (textX + 12).toFloat(), y.toFloat(), 0xFFFFFFFF.toInt(), true)
         if (s.artist.isNotEmpty()) {
             hud.text(s.artist, textX.toFloat(), (y + 11).toFloat(), 0xFFB8B8C8.toInt(), true)
