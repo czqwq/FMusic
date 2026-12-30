@@ -86,6 +86,7 @@ interface Platform {
 
     /** 打开内置播放器 */
     fun openMusicScreen()
+    fun openBrowserScreen()
 
     // ---------------------------------------------------------------- 声音
 

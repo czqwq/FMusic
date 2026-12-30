@@ -1,6 +1,5 @@
 package com.Lilith.FMusic.fancy.musicui
 
-import com.Lilith.FMusic.fancy.FancyClient
 import com.Lilith.FMusic.fancy.i18n.I18n
 import com.Lilith.FMusic.fancy.music.MusicPlayer
 import com.Lilith.FMusic.fancy.music.MusicScreen
@@ -15,16 +14,19 @@ internal class ListeningPage(private val screen: MusicScreen) {
     private data class RowAction(val label: String, val invoke: () -> Unit)
 
     private val ui = screen.ui
-    private var name = ""
+    private val roomName = TextField(ui, 28)
     var focused = false
-        private set
+        private set(value) {
+            if (field && !value) roomName.cancel()
+            field = value
+        }
     var area = LayoutBounds()
-    private var field = LayoutBounds()
+    private var nameBox = LayoutBounds()
     private var scroll = 0f
     private var maxScroll = 0f
 
     fun click(hit: Hit?) {
-        if (hit?.first !== field) focused = false
+        if (hit?.first !== nameBox) focused = false
     }
 
     fun scroll(wheel: Int) {
@@ -33,21 +35,17 @@ internal class ListeningPage(private val screen: MusicScreen) {
 
     fun keyTyped(char: Char, key: Int): Boolean {
         if (!focused) return false
-        val ctrl = FancyClient.platform.ctrlDown
         when {
             key == Keys.ESCAPE -> focused = false
             key == Keys.RETURN || key == Keys.NUMPADENTER -> create()
-            key == Keys.BACK -> name = name.dropLast(1)
-            ctrl && key == Keys.A -> name = ""
-            ctrl && key == Keys.V -> name = (name + FancyClient.platform.clipboard.filter(Keys::isAllowedChar)).take(28)
-            !ctrl && Keys.isAllowedChar(char) && name.length < 28 -> name += char
+            else -> roomName.key(char, key)
         }
         return true
     }
 
     private fun create() {
-        if (name.isBlank()) return
-        ListeningClient.action("create", name.trim())
+        if (roomName.text.isBlank()) return
+        ListeningClient.action("create", roomName.text.trim())
         focused = false
     }
 
@@ -56,6 +54,7 @@ internal class ListeningPage(private val screen: MusicScreen) {
         val sample = screen.captureSample?.listening
         val view = sample ?: ListeningClient.view
         if (view == null) {
+            focused = false
             ui.text(I18n.text("Listening rooms are unavailable on this server"), page.x, page.y + 38f, 13f, ui.colors.secondary)
             return
         }
@@ -81,13 +80,18 @@ internal class ListeningPage(private val screen: MusicScreen) {
         }
         val formTop = if (status.isNotEmpty() || resume) 75f else 50f
         val formButtons = if (joined != null) 200f else 104f
-        field = LayoutBounds(page.x, page.y + formTop, (contentWidth - formButtons).coerceIn(0f, 320f), 30f)
-        ui.card(field, if (focused) ui.colors.hover else ui.colors.card, 8f)
-        val label = if (name.isEmpty() && !focused) I18n.text("Room name") else name + if (focused && caretVisible()) "|" else ""
-        ui.text(ui.trim(label, (field.width - 20f).coerceAtLeast(0f), 12f), field.x + 10f, field.y + 9f, 12f, ui.colors.text)
-        ui.hits += field to { screen.blurTextFields(); focused = true }
-        button(LayoutBounds(field.right + 8f, field.y, 96f, 30f), "Create room", page) { create() }
-        if (joined != null) button(LayoutBounds(field.right + 112f, field.y, 88f, 30f), "Leave room", page) { ListeningClient.action("leave") }
+        nameBox = LayoutBounds(page.x, page.y + formTop, (contentWidth - formButtons).coerceIn(0f, 320f), 30f)
+        ui.card(nameBox, if (focused) ui.colors.hover else ui.colors.card, 8f)
+        roomName.draw(nameBox.expand(-10f, 0f), if (focused) "" else I18n.text("Room name"), focused)
+        ui.hits += nameBox to {
+            if (!focused) {
+                screen.blurTextFields()
+                focused = true
+            }
+            roomName.press()
+        }
+        button(LayoutBounds(nameBox.right + 8f, nameBox.y, 96f, 30f), "Create room", page) { create() }
+        if (joined != null) button(LayoutBounds(nameBox.right + 112f, nameBox.y, 88f, 30f), "Leave room", page) { ListeningClient.action("leave") }
         val listTop = formTop + 40f
         area = LayoutBounds(page.x, page.y + listTop, contentWidth, (page.height - listTop - ui.bottomInset).coerceAtLeast(0f))
         var y = area.y - scroll

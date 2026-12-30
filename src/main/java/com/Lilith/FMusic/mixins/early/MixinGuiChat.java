@@ -16,11 +16,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import com.Lilith.FMusic.client.command.ClientCommandHint;
+import com.Lilith.FMusic.fancy.mc1710.BrowserChat;
 import com.Lilith.FMusic.fancy.mc1710.LegacyChatCopy;
 
 /**
  * 1) 在聊天输入框上方实时绘制 /music 用法提示 (输入即提示)。
  * 2) 拦下点歌消息里的「点击复制」链接, 只复制到剪贴板, 不再把同一段文字填进聊天输入框。
+ * 3) 聊天界面显示小窗控件，在原版滚屏和链接点击之前分发小窗鼠标事件。
  *
  * <p>
  * 只读输入框文本 + 画一行字, 不修改原版任何状态。inputField 声明在 GuiChat 上, 可以直接
@@ -32,6 +34,21 @@ public class MixinGuiChat {
 
     @Shadow
     protected GuiTextField inputField;
+
+    @Inject(method = "handleMouseInput", at = @At("HEAD"), cancellable = true)
+    private void fmusic$browserMouse(CallbackInfo ci) {
+        if (BrowserChat.mouse((GuiChat) (Object) this)) ci.cancel();
+    }
+
+    @Inject(method = "onGuiClosed", at = @At("HEAD"))
+    private void fmusic$releaseBrowser(CallbackInfo ci) {
+        BrowserChat.close((GuiChat) (Object) this);
+    }
+
+    @Inject(method = "drawScreen", at = @At("TAIL"))
+    private void fmusic$browserOverlay(int mouseX, int mouseY, float partialTicks, CallbackInfo ci) {
+        BrowserChat.draw((GuiChat) (Object) this);
+    }
 
     /**
      * 只复制、不填输入框。

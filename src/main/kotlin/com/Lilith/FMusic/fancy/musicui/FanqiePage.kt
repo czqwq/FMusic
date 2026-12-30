@@ -9,7 +9,6 @@ import com.Lilith.FMusic.fancy.fanqie.FanqieQueue
 import com.Lilith.FMusic.fancy.fanqie.FanqieShelf
 import com.Lilith.FMusic.fancy.fanqie.FanqieVoices
 import com.Lilith.FMusic.fancy.fanqie.ReadAlong
-import com.Lilith.FMusic.fancy.FancyClient
 import com.Lilith.FMusic.fancy.fanqie.FanqieCatalog.Item
 import com.Lilith.FMusic.fancy.music.*
 import com.Lilith.FMusic.fancy.platform.Keys
@@ -20,9 +19,22 @@ import java.util.concurrent.CompletableFuture
 internal class FanqiePage(private val ui: Ui) {
     var area=LayoutBounds()
     var focused=false
+        set(value) {
+            if (field && !value) currentInput.cancel()
+            field = value
+        }
     private var clearUntil = 0L
-    private var query=""
-    private var jump=""
+    private fun searchInput() = TextField(ui, 60, transform = { it.filterNot(Char::isISOControl) })
+    private val query = searchInput()
+    private val jump = searchInput()
+    private val shelfQuery = searchInput()
+    private val currentInput get() = if (inShelf) shelfQuery else if (book == null) query else jump
+    private var inputRect = LayoutBounds()
+
+    fun onClickElsewhere(hit: Hit?) {
+        if (hit?.first !== inputRect) focused = false
+    }
+
     private var reversed=false
     private var filter=""
     private var pageSize=1
@@ -34,7 +46,7 @@ internal class FanqiePage(private val ui: Ui) {
         locate=false
     }
     private fun locatePlaying(){
-        jump=""
+        jump.reset()
         filter=""
         rebuild()
         locate=true
@@ -81,7 +93,6 @@ internal class FanqiePage(private val ui: Ui) {
     private var newest=false
     private var shelfState=0
     private var shelfSort=0
-    private var shelfQuery=""
     private val states = FanqieCatalog.BookFilter.values()
     private val sorting=listOf("Recent","Updated","Date added")
     private val lengths=listOf("All lengths","Under 1M","1M–3M","3M+")
@@ -117,7 +128,7 @@ internal class FanqiePage(private val ui: Ui) {
         if(online)loadFeed()
     }
     fun search(){
-        query=""
+        query.reset()
         show(null,true)
         next=null
         focused=true
@@ -177,7 +188,7 @@ internal class FanqiePage(private val ui: Ui) {
         append=false
         book=target
         offset=0
-        jump=""
+        jump.reset()
         filter=""
         reversed=false
         order=emptyList()
@@ -186,7 +197,7 @@ internal class FanqiePage(private val ui: Ui) {
         status=null
         chapters=emptyList()
         if(target==null && !search){results=null;return}
-        val key=if(target==null)query.trim() else edition
+        val key=if(target==null)query.text.trim() else edition
         if(target==null){results=emptyList();searched=key;next=null}
         if(key.isEmpty())return
         status=BookMessage("Loading…")
@@ -195,9 +206,9 @@ internal class FanqiePage(private val ui: Ui) {
     private fun submit(){
         focused=false
         if(inShelf){offset=0;return}
-        if(book==null){if(query.isNotBlank())guard { FanqieCatalog.rememberQuery(query.trim()) };show(null,true)}
+        if(book==null){if(query.text.isNotBlank())guard { FanqieCatalog.rememberQuery(query.text.trim()) };show(null,true)}
         else {
-            val term=jump.trim()
+            val term=jump.text.trim()
             val page=term.removeSuffix("页").removePrefix("p").removePrefix("P").toIntOrNull()
             val number=term.toIntOrNull()
             status=null
@@ -236,19 +247,15 @@ internal class FanqiePage(private val ui: Ui) {
             if(key==Keys.ESCAPE && (book!=null || results!=null)){back();return true}
             return false
         }
-        val platform=FancyClient.platform
-        var value=if(inShelf)shelfQuery else if(book==null)query else jump
-        when {
-            key==Keys.ESCAPE -> focused=false
-            key==Keys.RETURN || key==156 -> submit()
-            key==Keys.BACK -> value=value.dropLast(1)
-            platform.ctrlDown && key==Keys.V -> value+=platform.clipboard.trim()
-            platform.ctrlDown && key==Keys.A -> value=""
-            c>=' ' && c!='\u007f' -> value+=c
+        when (key) {
+            Keys.ESCAPE -> focused = false
+            Keys.RETURN, Keys.NUMPADENTER -> submit()
+            else -> {
+                val before = shelfQuery.text
+                currentInput.key(c, key)
+                if (before != shelfQuery.text) offset = 0
+            }
         }
-        if(inShelf){shelfQuery=value.filterNot{it.isISOControl()}.take(60);offset=0}
-        else if(book==null)query=value.filterNot{it.isISOControl()}.take(60)
-        else jump=value.filterNot{it.isISOControl()}.take(60)
         return true
     }
     private fun back(){
@@ -519,7 +526,7 @@ internal class FanqiePage(private val ui: Ui) {
         val items=when {
             b!=null -> chapters
             results!=null -> results.orEmpty()
-            tab==Tab.SHELF -> FanqieShelf.shelfBooks(shelfQuery,shelfSort,states[shelfState])
+            tab==Tab.SHELF -> FanqieShelf.shelfBooks(shelfQuery.text,shelfSort,states[shelfState])
             ranked -> FanqieCatalog.filterBooks(feed.orEmpty(),states[rankState],length).let { rows->if(newest)rows.sortedByDescending { FanqieCatalog.updated(it.id) } else rows }
             tab==Tab.HISTORY -> FanqieShelf.history()
             else -> feed.orEmpty()
@@ -533,12 +540,25 @@ internal class FanqiePage(private val ui: Ui) {
         if(b!=null || results!=null)button(x,y,50f,I18n.text("Back")){back()}
         label(heading,x+if(b!=null || results!=null)60f else 0f,y+2,100f,18f)
         val sw=(w-228).coerceIn(82f,230f)
-        val field=LayoutBounds(x+w-sw-58,y,sw,24f)
-        ui.card(field,if(focused)ui.colors.hover else ui.colors.card,8f)
-        ui.hits+=field to { focused=true }
-        val value=if(inShelf)shelfQuery else if(b==null)query else jump
-        label(if(focused)value+"|" else value.ifEmpty{if(inShelf)I18n.text("Filter shelf") else if(b==null)I18n.text("Book title or ID") else I18n.text("Title, number or P + page")},field.x+9,y+6,sw-16,12f,if(focused)ink else muted)
-        button(x+w-52,y,52f,if(inShelf)I18n.text("Clear") else if(b==null)I18n.text("Search") else I18n.text("Find")){if(inShelf){shelfQuery="";offset=0}else submit()}
+        inputRect = LayoutBounds(x + w - sw - 58f, y, sw, 24f)
+        ui.card(inputRect, if (focused) ui.colors.hover else ui.colors.card, 8f)
+        ui.hits += inputRect to {
+            focused = true
+            currentInput.press()
+        }
+        val hint = when {
+            focused -> ""
+            inShelf -> I18n.text("Filter shelf")
+            b == null -> I18n.text("Book title or ID")
+            else -> I18n.text("Title, number or P + page")
+        }
+        currentInput.draw(inputRect.expand(-8f, 0f), hint, focused, if (focused) ink else muted, muted)
+        button(x+w-52,y,52f,if(inShelf)I18n.text("Clear") else if(b==null)I18n.text("Search") else I18n.text("Find")){
+            if (inShelf) {
+                shelfQuery.reset()
+                offset = 0
+            } else submit()
+        }
         val mark=b?.let{FanqieShelf.versionMark(it,version)}.orEmpty()
         val saved=if(b==null)-1 else chapters.indexOfFirst{it.id==mark.getOrNull(1)}
         var top=y+40
@@ -564,7 +584,7 @@ internal class FanqiePage(private val ui: Ui) {
             val start=if(w<540)x else x+w-225
             button(start,top,80f,I18n.text("Current")){locatePlaying()}
             button(start+86,top,62f,if(reversed)I18n.text("Desc") else I18n.text("Asc")){reversed=!reversed;rebuild()}
-            if(filter.isNotEmpty())button(start+154,top,70f,I18n.text("Reset filter")){jump="";filter="";status=null;rebuild()}
+            if(filter.isNotEmpty())button(start+154,top,70f,I18n.text("Reset filter")){jump.reset();filter="";status=null;rebuild()}
             top+=32
         }else if(browsing){
             fun chip(pos:Float,width:Float,title:String,chosen:Boolean,action:()->Unit){
@@ -633,7 +653,7 @@ internal class FanqiePage(private val ui: Ui) {
             recent.forEachIndexed { i,q->
                 val col=if(w>540)3 else 2
                 val cw=w/col
-                button(x+i%col*cw,top+34+i/col*31,cw-8,ui.trim(q,cw-25,12f)){query=q;submit()}
+                button(x+i%col*cw,top+34+i/col*31,cw-8,ui.trim(q,cw-25,12f)){query.reset(q);submit()}
             }
             return
         }

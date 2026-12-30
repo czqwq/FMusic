@@ -4,6 +4,7 @@ import com.Lilith.FMusic.fancy.FancyClient
 import com.Lilith.FMusic.fancy.font.MixedText
 import com.Lilith.FMusic.fancy.gfx.GuiCanvas
 import com.Lilith.FMusic.fancy.gfx.Texture
+import com.Lilith.FMusic.fancy.ui.CursorShape
 import com.Lilith.FMusic.fancy.ui.GlassStyle
 import com.Lilith.FMusic.fancy.ui.LayoutBounds
 import com.Lilith.FMusic.fancy.ui.ShadowStyle
@@ -58,6 +59,26 @@ internal class Ui(
 
     /** 这一帧登记的点击区域，按登记顺序优先 */
     val hits = mutableListOf<Hit>()
+
+    // A drag belongs to its original field even when the pointer leaves the text box.
+    private var dragField: TextField? = null
+    val draggingText get() = dragField != null
+    private var textHovered = false
+    val textCursor get() = if (draggingText || textHovered) CursorShape.TEXT else null
+
+    fun beginTextFrame() { textHovered = false }
+    fun textArea(box: LayoutBounds) { if (hover(box)) textHovered = true }
+    fun grabText(field: TextField) {
+        dragField?.cancel()
+        dragField = field
+    }
+
+    fun dropText(field: TextField) {
+        if (dragField === field) dragField = null
+    }
+
+    fun releaseText(): Boolean = dragField?.release() == true
+    fun cancelTextDrag() { dragField?.cancel() }
 
     /** 中英混排：英文用菜单字体，中日韩 / 符号用系统字体（玻璃层画完后统一画） */
     val mt = MixedText()

@@ -108,7 +108,7 @@ internal class SideLyrics {
     private var direct = false
     private var tint = 0f
 
-    fun draw(frame: Frame?, s: Settings) {
+    fun draw(frame: Frame?, s: Settings, anchor: com.Lilith.FMusic.fancy.mc1710.HudAnchor? = null) {
         val platform = FancyClient.platform
         if (platform.windowWidth <= 0 || platform.windowHeight <= 0) return
         val now = System.nanoTime()
@@ -180,7 +180,8 @@ internal class SideLyrics {
         val y = ((lh - h) / 2f).coerceAtLeast(8f)
         // 惯性偏移加在排好的位置之后：只是暂时晃一下，最多二十几像素，边距（36）够用
         updateSway(dt, if (s.inertia) INERTIA_STRENGTH else 0f, gap)
-        val area = LayoutBounds(x + swayX, y + swayY, w, h)
+        val base = anchor?.place(w, h, lw, lh, x, y) ?: LayoutBounds(x, y, w, h)
+        val area = LayoutBounds(base.x + swayX, base.y + swayY, w, h)
         val center = area.y + h / 2f
 
         // 透视的支点在外侧边上：外侧不动，往屏幕中间的那一侧退远（不会被推出屏幕）

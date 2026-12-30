@@ -3,7 +3,7 @@ package com.Lilith.FMusic.fancy.ui
 import com.Lilith.FMusic.fancy.gfx.GuiCanvas
 import com.Lilith.FMusic.fancy.gfx.Texture
 import com.Lilith.FMusic.fancy.mc1710.LegacyGl
-import com.Lilith.FMusic.fancy.mc1710.LegacyTexture
+import com.Lilith.FMusic.fancy.mc1710.LegacyBindableTexture
 import com.Lilith.FMusic.fancy.mc1710.mc
 import com.Lilith.FMusic.fancy.shader.impls.ui.FontShader
 import com.Lilith.FMusic.fancy.shader.impls.ui.GlassShader
@@ -180,7 +180,7 @@ class GlassRenderContext : GuiCanvas {
             getOpacity()
         )
         GL13.glActiveTexture(GL13.GL_TEXTURE0)
-        (image as LegacyTexture).bind()
+        (image as LegacyBindableTexture).bind()
 
         GL11.glBegin(GL11.GL_QUADS)
         GL11.glTexCoord2f(0f, 0f)

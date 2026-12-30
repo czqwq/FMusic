@@ -159,6 +159,27 @@ class NeteaseMusicModule : Module() {
     @ModuleValue("Toggle lyrics", "Hotkey to turn lyrics on or off")
     private val keyLyrics = IntValue(-100, 255, 0)
 
+    @ModuleValue("Open browser", "Hotkey to open the browser directly")
+    internal val keyBrowser = IntValue(-100, 255, Keys.B)
+
+    @ModuleValue("Show HUD cursor", "Hold to move music cards and interact with the mini player")
+    internal val keyCursor = IntValue(-100, 255, Keys.RIGHT_ALT)
+
+    @ModuleValue internal val hudBrowserX = FloatValue(0f, 1f, 1f, 4)
+    @ModuleValue internal val hudBrowserY = FloatValue(0f, 1f, 0f, 4)
+    @ModuleValue internal val hudBrowserSize = FloatValue(0f, 1f, 0.32f, 4)
+    // Zero retains the original 16:9 layout until the first manual resize.
+    @ModuleValue internal val hudBrowserHeight = FloatValue(0f, 1f, 0f, 4)
+    @ModuleValue internal val browserX = FloatValue(0f, 1f, 0.07f, 4)
+    @ModuleValue internal val browserY = FloatValue(0f, 1f, 0.075f, 4)
+    @ModuleValue internal val browserWidth = FloatValue(0f, 1f, 0.86f, 4)
+    @ModuleValue internal val browserHeight = FloatValue(0f, 1f, 0.85f, 4)
+    @ModuleValue internal val browserMaximized = BooleanValue(false)
+    @ModuleValue internal val browserBingSuggestions = BooleanValue(false)
+    @ModuleValue private val hudQueueX = FloatValue(-1f, 1f, -1f, 4)
+    @ModuleValue private val hudQueueY = FloatValue(-1f, 1f, -1f, 4)
+    private val queueAnchor = com.Lilith.FMusic.fancy.mc1710.HudAnchor(hudQueueX, hudQueueY)
+
     @ModuleValue("Volume normalization", "Keep songs at a similar loudness")
     private val normalize = BooleanValue(true)
 
@@ -197,6 +218,8 @@ class NeteaseMusicModule : Module() {
             PlayerKeyBinding(PlayerAction.PREVIOUS, keyPrev), PlayerKeyBinding(PlayerAction.NEXT, keyNext),
             PlayerKeyBinding(PlayerAction.VOLUME_UP, keyVolUp), PlayerKeyBinding(PlayerAction.VOLUME_DOWN, keyVolDown),
             PlayerKeyBinding(PlayerAction.LYRICS, keyLyrics),
+            PlayerKeyBinding(PlayerAction.HUD_CURSOR, keyCursor),
+            PlayerKeyBinding(PlayerAction.BROWSER, keyBrowser),
         )
     }
 
@@ -213,6 +236,12 @@ class NeteaseMusicModule : Module() {
     }
 
     private var wasDown = false
+
+    internal fun browserKey(down: Boolean) {
+        val platform = FancyMusic.instance.platform
+        val wasHeld = hotkeyDown.put(keyBrowser, down) == true
+        if (down && !wasHeld && (platform.inGame || platform.inMainMenu)) platform.openBrowserScreen()
+    }
 
     /** 界面用打开键关闭时，消费这次按下，防止同一 tick 又从游戏里打开。 */
     fun consumeOpenKey() { wasDown = true }
@@ -455,11 +484,15 @@ class NeteaseMusicModule : Module() {
             val hud = gfx.hud
             hud.begin()
             try {
-                val y = 52
+                val height = platform.windowHeight / platform.guiScale.coerceAtLeast(1)
+                val box = queueAnchor.place(panel.toFloat(), lines.size * 11f + 8f,
+                    width.toFloat(), height.toFloat(), 5f, 52f)
+                val x = box.x.toInt()
+                val y = box.y.toInt()
                 val font = net.minecraft.client.Minecraft.getMinecraft().fontRenderer
-                hud.rect(5, y, 5 + panel, y + lines.size * 11 + 8, 0xA0151720.toInt())
+                hud.rect(x, y, x + panel, y + lines.size * 11 + 8, 0xA0151720.toInt())
                 lines.forEachIndexed { i, line ->
-                    hud.text(font.trimStringToWidth(line, panel - 12), 11f, y + 5f + i * 11f, 0xFFF2EEF4.toInt(), true)
+                    hud.text(font.trimStringToWidth(line, panel - 12), x + 6f, y + 5f + i * 11f, 0xFFF2EEF4.toInt(), true)
                 }
             } finally {
                 hud.end()
@@ -534,6 +567,7 @@ class NeteaseMusicModule : Module() {
         val open = down && !wasDown && (inGame || platform.inMainMenu)
         wasDown = down
         if (open) platform.openMusicScreen()
+        browserKey(keyBrowser.value != Keys.NONE && platform.isKeyDown(keyBrowser.value))
 
         for ((key, action) in hotkeys) {
             val code = key.value

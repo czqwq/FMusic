@@ -28,6 +28,7 @@ import com.Lilith.FMusic.fancy.musicui.TracksPage
 import com.Lilith.FMusic.fancy.musicui.Ui
 import com.Lilith.FMusic.fancy.platform.Keys
 import com.Lilith.FMusic.fancy.ui.LayoutBounds
+import com.Lilith.FMusic.fancy.ui.CursorShape
 import com.Lilith.FMusic.fancy.ui.ShapeStyle
 import com.Lilith.FMusic.fancy.ui.Theme
 import com.Lilith.FMusic.fancy.utils.Color
@@ -52,6 +53,7 @@ class MusicScreen(
     /** 关掉这个界面（由平台层提供） */
     private val closeScreen: () -> Unit,
     internal val openPointSong: () -> Unit,
+    internal val openBrowser: () -> Unit,
 ) {
     private val platform get() = FancyClient.platform
 
@@ -79,11 +81,13 @@ class MusicScreen(
             ui.mx = Math.round(box.x + box.width * fraction)
             ui.my = (box.y + box.height / 2f).toInt()
             mouseClicked(0)
+            ui.releaseText()
         } finally {
             ui.mx = x
             ui.my = y
         }
     }
+    internal fun captureSettingsSearch() = settings.captureSearch()
     internal fun captureAudioDropdown(mode: Int, english: Boolean, device: Boolean) = settings.captureAudioDropdown(mode, english, device)
     internal fun restoreAudioCapture() = settings.restoreAudioCapture()
     internal var openDebug: (() -> Unit)? = null
@@ -130,6 +134,7 @@ class MusicScreen(
 
     /** 界面打开时调用 */
     fun opened() {
+        cancelWindowDrag()
         if (closingAt != 0L) return // 关闭期间的窗口尺寸变化不重新播放入场。
         closed = false
         openKeyHeld = platform.isKeyDown(module.openKey.value)
@@ -345,6 +350,8 @@ class MusicScreen(
         sidebar.searchFocused = false
         tracks.filterFocused = false
         settings.blurSearch()
+        comments.onClickElsewhere(null)
+        fanqie.focused = false
         listeningPage.click(null)
         requestsPage.blur()
     }
@@ -415,6 +422,7 @@ class MusicScreen(
             }
 
             ui.hits.clear()
+            ui.beginTextFrame()
             settings.beginFrame()
             ui.mt.clear()
             ui.beginTips()
@@ -480,7 +488,28 @@ class MusicScreen(
     // ---------------------------------------------------------------- 窗口位置和大小
 
     /** 拖动窗口时改的是哪里 */
-    private enum class Grab { MOVE, LEFT, RIGHT, TOP, BOTTOM, TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT }
+    private enum class Grab(val x: Int, val y: Int) {
+        MOVE(0, 0), LEFT(-1, 0), RIGHT(1, 0), TOP(0, -1), BOTTOM(0, 1),
+        TOP_LEFT(-1, -1), TOP_RIGHT(1, -1), BOTTOM_LEFT(-1, 1), BOTTOM_RIGHT(1, 1)
+    }
+
+    internal val resizeAxis get() = if (login.visible || closingAt != 0L || closed) null
+        else (grab ?: grabAt(ui.mx, ui.my))?.let { CursorShape.resize(it.x, it.y) }
+    internal val pointerShape get() = when {
+        login.visible || songMenu.isOpen || closingAt != 0L || closed -> null
+        ui.draggingText -> ui.textCursor
+        grab != null -> resizeAxis
+        else -> resizeAxis ?: ui.textCursor
+    }
+    internal val resizePreview get() = if (grab == Grab.MOVE) null else dragWin
+    internal val captureWindow get() = winRect
+    internal fun captureResize(dx: Int, dy: Int) {
+        val x = winRect.right.toInt() - 2
+        val y = winRect.bottom.toInt() - 2
+        check(beginWindowDrag(x, y))
+        dragWindow(x + dx, y + dy)
+    }
+    internal fun captureRelease() = endWindowDrag()
 
     /** 这一帧窗口的位置（不含打开动画的位移），拖动时用 */
     private var winRect = LayoutBounds()
@@ -575,19 +604,23 @@ class MusicScreen(
         }
         val minW = min(MIN_WIN_W, ui.lw)
         val minH = min(MIN_WIN_H, ui.lh)
-        if (g == Grab.LEFT || g == Grab.TOP_LEFT || g == Grab.BOTTOM_LEFT) x1 = (s.x + dx).coerceIn(0f, x2 - minW)
-        if (g == Grab.RIGHT || g == Grab.TOP_RIGHT || g == Grab.BOTTOM_RIGHT) x2 = (s.right + dx).coerceIn(x1 + minW, ui.lw)
-        if (g == Grab.TOP || g == Grab.TOP_LEFT || g == Grab.TOP_RIGHT) y1 = (s.y + dy).coerceIn(0f, y2 - minH)
-        if (g == Grab.BOTTOM || g == Grab.BOTTOM_LEFT || g == Grab.BOTTOM_RIGHT) y2 = (s.bottom + dy).coerceIn(y1 + minH, ui.lh)
+        if (g.x < 0) x1 = (s.x + dx).coerceIn(0f, (x2 - minW).coerceAtLeast(0f))
+        if (g.x > 0) x2 = (s.right + dx).coerceIn(min(x1 + minW, ui.lw), ui.lw)
+        if (g.y < 0) y1 = (s.y + dy).coerceIn(0f, (y2 - minH).coerceAtLeast(0f))
+        if (g.y > 0) y2 = (s.bottom + dy).coerceIn(min(y1 + minH, ui.lh), ui.lh)
         dragWin = LayoutBounds(x1, y1, x2 - x1, y2 - y1)
     }
 
     /** 松开鼠标：把拖好的窗口存起来（按占屏幕的比例存） */
     private fun endWindowDrag() {
         val w = dragWin
-        if (grab != null && w != null && ui.lw > 0f && ui.lh > 0f) {
+        if (grab != null && w != null && w != grabStart && ui.lw > 0f && ui.lh > 0f) {
             module.setWindowFrame(floatArrayOf(w.x / ui.lw, w.y / ui.lh, w.width / ui.lw, w.height / ui.lh))
         }
+        cancelWindowDrag()
+    }
+
+    internal fun cancelWindowDrag() {
         grab = null
         dragWin = null
     }
@@ -627,7 +660,11 @@ class MusicScreen(
     private val edgeGlow = Spring(300f, 26f)
 
     private fun drawWindow(alpha: Float) {
-        val base = dragWin ?: savedWin()
+        val base = when (grab) {
+            null -> savedWin()
+            Grab.MOVE -> dragWin ?: grabStart
+            else -> grabStart
+        }
         winRect = base
         val win = LayoutBounds(base.x, base.y + (1f - alpha) * 12f, base.width, base.height)
         if (ui.modern) {
@@ -820,7 +857,7 @@ class MusicScreen(
     // ---------------------------------------------------------------- 鼠标
 
     fun mouseClicked(mouseButton: Int) {
-        if (closingAt != 0L || closed) return
+        if (closingAt != 0L || closed || grab != null) return
         val mx = ui.mx
         val my = ui.my
         if (login.visible) {
@@ -876,7 +913,7 @@ class MusicScreen(
         if (bar.mouseDown(mx, my)) return
         if (tracks.scrollbarDown(mx, my)) return
         val hit = ui.hits.firstOrNull { it.first.contains(mx, my) }
-        if (ScreenState.page == Page.FANQIE) fanqie.focused = false
+        if (ScreenState.page == Page.FANQIE) fanqie.onClickElsewhere(hit)
         settings.onClickElsewhere(hit)
         listeningPage.click(hit)
         requestsPage.click(hit)
@@ -891,9 +928,9 @@ class MusicScreen(
 
     /** 按住鼠标拖动时调用 */
     fun mouseDragged() {
-        if (closingAt != 0L || closed) return
+        if (closingAt != 0L || closed || ui.draggingText) return
         if (grab != null) {
-            dragWindow(ui.mx, ui.my)
+            dragWindow((platform.mouseX / ui.scale).toInt(), (platform.mouseY / ui.scale).toInt())
             return
         }
         if (tracks.sbDragging) {
@@ -906,6 +943,19 @@ class MusicScreen(
 
     fun mouseReleased(mouseButton: Int) {
         if (module.openKey.value < 0) openKeyHeld = false
+        if (mouseButton == 0 && ui.draggingText) {
+            ui.mx = (platform.mouseX / ui.scale).toInt()
+            ui.my = (platform.mouseY / ui.scale).toInt()
+            ui.releaseText()
+            return
+        }
+        if (grab != null) {
+            if (mouseButton == 0) {
+                mouseDragged()
+                endWindowDrag()
+            }
+            return
+        }
         if (mouseButton == 0) {
             val mx = (platform.mouseX / ui.scale).toInt()
             val my = (platform.mouseY / ui.scale).toInt()
@@ -917,7 +967,6 @@ class MusicScreen(
                 tracks.cancelCoverDrag()
             }
         }
-        endWindowDrag()
         bar.mouseUp()
         tracks.scrollbarUp()
         settings.stopDrag()
@@ -950,6 +999,10 @@ class MusicScreen(
 
     /** 按键：[keyCode] 是 [Keys] 键码 */
     fun keyTyped(typedChar: Char, keyCode: Int, repeat: Boolean = false) {
+        if (grab != null) {
+            if (keyCode == Keys.ESCAPE) cancelWindowDrag()
+            return
+        }
         if (closingAt != 0L || closed) {
             if (keyCode == module.openKey.value) module.consumeOpenKey()
             return

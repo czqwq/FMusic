@@ -112,7 +112,7 @@ class ConfigManager(
             obj.addProperty("enabled", module.enabled)
             val values = JsonObject()
             for (field in valueFields(module)) {
-                if (export && field.name in setOf("bilibiliRoom", "credentialsInConfig")) continue
+                if (export && field.name in setOf("bilibiliRoom", "credentialsInConfig", "browserBingSuggestions")) continue
                 when (val v = field.get(module)) {
                     is BooleanValue -> values.addProperty(field.name, v.get())
                     is IntValue -> values.addProperty(field.name, v.value)

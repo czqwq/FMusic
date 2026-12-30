@@ -38,8 +38,13 @@ internal class TracksPage(private val screen: MusicScreen) {
     var area = LayoutBounds()
 
     // 歌单内筛选
-    var filterText = ""
+    private val filter = TextField(ui, 60, fontSize = 11f)
+    val filterText get() = filter.text
     var filterFocused = false
+        set(value) {
+            if (field && !value) filter.cancel()
+            field = value
+        }
     var filterRect = LayoutBounds()
         private set
     private var filterCacheSrc: List<NeteaseTrack>? = null
@@ -214,7 +219,7 @@ internal class TracksPage(private val screen: MusicScreen) {
     }
 
     fun clearFilter() {
-        filterText = ""
+        filter.reset()
         filterFocused = false
     }
 
@@ -504,14 +509,12 @@ internal class TracksPage(private val screen: MusicScreen) {
         if (filterFocused) ctx.drawShape(filterRect, ShapeStyle(Color(0f, 0f, 0f, 0f), 13f, 1f, RED))
         ctx.drawShape(LayoutBounds(filterRect.x + 10f, filterRect.y + 8f, 8f, 8f), ShapeStyle(Color(0f, 0f, 0f, 0f), 4f, 1.3f, ui.colors.secondary))
         ctx.drawShape(LayoutBounds(filterRect.x + 16.5f, filterRect.y + 15f, 4f, 1.5f), ShapeStyle(ui.colors.secondary, 0.75f))
-        val caret = if (filterFocused && caretVisible()) "|" else ""
-        val placeholder = filterText.isEmpty() && !filterFocused
-        var shownText = if (placeholder) (if(bookQueue)I18n.text("Filter chapters…") else I18n.text("Filter this list...")) else filterText + caret
+        val hint = if (filterFocused) "" else I18n.text(if (bookQueue) "Filter chapters…" else "Filter this list...")
         val maxW = filterRect.width - 30f - (if (filterText.isNotEmpty()) 18f else 0f)
-        while (shownText.length > 1 && ui.width(shownText, 11f) > maxW) shownText = shownText.substring(1)
-        ui.text(shownText, filterRect.x + 26f, filterRect.y + 8f, 11f, if (placeholder) ui.colors.tertiary else ui.colors.text)
+        filter.draw(LayoutBounds(filterRect.x + 26f, filterRect.y, maxW, filterRect.height), hint, filterFocused)
         ui.hits += filterRect to {
             filterFocused = true
+            filter.press()
             screen.sidebar.searchFocused = false
         }
         if (filterText.isNotEmpty()) {
@@ -836,19 +839,16 @@ internal class TracksPage(private val screen: MusicScreen) {
     /** 筛选框有焦点时的按键；返回 true 表示按键被吃掉了 */
     fun filterKeyTyped(typedChar: Char, keyCode: Int): Boolean {
         if (!filterFocused) return false
+        val before = filterText
         when {
             keyCode == Keys.ESCAPE -> clearFilter()
             keyCode == Keys.RETURN || keyCode == Keys.NUMPADENTER -> filterFocused = false
-            keyCode == Keys.BACK -> if (filterText.isNotEmpty()) filterText = filterText.dropLast(1)
-            FancyClient.platform.ctrlDown && keyCode == Keys.V -> {
-                val clip = FancyClient.platform.clipboard.replace(Regex("[\\r\\n]"), " ")
-                filterText = (filterText + clip).take(60)
-            }
-            FancyClient.platform.ctrlDown && keyCode == Keys.A -> filterText = ""
-            Keys.isAllowedChar(typedChar) -> filterText = (filterText + typedChar).take(60)
+            else -> filter.key(typedChar, keyCode)
         }
-        resetScroll()
-        resetCoverflow()
+        if (before != filterText) {
+            resetScroll()
+            resetCoverflow()
+        }
         return true
     }
 

@@ -1023,3 +1023,129 @@ Connecting to audio server…	正在连接音频服务器…
 Preparing audio…	正在准备音轨…
 %s more	再听%s章
 Book	书
+Browser	浏览器
+Address bar	地址栏
+Search or enter an address	搜索或输入网址
+Enter a web address above and press Enter	在上方输入网址，按回车打开网页
+Opening browser…	正在打开浏览器…
+Forward	前进
+Reload	刷新
+Stop loading	停止加载
+Mini player	小窗
+Pin video · Shift for full page · Hold for cursor	优先显示视频，Shift 保留整页，按住快捷键唤出光标
+Open browser	打开浏览器
+Hotkey to open the browser directly	直接打开浏览器的快捷键
+Show HUD cursor	唤出光标
+Hold to move music cards and interact with the mini player	按住后可拖动音乐卡片、操作视频小窗
+Drag to move · Right-click to reset	拖动以移动 · 右键复位
+Close browser	关闭浏览器
+Back to tab	返回到标签页
+Enter a world to pin the browser	进入游戏世界后可开启小窗
+Hold for cursor · Drag or scroll the title bar	按住快捷键唤出光标，拖动标题栏移动，在标题栏滚动缩放
+Drag	拖动
+Mute	静音
+Unmute	取消静音
+Restore	还原
+Browser requires Windows x64	浏览器需要 Windows x64 系统
+Install FancyBrowser in %LOCALAPPDATA%\FancyMusic\Browser	请将 FancyBrowser 解压到 %LOCALAPPDATA%\FancyMusic\Browser
+Browser failed to start	浏览器启动失败
+Browser process stopped	浏览器进程已退出
+Enter a valid HTTP or HTTPS address	请输入有效的 HTTP 或 HTTPS 地址
+Browser is not responding	浏览器无响应
+Browser creation failed	无法创建浏览器窗口
+Page metadata is too long	网页信息过长
+Only HTTP and HTTPS pages are supported	仅支持 HTTP 和 HTTPS 网页
+Preparing browser…	正在准备浏览器…
+Browser setup failed. Check your connection or install the runtime manually.	浏览器安装失败，请检查网络连接或手动安装运行环境。
+Bookmark this address	收藏当前网址
+Remove bookmark	取消收藏
+Could not read bookmarks	读取浏览器收藏失败
+Could not save bookmarks	保存浏览器收藏失败
+Bookmark limit reached	浏览器收藏已满
+Bookmarks	网页收藏
+Recent pages	浏览记录
+Session history	本次浏览记录
+Clear session history	清空本次浏览记录
+No pages visited this session	本次游戏尚未浏览网页
+Press Ctrl+D to bookmark the current page	按 Ctrl+D 收藏当前网页
+New tab	新标签页
+Open tabs	已打开的标签页
+Maximize window	最大化窗口
+Mute tab	将此标签页静音
+Unmute tab	取消此标签页静音
+Restore window	还原窗口
+Filter suggestions	筛选搜索
+Browsing history	历史记录
+Favorites	收藏夹
+Browser tabs	标签页
+Switch to tab	切换到标签页
+Search with Bing	必应搜索
+No matching suggestions	没有匹配的建议
+Bing hints on	必应联想已开
+Bing hints off	必应联想已关
+Send typed search prefixes to Bing for suggestions	开启后会将正在输入的搜索词发送给必应，获取联想建议
+Pin tab	固定标签页
+Unpin tab	取消固定标签页
+Copy URL	复制网址
+Close other tabs	关闭其他标签页
+Custom order	自定义顺序
+Open link in new tab	在新标签页中打开链接
+Copy link address	复制链接地址
+Cut	剪切
+Paste	粘贴
+Select all	全选
+Search Bing for selection	用必应搜索选中内容
+Search the web	搜索网页
+Bookmarks and history	收藏和历史记录
+Search by title or URL	按标题或网址搜索
+No matching bookmarks	没有匹配的收藏
+No matching history	没有匹配的浏览记录
+Remove from history	从历史记录中删除
+Clear search	清空搜索
+Turn on vertical tabs	打开垂直标签页
+Turn off vertical tabs	关闭垂直标签页
+Organize tabs	整理标签页
+Manage workspaces	管理工作区
+Search tabs	搜索标签页
+Recently closed	最近关闭
+No matching tabs	没有匹配的标签页
+No recently closed tabs	暂无最近关闭的标签页
+Just now	刚刚
+%s min ago	%s分钟前
+%s h ago	%s小时前
+Group by site	按网站分组
+Original order	原始顺序
+Sort by title	按标题排序
+Workspace name	工作区名称
+Save open tabs	保存当前标签页
+Save	保存
+Delete workspace	删除工作区
+No saved workspaces	暂无已保存的工作区
+Could not save workspaces	工作区保存失败
+Could not load workspaces	工作区读取失败
+Not enough free tabs	可用标签页不足
+No pages to save	没有可保存的网页
+Workspace limit reached	工作区数量已达上限
+%s tabs	%s 个标签页
+Reopen closed tab	重新打开关闭的标签页
+Minimize browser	最小化浏览器
+More tools	更多工具
+Duplicate tab	复制标签页
+Find on page	在页面上查找
+Zoom	缩放
+Bookmarks bar	收藏夹栏
+Update your manual browser installation	请更新手动安装的浏览器包
+Update	更新
+Close tab	关闭标签页
+Tab limit reached	最多可打开 8 个标签页
+Scroll tabs left	向左滚动标签页
+Scroll tabs right	向右滚动标签页
+Previous page	上一页
+Next page	下一页
+Vol-	音量-
+Vol+	音量+
+Unsupported browser platform	当前系统或处理器架构不支持此浏览器
+Install FancyBrowser in ~/FancyMusic/Browser/electron-x64	请将 FancyBrowser 安装到 ~/FancyMusic/Browser/electron-x64
+Install FancyBrowser in ~/FancyMusic/Browser/electron-arm64	请将 FancyBrowser 安装到 ~/FancyMusic/Browser/electron-arm64
+Navigation failed	网页加载失败
+Renderer stopped, reload the page	网页渲染进程已停止，请刷新页面

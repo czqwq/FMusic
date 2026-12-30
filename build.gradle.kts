@@ -55,6 +55,22 @@ val bundleApplePlayer = tasks.register<Zip>("bundleApplePlayer") {
 
 tasks.processResources {
     if (buildApplePlayer.get()) from(bundleApplePlayer) { into("assets/fmusicdango/apple-player") }
+    // The full Chromium distribution is installed on demand, outside mods/.
+    from("tools/native-browser/electron") {
+        include("main.js", "gpu.js", "features.js", "package.json")
+        for (os in listOf("windows", "linux", "macos")) {
+            for (cpu in listOf("x64", "arm64")) {
+                include("$os-$cpu/frame.node")
+                if (os == "windows") include("$os-$cpu/FancyGpu.dll")
+            }
+        }
+        into("fmusic-browser")
+    }
+    // Keep the original Windows x64 resource paths for clients using the old installer.
+    from("tools/native-browser/electron/windows-x64") {
+        include("frame.node", "FancyGpu.dll", "LICENSE.node-api-headers.txt")
+        into("fmusic-browser")
+    }
 }
 
 // 移植代码保持 DangoMusic 上游的原始排版，交给 spotless 会自动改写成另一种风格，

@@ -150,7 +150,7 @@ object AppleWebPlayer {
         val apple = MusicSources.selected == MusicSource.APPLE || MusicPlayer.current?.source == MusicSource.APPLE
         if (!apple) return
         if (loginPending && connected && tryCommand("show", null)) loginPending = false
-        val wantedVolume = (MusicPlayer.volume * MusicPlayer.focusGain).coerceIn(0f, 1f)
+        val wantedVolume = MusicPlayer.outputVolume.coerceIn(0f, 1f)
         if (connected && lastVolume != wantedVolume) {
             lastVolume = wantedVolume
             command("volume", lastVolume.toDouble())
