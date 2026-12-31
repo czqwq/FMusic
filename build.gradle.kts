@@ -1,8 +1,8 @@
  plugins {
-    id("com.github.ElytraServers.elytra-conventions") version "v1.1.1"
+    id("com.messthings.messcollection") version "1.0.1"
     id("com.gtnewhorizons.gtnhconvention")
     // Kotlin: 移植自 DangoMusic 的客户端播放器代码是 Kotlin 写的，这里只为它提供编译能力。
-    // 不写版本号：GTNH/Elytra 的约定插件链上已经有 Kotlin Gradle 插件，指定版本会被 Gradle 拒绝。
+    // 不写版本号：GTNH 的约定插件链上已经有 Kotlin Gradle 插件，指定版本会被 Gradle 拒绝。
     kotlin("jvm")
  }
 
