@@ -111,6 +111,14 @@ class MusicScreen(
     private val listeningPage = ListeningPage(this)
     private val lyricsPage = LyricsPage(this)
     private val requestsPage = RequestsPage(this, module)
+    internal fun openLiveSettings() {
+        ScreenState.settingsTab = 3
+        toggleSettings()
+    }
+
+    internal fun captureRequests(name: String) = requestsPage.captureTab(name)
+
+    internal fun leaveRequests() = requestsPage.leave()
     /** 歌曲列表行上的右键菜单（目前只有"发送到点歌系统"） */
     private val songMenu = ContextMenu(ui)
 
@@ -137,7 +145,8 @@ class MusicScreen(
         cancelWindowDrag()
         if (closingAt != 0L) return // 关闭期间的窗口尺寸变化不重新播放入场。
         closed = false
-        openKeyHeld = platform.isKeyDown(module.openKey.value)
+        module.syncKeys()
+        openKeyHeld = module.openKey.value != Keys.NONE && platform.isKeyDown(module.openKey.value)
         if (ScreenState.context == null) ScreenState.context = FancyClient.gfx.newCanvas()
         openedAt = System.currentTimeMillis()
         if (captureSample != null) return
@@ -159,6 +168,7 @@ class MusicScreen(
         closingAlpha = opacity(now)
         closingAt = now
         songMenu.close()
+        requestsPage.blur()
         settings.commitEdit()
         settings.stopDrag()
         tracks.scrollbarUp()
@@ -521,9 +531,12 @@ class MusicScreen(
     private var dragWin: LayoutBounds? = null
     private var lastMoveClick = 0L
 
-    /** 默认大小：几乎铺满屏幕 */
-    private fun defaultWin() = if (ui.modern) LayoutBounds(0f, 0f, ui.lw, ui.lh)
-        else LayoutBounds(26f, 20f, ui.lw - 52f, ui.lh - 40f)
+    /** Leave the game visible around a centered window. Double-clicking the title restores it. */
+    private fun defaultWin(): LayoutBounds {
+        val width = (ui.lw * 0.84f).coerceIn(min(MIN_WIN_W, ui.lw), 1280f)
+        val height = (ui.lh * 0.86f).coerceIn(min(MIN_WIN_H, ui.lh), 840f)
+        return LayoutBounds((ui.lw - width) / 2f, (ui.lh - height) / 2f, width, height)
+    }
 
     /** 玩家调过的窗口（按现在的屏幕换算回来，不小于最小尺寸、不超出屏幕） */
     private fun savedWin(): LayoutBounds {
@@ -570,7 +583,7 @@ class MusicScreen(
     private fun beginWindowDrag(mx: Int, my: Int): Boolean {
         val g = grabAt(mx, my) ?: return false
         if (g == Grab.MOVE) {
-            if (ui.modern && ui.hits.any { it.first.contains(mx, my) }) return false
+            if (ui.hits.any { it.first.contains(mx, my) }) return false
             val now = System.currentTimeMillis()
             // 双击顶部空白：恢复默认大小
             if (now - lastMoveClick < 350L) {
@@ -820,7 +833,7 @@ class MusicScreen(
             tracks.onPageChanged()
             if (s.page != Page.SETTINGS) settings.clearSearch()
             if (s.page != Page.LISTENING) listeningPage.click(null)
-            if (s.page != Page.REQUESTS) requestsPage.blur()
+            if (s.page != Page.REQUESTS) leaveRequests()
         }
 
         when (s.page) {

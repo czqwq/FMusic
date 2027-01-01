@@ -19,15 +19,22 @@ import com.Lilith.FMusic.server.bili.util.Strings;
 public final class CookieStore {
 
     private final File cookieFile;
+    private final File loginFile;
     private final File deviceFile;
     private final Map<String, String> cookies = new LinkedHashMap<String, String>();
 
     public CookieStore(File dataFolder, String relativeCookiePath) {
+        this(dataFolder, relativeCookiePath, null);
+    }
+
+    /** A local QR session takes precedence without modifying the user's manual cookie export. */
+    public CookieStore(File dataFolder, String relativeCookiePath, String relativeLoginPath) {
         File base = dataFolder == null ? new File("plugins/BiliMusicBridge") : dataFolder;
         this.cookieFile = resolveInside(
             base,
             relativeCookiePath == null ? "cookie.json" : relativeCookiePath,
             "cookie.json");
+        this.loginFile = relativeLoginPath == null ? null : resolveInside(base, relativeLoginPath, "qr.json");
         this.deviceFile = resolveInside(base, "device.properties", "device.properties");
     }
 
@@ -49,7 +56,8 @@ public final class CookieStore {
     public synchronized int reload() throws IOException {
         ensureTemplate();
         cookies.clear();
-        String text = readText(cookieFile, 4 * 1024 * 1024).trim();
+        File selected = loginFile != null && loginFile.isFile() ? loginFile : cookieFile;
+        String text = readText(selected, 4 * 1024 * 1024).trim();
         if (!text.isEmpty()) {
             if (text.startsWith("[") || text.startsWith("{")) {
                 parseJson(text);

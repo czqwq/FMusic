@@ -44,7 +44,7 @@ public final class SimpleHttpClient {
         connection.setConnectTimeout(connectTimeoutMillis);
         connection.setReadTimeout(readTimeoutMillis);
         connection.setUseCaches(false);
-        connection.setInstanceFollowRedirects(true);
+        connection.setInstanceFollowRedirects(false);
         connection.setRequestProperty("User-Agent", USER_AGENT);
         connection.setRequestProperty("Accept", "application/json, text/plain, */*");
         connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");

@@ -6,6 +6,8 @@ import com.Lilith.FMusic.fancy.FancyMusic
 import com.Lilith.FMusic.fancy.debug.FancyCaptureSample
 import com.Lilith.FMusic.fancy.debug.ModernCaptureCatalog
 import com.Lilith.FMusic.fancy.music.AppleLyrics
+import com.Lilith.FMusic.fancy.music.BilibiliRequests
+import com.Lilith.FMusic.server.bili.json.Json
 import com.Lilith.FMusic.fancy.music.BundledApplePlayer
 import com.Lilith.FMusic.fancy.music.MusicPlayer
 import com.Lilith.FMusic.fancy.music.NativeAudioDevices
@@ -17,8 +19,12 @@ import com.Lilith.FMusic.fancy.module.impls.music.COCKPIT_GRADIENT
 import com.Lilith.FMusic.fancy.module.impls.music.NeteaseMusicModule
 import com.Lilith.FMusic.fancy.module.impls.music.SideLyrics
 import com.Lilith.FMusic.fancy.musicui.Page
+import com.Lilith.FMusic.fancy.musicui.RequestQueueHud
+import com.Lilith.FMusic.fancy.module.values.FloatValue
+import com.Lilith.FMusic.fancy.music.NeteaseTrack
 import com.Lilith.FMusic.fancy.musicui.ScreenState
 import com.Lilith.FMusic.fancy.platform.Keys
+import com.Lilith.FMusic.fancy.platform.PlayerAction
 import cpw.mods.fml.common.FMLCommonHandler
 import cpw.mods.fml.common.eventhandler.SubscribeEvent
 import cpw.mods.fml.common.gameevent.TickEvent
@@ -46,6 +52,9 @@ import kotlin.math.floor
 /** Opt-in visual smoke test for the Fancy Music screens and world renderer. */
 internal class FancyDebugCapture private constructor(private val destination: Path) {
     private enum class Shot(val page: Page? = null) {
+        DANMAKU_QUEUE(Page.REQUESTS), DANMAKU_MANUAL(Page.REQUESTS), DANMAKU_CHAT(Page.REQUESTS), DANMAKU_RULES(Page.REQUESTS),
+        DANMAKU_PEOPLE(Page.REQUESTS), DANMAKU_LOGIN(Page.REQUESTS), DANMAKU_LIVE(Page.SETTINGS),
+        DANMAKU_KEYS(Page.SETTINGS), DANMAKU_HUD, DANMAKU_RESIZED, DANMAKU_EMPTY,
         LISTENING(Page.LISTENING), LYRICS(Page.LYRICS), REQUESTS(Page.REQUESTS), SETTINGS(Page.SETTINGS),
         APPLE_MUSIC(Page.HOME), APPLE_LYRICS(Page.LYRICS),
         CREDENTIAL_STORAGE(Page.SETTINGS),
@@ -63,6 +72,20 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
     private data class Wall(val x: Int, val y: Int, val z: Int, val concave: Boolean)
 
     private val sample = FancyCaptureSample()
+    private val queueCursor by lazy { HudCursorScreen { true } }
+    private val queueZoom = FloatValue(0.65f, 1.8f, 1f, 2)
+    private val queueHud by lazy {
+        RequestQueueHud(FloatValue(-1f, 1f, -1f, 4), FloatValue(-1f, 1f, -1f, 4), queueZoom)
+    }
+    private val requests by lazy {
+        val tracks = checkNotNull(sample.modern).favoriteTracks.drop(2)
+        val names = listOf("月下清风", "Aster", "小桃子", "Birch", "星空下的第七颗橘子糖")
+        tracks.mapIndexed { i, t ->
+            val song = if (i == 4) NeteaseTrack(99001, "长歌名与封面缺失测试 · After the last evening train",
+                listOf("北岸工作室", "FMusic Session Players"), 0, "") else t
+            BilibiliRequests.Request(song, names[i % names.size])
+        }
+    }
     private val cockpit = SideLyrics()
     private val cockpitScreen = object : GuiScreen() {
         override fun doesGuiPauseGame() = false
@@ -70,15 +93,20 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
     private val audioShots = setOf(Shot.AUDIO_MODE_ZH, Shot.AUDIO_MODE_EN, Shot.AUDIO_WASAPI_DEVICES, Shot.AUDIO_DIRECTSOUND_DEVICES, Shot.AUDIO_ASIO_DEVICES)
     private val scenario = System.getProperty("fmusic.debugScenario") ?: System.getenv("FMUSIC_DEBUG_SCENARIO")
     private val audioOnly = scenario == "audio-output"
+    private val danmakuOnly = scenario == "danmaku"
     private val modernOnly = scenario == "modern"
     private val shots = Shot.entries.filter {
         when {
+            danmakuOnly -> it.name.startsWith("DANMAKU_")
+            it.name.startsWith("DANMAKU_") -> false
             modernOnly -> it.name.startsWith("MODERN_")
             audioOnly -> it in audioShots
             else -> it !in audioShots && !it.name.startsWith("MODERN_")
         }
     }
     private val playerModule get() = FancyMusic.instance.moduleManager.get(NeteaseMusicModule::class.java)
+    private var originalAuto: Boolean? = null
+    private var originalChat: Pair<Boolean, Boolean>? = null
     private var originalAppearance: PlayerAppearance? = null
     private var originalLightBrightness: Float? = null
     private var pausedRecord: BufferedImage? = null
@@ -116,7 +144,14 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
             check(now - startedAt < 180_000_000_000L) { "Timed out waiting for ${shot.name} (folded glyphs: $turned)" }
             if (screen == null) {
                 if (!LegacyPlatform.inMainMenu) return
-                if (modernOnly) {
+                if (danmakuOnly) {
+                    check(BilibiliRequests.state.name == "STOPPED")
+                    checkKeyBindings(mc)
+                    originalAuto = playerModule.autoQueueRequests.get()
+                    playerModule.autoQueueRequests.set(true)
+                    seedChat()
+                }
+                if (modernOnly || danmakuOnly) {
                     originalAppearance = playerModule.appearance
                     originalLightBrightness = playerModule.lightBackgroundBrightness.value
                     playerModule.appearance = PlayerAppearance.MODERN
@@ -145,11 +180,20 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
                     screen?.capturePage(page)
                     if (shot == Shot.CREDENTIAL_STORAGE) screen?.captureCredentialStorage()
                     prepareAudioShot()
+                    if (danmakuOnly) {
+                        playerModule.autoQueueRequests.set(shot != Shot.DANMAKU_MANUAL)
+                        when (shot) {
+                            Shot.DANMAKU_MANUAL -> screen?.captureRequests("QUEUE")
+                            Shot.DANMAKU_LIVE -> ScreenState.settingsTab = 3
+                            Shot.DANMAKU_KEYS -> ScreenState.settingsTab = 4
+                            else -> screen?.captureRequests(shot.name.removePrefix("DANMAKU_"))
+                        }
+                    }
                     if (modernOnly) prepareModernShot(checkNotNull(screen))
                 }
             }
             when (shot) {
-                Shot.DEBUG_UNLOCKED -> enterWorld(mc, now)
+                Shot.DEBUG_UNLOCKED, Shot.DANMAKU_HUD -> enterWorld(mc, now)
                 Shot.DEBUG_MODE -> if (drawer == null) {
                     checkNotNull(worldSettingsScreen).captureOpenDebug()
                     drawer = mc.currentScreen as? FancyDebugScreen ?: error("Debug mode did not open")
@@ -187,6 +231,40 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
         }
     }
 
+    private fun checkKeyBindings(mc: Minecraft) {
+        playerModule.syncKeys()
+        val mappings = PlayerAction.entries.associateWith { action ->
+            mc.gameSettings.keyBindings.single { it.keyDescription == action.translationKey }
+                .also { check(it.keyCategory == "key.categories.fmusic") }
+        }
+        val open = mappings.getValue(PlayerAction.OPEN)
+        val old = open.keyCode
+        val alternate = if (old == Keys.F) Keys.L else Keys.F
+        try {
+            open.keyCode = alternate
+            playerModule.syncKeys()
+            check(playerModule.openKey.value == alternate)
+        } finally {
+            playerModule.bindKey(playerModule.openKey, old)
+        }
+        check(open.keyCode == old)
+    }
+
+    /** Synthetic messages only. The scenario never connects to a room or starts a login. */
+    private fun seedChat() {
+        BilibiliRequests.clearChat()
+        BilibiliRequests.receiveEvent(Json.parse("""{"cmd":"WATCHED_CHANGE","data":{"num":186}}"""))
+        BilibiliRequests.receiveEvent(Json.parse("""{"cmd":"INTERACT_WORD","data":{"uid":121,"uname":"青鸟","msg_type":1}}"""))
+        val lines = listOf("欢迎来到直播间", "晚上好！", "今天一起听歌", "Can we see the queue?", "按住右 Alt 键，可以把这个小窗拖到屏幕的任意位置")
+        for ((i, line) in lines.withIndex()) {
+            val user = listOf("南风", "Cove", "青鸟", "Birch", "南风")[i]
+            val id = listOf(120, 122, 121, 123, 120)[i]
+            val json = """{"cmd":"DANMU_MSG:4","info":[[0,1,25,16761035],"$line",[$id,"$user",${if (id == 120) 1 else 0}],[${i + 1}]]}"""
+            BilibiliRequests.receiveEvent(Json.parse(json))
+        }
+        BilibiliRequests.receiveEvent(Json.parse("""{"cmd":"SEND_GIFT","data":{"uid":124,"uname":"星河","giftName":"小花花","num":3}}"""))
+    }
+
     private fun prepareModernShot(screen: LegacyMusicScreen) {
         val catalog = checkNotNull(sample.modern)
         when (shot) {
@@ -222,7 +300,9 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
     }
 
     private fun checkModernScreenshot(image: BufferedImage) {
-        val sampleColor = Color(image.getRGB(image.width * 55 / 100, image.height * 6 / 100))
+        val frame = checkNotNull(screen).captureWindow
+        val scale = minOf(image.width / 1280f, image.height / 800f).coerceAtLeast(0.5f)
+        val sampleColor = Color(image.getRGB(((frame.x + frame.width * 0.55f) * scale).toInt(), ((frame.y + 55f) * scale).toInt()))
         when (shot) {
             Shot.MODERN_HOME -> check(sampleColor.red > 228 && sampleColor.blue >= sampleColor.red) {
                 "Home did not render its neutral light background: $sampleColor"
@@ -280,7 +360,9 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
         }
         val (x, y) = checkNotNull(screen).captureBrightnessPanelPoint()
         val panel = Color(image.getRGB(x, y))
-        val footer = Color(image.getRGB(image.width / 4, image.height - 8))
+        val frame = checkNotNull(screen).captureWindow
+        val scale = minOf(image.width / 1280f, image.height / 800f).coerceAtLeast(0.5f)
+        val footer = Color(image.getRGB(((frame.x + frame.width * 0.25f) * scale).toInt(), (frame.bottom * scale).toInt() - 8))
         fun matches(color: Color, red: Int, green: Int, blue: Int) =
             kotlin.math.abs(color.red - red * brightness) <= 3 &&
                 kotlin.math.abs(color.green - green * brightness) <= 3 &&
@@ -320,6 +402,16 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
         val player = mc.thePlayer ?: return
         if (readyAt == 0L) readyAt = now
         if (worldSettingsScreen != null || now - readyAt < 1_200_000_000L) return
+        if (shot == Shot.DANMAKU_HUD) {
+            if (originalChat == null) {
+                originalChat = playerModule.chatHud.get() to playerModule.scrollingChat.get()
+                playerModule.chatHud.set(true)
+                playerModule.scrollingChat.set(true)
+                seedChat()
+                mc.displayGuiScreen(queueCursor)
+            }
+            return
+        }
         val x = floor(player.posX).toInt()
         val y = floor(player.boundingBox.minY).toInt().coerceAtLeast(5) + 2
         val z = floor(player.posZ).toInt() + 10
@@ -390,6 +482,25 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
         }
     }
 
+    private fun captureQueue(mc: Minecraft) {
+        val empty = shot == Shot.DANMAKU_EMPTY
+        val box = queueHud.draw(4, sample.track, sample.requester, MusicPlayer.State.PLAYING, 65_000L,
+            sample.track.durationMs, if (empty) emptyList() else requests)
+        val x = (box.right * queueCursor.width / mc.displayWidth).toInt() - 2
+        val y = (box.bottom * queueCursor.height / mc.displayHeight).toInt() - 2
+        if (firstFrameAt == 0L && shot == Shot.DANMAKU_RESIZED) {
+            queueCursor.scrollAt(x, y, -120)
+            queueCursor.mouseClicked(x, y, 0)
+            queueCursor.mouseClickMove(x + 24, y + 24, 0, 100L)
+            queueCursor.mouseMovedOrUp(x + 24, y + 24, 0)
+            check(queueZoom.value > 1f && queueHud.offset == 1) { "Queue HUD resize or scroll failed" }
+        }
+        if (firstFrameAt == 0L && empty) {
+            queueCursor.mouseClicked(x, y, 1)
+            check(queueZoom.value == 1f && queueHud.offset == 0) { "Queue HUD reset failed" }
+        }
+    }
+
     @SubscribeEvent
     fun render(event: TickEvent.RenderTickEvent) {
         if (finished || nextShot || event.phase != TickEvent.Phase.END) return
@@ -399,11 +510,19 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
                 mc.currentScreen === it && it.capturedPage == Page.SETTINGS && it.debugAvailable
             } == true
             Shot.DEBUG_MODE, Shot.FREECAM_RETURN -> drawer != null && mc.currentScreen === drawer
+            Shot.DANMAKU_HUD, Shot.DANMAKU_RESIZED, Shot.DANMAKU_EMPTY -> mc.currentScreen === queueCursor
             Shot.COCKPIT_SOLID, Shot.COCKPIT_GLASS -> mc.currentScreen === cockpitScreen
             Shot.WALL_CONCAVE, Shot.WALL_CONVEX -> freecam != null && mc.currentScreen === freecam && turned > 0
             else -> mc.currentScreen === screen && screen?.capturedPage == shot.page
         }
         if (!visible) return
+        if (danmakuOnly && mc.currentScreen === queueCursor) {
+            try {
+                captureQueue(mc)
+            } catch (error: Exception) {
+                return fail(mc, "Queue HUD: ${error.message}")
+            }
+        }
         if (shot == Shot.AUDIO_WASAPI_DEVICES || shot == Shot.AUDIO_DIRECTSOUND_DEVICES || shot == Shot.AUDIO_ASIO_DEVICES) {
             val mode = when (shot) { Shot.AUDIO_ASIO_DEVICES -> MusicPlayer.OUTPUT_ASIO; Shot.AUDIO_WASAPI_DEVICES -> MusicPlayer.OUTPUT_WASAPI; else -> MusicPlayer.OUTPUT_DIRECTSOUND }
             val snapshot = NativeAudioDevices.snapshot(mode)
@@ -570,6 +689,11 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
             val path = destination.resolve("screenshots").resolve(name)
             val image = ImageIO.read(path.toFile()) ?: error("Screenshot is not a PNG")
             if (modernOnly) checkModernScreenshot(image)
+            if (danmakuOnly) {
+                val window = checkNotNull(screen).captureWindow
+                check(window.x > 0 && window.y > 0)
+                check(BilibiliRequests.live.items.size == 7 && BilibiliRequests.people().size == 5)
+            }
             val center = image.getRGB(image.width / 2, image.height / 2)
             val hasDetail = (1..7).any { x -> (1..7).any { y -> image.getRGB(image.width * x / 8, image.height * y / 8) != center } }
             check(hasDetail) { "Screenshot is a single color" }
@@ -590,6 +714,11 @@ internal class FancyDebugCapture private constructor(private val destination: Pa
     private fun finish(mc: Minecraft) {
         finished = true
         if (audioOnly) screen?.restoreAudioCapture()
+        originalAuto?.let { playerModule.autoQueueRequests.set(it) }
+        originalChat?.let {
+            playerModule.chatHud.set(it.first)
+            playerModule.scrollingChat.set(it.second)
+        }
         originalAppearance?.let { playerModule.appearance = it }
         originalLightBrightness?.let { playerModule.lightBackgroundBrightness.setValue(it) }
         try {

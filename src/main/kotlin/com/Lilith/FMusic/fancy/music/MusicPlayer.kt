@@ -271,7 +271,16 @@ object MusicPlayer {
     }
 
     private val failedTracks = HashSet<String>()
-    @Volatile private var playingRequest = false
+    // 点播期间保留个人歌单和 index，重排队列时 index 也会跟着原曲移动。
+    private enum class RequestOrigin { IDLE, PLAYLIST }
+    private data class ActiveRequest(val request: BilibiliRequests.Request, val origin: RequestOrigin)
+    @Volatile private var activeRequest: ActiveRequest? = null
+    private val requestOrigin get() = activeRequest?.origin
+    internal val currentRequest get() = activeRequest?.request
+    internal val shownRequester: String? get() = currentRequest?.takeIf {
+        !listening && !external && it.track.key == current?.key
+    }?.viewer
+    private val playingRequest get() = requestOrigin != null
     internal val requestPlaying: Boolean get() = playingRequest
     private var prefetchedRequest: BilibiliRequests.Request? = null
     private val failureTimer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "FancyMusic-Skip").apply { isDaemon = true } }
@@ -294,7 +303,7 @@ object MusicPlayer {
         val track = q[idx]
         if (!canPlay(track)) return
         index = idx
-        playingRequest = false
+        activeRequest = null
         startTrack(track)
         if (radio != null && idx >= q.size - 2) extendRadio(null)
     }
@@ -409,7 +418,7 @@ object MusicPlayer {
      */
     @Synchronized fun playTrackAt(track: NeteaseTrack, startAt: () -> Long, paused: Boolean) {
         if (!canPlay(track)) return
-        playingRequest = false
+        activeRequest = null
         queue = listOf(track)
         reorderedPlaylist = null
         radio = null
@@ -442,7 +451,7 @@ object MusicPlayer {
         if (tracks.isEmpty() || (source != null && (current !== source || external || listening))) return false
         val paused = source != null && state == State.PAUSED
         failedTracks.clear()
-        playingRequest = false
+        activeRequest = null
         queue = tracks
         reorderedPlaylist = null
         radio = null
@@ -522,12 +531,16 @@ object MusicPlayer {
 
     @Synchronized fun next() {
         if (listening) return
-        if (external) return SystemMedia.next()
+        if (!playingRequest && external) return SystemMedia.next()
         if (current?.source == MusicSource.APPLE && AppleWebPlayer.stationActive) return AppleWebPlayer.command("next")
         if (advanceRequest()) return
         val q = queue
-        if (q.isEmpty()) {
+        if (q.isEmpty() || requestOrigin == RequestOrigin.IDLE) {
             if (playingRequest) stop(clearResume = false)
+            return
+        }
+        if (playingRequest && repeatQueueTrack()) {
+            playIndex(index)
             return
         }
         // 电台按顺序往下放；放到最后一首时先要几首新的再切
@@ -546,22 +559,36 @@ object MusicPlayer {
 
     @Synchronized internal fun playRequest(request: BilibiliRequests.Request) {
         if (listening || !BilibiliRequests.remove(request)) return
-        saveResume()
-        playingRequest = true
+        startRequest(request)
+    }
+
+    private fun startRequest(request: BilibiliRequests.Request) {
+        val origin = requestOrigin ?: run {
+            saveResume()
+            if (active && index in queue.indices) RequestOrigin.PLAYLIST else RequestOrigin.IDLE
+        }
+        activeRequest = ActiveRequest(request, origin)
         startTrack(request.track)
     }
 
     private fun advanceRequest(): Boolean {
         val request = BilibiliRequests.poll() ?: return false
-        saveResume()
-        playingRequest = true
-        startTrack(request.track)
+        startRequest(request)
         return true
     }
 
-    @Synchronized internal fun prefetchRequests() {
-        if (state != State.PLAYING && state != State.PAUSED) return
+    private fun repeatQueueTrack(): Boolean {
+        val track = queue.getOrNull(index) ?: return false
+        return if (Fanqie.owns(track)) Fanqie.repeatChapter else repeatOne
+    }
+
+    @Synchronized internal fun tickRequests() {
         val first = BilibiliRequests.first()
+        if (!active && !playingRequest) {
+            if (first != null && BilibiliRequests.autoQueue && !listening && !external) advanceRequest()
+            return
+        }
+        if (state != State.PLAYING && state != State.PAUSED) return
         if (prefetchedRequest !== first) {
             prefetchedRequest = first
             schedulePrefetch(generation)
@@ -691,7 +718,7 @@ object MusicPlayer {
         audio = null
         current = null
         Fanqie.trackChanged(null)
-        playingRequest = false
+        activeRequest = null
         prefetchedRequest = null
         currentQuality = null
         fromCache = false
@@ -712,7 +739,7 @@ object MusicPlayer {
             audio = null
             currentQuality = null
             fromCache = false
-            playingRequest = false
+            activeRequest = null
         }
         if (stationQueue != null || !sameTrack) {
             val candidates = stationQueue?.takeIf { it.isNotEmpty() } ?: queue
@@ -748,7 +775,9 @@ object MusicPlayer {
 
     @Synchronized internal fun finishAppleTrack() {
         if (current?.source != MusicSource.APPLE) return
-        if (repeatOne && !playingRequest) playIndex(index) else next()
+        if (!playingRequest && repeatOne) {
+            if (!advanceRequest()) playIndex(index)
+        } else next()
     }
 
     /**
@@ -765,6 +794,7 @@ object MusicPlayer {
         audio = null
         prepared = null
         prefetchRequest = null
+        activeRequest = null
         queue = tracks
         reorderedPlaylist = null
         radio = null
@@ -1445,6 +1475,8 @@ object MusicPlayer {
         if (gen != generation || !prefetchEnabled) return
         val requestTrack = BilibiliRequests.first()?.track
         val track = requestTrack ?: run {
+            if (requestOrigin == RequestOrigin.IDLE) return
+            if (playingRequest && repeatQueueTrack()) return@run queue[index]
             if (radio != null) return
             if (current?.let(Fanqie::owns) == true) {
                 if (Fanqie.repeatChapter) return

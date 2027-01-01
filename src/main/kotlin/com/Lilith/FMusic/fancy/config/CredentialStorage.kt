@@ -146,7 +146,7 @@ internal class CredentialStorage(private val legacy: Path, private val privateRo
 
     companion object {
         private val files = listOf("netease_cookie.txt", "qq_session.json", "kugou_session.json", "kugou_device.json",
-            "bilibili/cookie.json", "bilibili/device.properties", "apple-account",
+            "bilibili/cookie.json", "bilibili/qr.json", "bilibili/device.properties", "apple-account",
             "qq_session.json.tmp", "kugou_session.json.tmp", "kugou_device.json.tmp")
         private val emptyTemplates = mapOf("netease_cookie.txt" to setOf(""), "bilibili/cookie.json" to setOf("", "[]"))
 

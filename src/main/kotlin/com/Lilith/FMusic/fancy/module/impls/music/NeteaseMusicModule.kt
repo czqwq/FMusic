@@ -6,6 +6,12 @@ import com.Lilith.FMusic.fancy.events.TickEvent
 import com.Lilith.FMusic.fancy.events.HudRenderEvent
 import com.Lilith.FMusic.fancy.events.WorldRenderEndEvent
 import com.Lilith.FMusic.fancy.FancyClient
+import com.Lilith.FMusic.fancy.music.BilibiliRequests
+import com.Lilith.FMusic.fancy.music.RequestCommand
+import com.Lilith.FMusic.fancy.musicui.DanmakuHud
+import com.Lilith.FMusic.fancy.musicui.RequestQueueHud
+import com.Lilith.FMusic.fancy.mc1710.HudAnchor
+import com.Lilith.FMusic.fancy.module.values.TextValue
 import com.Lilith.FMusic.fancy.i18n.I18n
 import com.Lilith.FMusic.fancy.module.Category
 import com.Lilith.FMusic.fancy.module.Module
@@ -178,7 +184,16 @@ class NeteaseMusicModule : Module() {
     @ModuleValue internal val browserBingSuggestions = BooleanValue(false)
     @ModuleValue private val hudQueueX = FloatValue(-1f, 1f, -1f, 4)
     @ModuleValue private val hudQueueY = FloatValue(-1f, 1f, -1f, 4)
-    private val queueAnchor = com.Lilith.FMusic.fancy.mc1710.HudAnchor(hudQueueX, hudQueueY)
+    @ModuleValue("Queue scale", "Drag the bottom right corner with the HUD cursor")
+    internal val requestQueueScale = FloatValue(0.65f, 1.8f, 1f, 2)
+
+    @ModuleValue("Queue rows", "Scroll over the queue with the HUD cursor to see more songs")
+    internal val requestQueueRows = IntValue(1, 10, 4)
+
+    private val requestHud = RequestQueueHud(hudQueueX, hudQueueY, requestQueueScale)
+    @ModuleValue private val hudNearbyX = FloatValue(-1f, 1f, -1f, 4)
+    @ModuleValue private val hudNearbyY = FloatValue(-1f, 1f, -1f, 4)
+    private val nearbyAnchor = HudAnchor(hudNearbyX, hudNearbyY)
 
     @ModuleValue("Volume normalization", "Keep songs at a similar loudness")
     private val normalize = BooleanValue(true)
@@ -223,9 +238,16 @@ class NeteaseMusicModule : Module() {
         )
     }
 
+    internal fun syncKeys() = FancyMusic.instance.platform.syncKeyBindings(keyBindings)
+
+    internal fun bindKey(value: IntValue, code: Int) {
+        value.setValue(allowedPlayerKey(code))
+        syncKeys()
+    }
+
     fun resetKeyBinding(value: IntValue) {
         val binding = keyBindings.firstOrNull { it.value === value } ?: return
-        value.setValue(binding.action.defaultKey)
+        bindKey(value, binding.action.defaultKey)
     }
 
     /** 快捷键的显示名（没绑定返回空字符串）：播放栏的悬浮提示用 */
@@ -260,12 +282,15 @@ class NeteaseMusicModule : Module() {
     }
 
     override fun onEnable() {
+        updateRequestSettings()
+        BilibiliRequests.loadFilters(hiddenViewers.value, restrictedViewers.value)
         NeteaseApi.ensureCookieFile()
         installShutdownSave()
     }
 
     override fun onDisable() {
-        com.Lilith.FMusic.fancy.music.BilibiliRequests.disconnect()
+        BilibiliRequests.disconnect()
+        com.Lilith.FMusic.fancy.musicui.DanmakuImages.clear()
         focusPauseToken = null
         MusicPlayer.focusGain = 1f
         // 关闭模块不是"用户主动停止"，保留续播记录，下次打开模块 / 重启游戏还能接着放
@@ -458,55 +483,56 @@ class NeteaseMusicModule : Module() {
         }
     }
 
+    internal val danmakuHud = DanmakuHud()
+
     internal fun renderListeningHud(hidden: Boolean) {
         if (!enabled) return
         com.Lilith.FMusic.fancy.music.AppleWebPlayer.tick()
-        val requests = com.Lilith.FMusic.fancy.music.BilibiliRequests
-        val queue = if (bilibiliHud.get() && (!hidden || requestsWithF1.get())) requests.queue() else emptyList()
-        val connected = bilibiliHud.get() && (!hidden || requestsWithF1.get()) && requests.connectedRoom != null
+        danmakuHud.render(this, hidden && !requestsWithF1.get())
+        if (bilibiliHud.get() && (!hidden || requestsWithF1.get())) {
+            requestHud.render(requestQueueRows.value)
+        }
         val peer = com.Lilith.FMusic.fancy.rooms.ListeningClient.view?.target
             ?.takeIf { !it.room && MusicPlayer.listening && nearbyNotice.get() && (!hidden || nearbyWithF1.get()) }
-        if (!connected && queue.isEmpty() && peer == null) return
+            ?: return
         val gfx = FancyClient.gfx
         val platform = FancyClient.platform
-        val width = platform.windowWidth / platform.guiScale.coerceAtLeast(1)
+        val scale = platform.guiScale.coerceAtLeast(1)
+        val width = platform.windowWidth / scale
         val panel = (width - 16).coerceIn(0, 195)
         if (panel < 40) return
-        val lines = buildList {
-            if (connected || queue.isNotEmpty()) {
-                add("${com.Lilith.FMusic.fancy.i18n.I18n.text("Request queue")} · ${queue.size}")
-                if (MusicPlayer.requestPlaying) MusicPlayer.current?.let { add("▶ ${it.name}") }
-                queue.take(4).forEach { add("• ${it.track.name}") }
-            }
-            if (peer != null) add(com.Lilith.FMusic.fancy.i18n.I18n.format("Listening nearby: %s", peer.peer.name))
-        }
+        val line = I18n.format("Listening nearby: %s", peer.peer.name)
         gfx.guarded {
             val hud = gfx.hud
             hud.begin()
             try {
-                val height = platform.windowHeight / platform.guiScale.coerceAtLeast(1)
-                val box = queueAnchor.place(panel.toFloat(), lines.size * 11f + 8f,
-                    width.toFloat(), height.toFloat(), 5f, 52f)
+                val box = nearbyAnchor.place(panel.toFloat(), 19f,
+                    width.toFloat(), platform.windowHeight.toFloat() / scale, 5f, 24f)
                 val x = box.x.toInt()
                 val y = box.y.toInt()
                 val font = net.minecraft.client.Minecraft.getMinecraft().fontRenderer
-                hud.rect(x, y, x + panel, y + lines.size * 11 + 8, 0xA0151720.toInt())
-                lines.forEachIndexed { i, line ->
-                    hud.text(font.trimStringToWidth(line, panel - 12), x + 6f, y + 5f + i * 11f, 0xFFF2EEF4.toInt(), true)
-                }
+                hud.rect(x, y, x + panel, y + 19, 0xA0151720.toInt())
+                hud.text(font.trimStringToWidth(line, panel - 12), x + 6f, y + 5f, 0xFFF2EEF4.toInt(), true)
             } finally {
                 hud.end()
             }
         }
     }
 
+    private var feedSession = 0L
+
     @EventHandler
     fun onTick(e: TickEvent) {
         // 即使播放器被关闭，也要初始化并保存界面语言。
         applyLanguage()
+        val session = BilibiliRequests.live.session
+        if (feedSession != session) {
+            com.Lilith.FMusic.fancy.musicui.DanmakuImages.clear()
+            feedSession = session
+        }
         MusicSources.selected = MusicSource.values()[musicSource.value]
         com.Lilith.FMusic.fancy.music.MusicCache.configure(cacheDirectory.value)
-        FancyMusic.instance.platform.syncKeyBindings(keyBindings)
+        syncKeys()
         UpdateChecker.tick(checkUpdates.get())
         // 别的播放器：开关变了才启动 / 关掉后台读取
         SystemMedia.enabled = enabled && systemMedia.get()
@@ -526,7 +552,6 @@ class NeteaseMusicModule : Module() {
         val selectedNeteaseQuality = NeteaseQuality.fromSetting(neteaseQuality.value)
         if (MusicPlayer.neteaseQuality != selectedNeteaseQuality) MusicPlayer.switchNeteaseQuality(selectedNeteaseQuality)
         MusicPlayer.prefetchEnabled = prefetchNext.get()
-        MusicPlayer.prefetchRequests()
         MusicPlayer.audioBufferMs = audioBuffer.value.toInt()
         ResumeStore.enabled = enabled && resumeSession.get()
         MusicPlayer.shuffle = shuffle.get()
@@ -534,6 +559,7 @@ class NeteaseMusicModule : Module() {
         MusicPlayer.repeatOne = repeatOne.get()
 
         MusicPlayer.normalize = normalize.get()
+        MusicPlayer.tickRequests()
 
         // 环境音效：设置和玩家周围的环境交给解码线程
         val envOn = envAudio.get()
@@ -563,7 +589,7 @@ class NeteaseMusicModule : Module() {
         // 打开键额外支持主菜单；其他播放快捷键仍只在世界内响应。
         val platform = FancyMusic.instance.platform
         val inGame = platform.inGame
-        val down = try { platform.isKeyDown(openKey.value) } catch (_: Exception) { false }
+        val down = openKey.value != Keys.NONE && try { platform.isKeyDown(openKey.value) } catch (_: Exception) { false }
         val open = down && !wasDown && (inGame || platform.inMainMenu)
         wasDown = down
         if (open) platform.openMusicScreen()
@@ -576,6 +602,47 @@ class NeteaseMusicModule : Module() {
             hotkeyDown[key] = now
         }
     }
+
+    @ModuleValue("Live chat HUD", "Show recent messages while connected")
+    internal val chatHud = BooleanValue(true)
+
+    @ModuleValue("Scrolling chat", "Move chat across the top of the game")
+    internal val scrollingChat = BooleanValue(false)
+
+    @ModuleValue("Chat rows", "Maximum visible rows in the chat panel")
+    internal val chatRows = IntValue(3, 12, 7)
+
+    @ModuleValue("Chat background", "Opacity of the live chat panel")
+    internal val chatOpacity = FloatValue(0.1f, 1f, 0.62f, 2)
+
+    @ModuleValue("Chat X", "Horizontal position of the chat panel")
+    internal val chatX = FloatValue(0f, 1f, 0.985f, 3)
+
+    @ModuleValue("Chat Y", "Vertical position of the chat panel")
+    internal val chatY = FloatValue(0f, 1f, 0.48f, 3)
+
+    internal val chatAnchor = com.Lilith.FMusic.fancy.mc1710.HudAnchor(chatX, chatY)
+
+    @ModuleValue internal val hiddenViewers = TextValue()
+    @ModuleValue internal val restrictedViewers = TextValue()
+
+    @ModuleValue("Scrolling lanes", "Number of rows for moving messages")
+    internal val chatLanes = IntValue(1, 8, 4)
+
+    @ModuleValue("Crossing time", "Seconds to cross the screen")
+    internal val chatSeconds = IntValue(4, 15, 8)
+
+    @ModuleValue("Command prefixes")
+    internal val requestPrefixes = TextValue(RequestCommand.DEFAULT)
+
+    @ModuleValue("Command suffix")
+    internal val requestSuffix = TextValue()
+
+    @ModuleValue("Auto-queue first result", "Queue the first match automatically. Turn off to choose between versions.")
+    internal val autoQueueRequests = BooleanValue(true)
+
+    internal fun updateRequestSettings() =
+        BilibiliRequests.configure(requestPrefixes.value, requestSuffix.value, autoQueueRequests.get())
 
     @ModuleValue("Bilibili request HUD", "Show the live request queue on screen")
     internal val bilibiliHud = BooleanValue(false)

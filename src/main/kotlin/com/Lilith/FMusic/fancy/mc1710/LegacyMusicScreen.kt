@@ -37,6 +37,7 @@ class LegacyMusicScreen(
         screen.go(page)
     }
 
+    internal fun captureRequests(name: String) = screen.captureRequests(name)
     internal fun captureCredentialStorage() = screen.captureCredentialStorage()
     internal fun captureAppearanceSettings() = screen.captureAppearanceSettings()
     internal fun captureChooseAppearance(mode: PlayerAppearance) = screen.captureChooseAppearance(mode)
@@ -113,6 +114,7 @@ class LegacyMusicScreen(
     }
 
     override fun onGuiClosed() {
+        screen.leaveRequests()
         screen.cancelWindowDrag()
         screen.ui.cancelTextDrag()
         NativeCursor.close(this)

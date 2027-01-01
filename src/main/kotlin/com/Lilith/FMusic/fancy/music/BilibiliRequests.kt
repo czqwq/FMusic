@@ -4,7 +4,7 @@ import com.Lilith.FMusic.fancy.FancyMusic
 import com.Lilith.FMusic.server.bili.bilibili.BilibiliLiveClient
 import com.Lilith.FMusic.server.bili.bilibili.CookieStore
 import com.Lilith.FMusic.server.bili.config.PluginSettings
-import com.Lilith.FMusic.server.bili.request.DanmakuMessage
+import com.Lilith.FMusic.server.bili.json.JsonValue
 import java.net.URI
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -19,6 +19,9 @@ internal object BilibiliRequests {
     private val entries = mutableListOf<Request>()
     private val candidates = mutableListOf<Result>()
     private val viewers = LinkedHashMap<Long, Long>()
+    private val recent = LinkedHashMap<Long, LiveDanmaku>()
+    private val hidden = linkedSetOf<Long>()
+    private val restricted = linkedSetOf<Long>()
     private val connectionLock = Any()
     @Volatile private var client: BilibiliLiveClient? = null
     @Volatile private var epoch = 0L
@@ -28,11 +31,55 @@ internal object BilibiliRequests {
         private set
     @Volatile var status = ""
         private set
-    private val prefixes = listOf("/song", "/点歌", "点歌")
+    private val feed = LiveFeed()
+    val live get() = feed.snapshot
+    @Volatile var command = RequestCommand()
+        private set
+
+    @Volatile var autoQueue = true
+        private set
+
+    fun configure(prefixes: String, suffix: String, autoQueue: Boolean) {
+        this.autoQueue = autoQueue
+        if (command.prefixes != prefixes || command.suffix != suffix) command = RequestCommand(prefixes, suffix)
+    }
+
+    @Synchronized fun loadFilters(chat: String, requests: String) {
+        fun restore(ids: MutableSet<Long>, value: String) {
+            ids.clear()
+            value.split(',').mapNotNull { it.toLongOrNull() }.filter { it > 0 }.forEach { ids.add(it) }
+        }
+        restore(hidden, chat)
+        restore(restricted, requests)
+    }
+
+    @Synchronized fun isFiltered(uid: Long, chat: Boolean) = uid in if (chat) hidden else restricted
+
+    @Synchronized fun toggleFilter(uid: Long, chat: Boolean): String {
+        val ids = if (chat) hidden else restricted
+        if (uid > 0L && !ids.remove(uid)) {
+            ids.add(uid)
+            if (chat) feed.hide(uid)
+        }
+        return ids.joinToString(",")
+    }
+
+    @Synchronized fun people(): List<LiveDanmaku> = recent.values.toList().asReversed() +
+        (hidden + restricted).filterNot(recent::containsKey).map { LiveDanmaku("", "", uid = it) }
+
+    @Synchronized fun clearChat() = feed.clear()
 
     val state get() = client?.state() ?: BilibiliLiveClient.State.STOPPED
     val error get() = client?.lastError().orEmpty()
     val connectedRoom get() = client?.realRoomId()?.takeIf { it > 0L }
+    @Volatile var activeCookies: CookieStore? = null
+        private set
+
+    fun refreshLogin() = synchronized(connectionLock) {
+        BiliModeration.reset()
+        client?.reconnect()
+    }
+
     val cookiePath get() = FancyMusic.instance.credentials.path("bilibili/cookie.json")
 
     fun connect(roomId: Long) = synchronized(connectionLock) {
@@ -47,37 +94,51 @@ internal object BilibiliRequests {
         val settings = PluginSettings.forClient(roomId)
         val directory = try {
             FancyMusic.instance.credentials.path("bilibili/device.properties")
+            FancyMusic.instance.credentials.path("bilibili/qr.json")
             cookiePath.parent
         } catch (_: java.io.IOException) {
             status = "Unable to open credential storage"
             return@synchronized
         }
-        val cookies = CookieStore(directory.toFile(), settings.cookieFile)
-        client = BilibiliLiveClient(settings, cookies) { receive(it, token, false) }.also { it.start() }
+        val cookies = CookieStore(directory.toFile(), settings.cookieFile, "qr.json")
+        activeCookies = cookies
+        client = BilibiliLiveClient.forLiveRoom(settings, cookies) { receiveEvent(it, token) }
+        client?.start()
     }
 
     fun disconnect() = synchronized(connectionLock) {
         synchronized(this) {
             epoch++
+            feed.clear()
+            recent.clear()
+            BiliModeration.reset()
+            result = null
+            status = ""
             viewers.clear()
             lastRequest = 0L
         }
         client?.stop()
         client = null
+        activeCookies = null
         room = 0L
         search.queue.clear()
     }
 
-    fun simulate(text: String) = receive(DanmakuMessage(-1L, "", text, 0L), epoch, true)
-
-    internal fun keyword(text: String): String? {
-        val trimmed = text.trim()
-        val prefix = prefixes.firstOrNull {
-            trimmed.startsWith(it, ignoreCase = true) && trimmed.length > it.length &&
-                (it == "点歌" || trimmed[it.length].isWhitespace())
-        } ?: return null
-        return trimmed.substring(prefix.length).trim().takeIf { it.isNotEmpty() && it.length <= 256 }
+    @Synchronized fun simulate(text: String) {
+        val content = LiveDanmaku.clean(text).ifEmpty { return }
+        receive(LiveDanmaku("", content, uid = -1), epoch, true)
     }
+
+    @Synchronized internal fun receiveEvent(body: JsonValue, token: Long = epoch) {
+        if (token != epoch) return
+        if (body.get("cmd").asString("") == "WATCHED_CHANGE") {
+            feed.watched(body.get("data").get("num").asLong(-1))
+            return
+        }
+        receive(LiveDanmaku.decode(body, client?.anchorUid() ?: 0L) ?: return, token, false)
+    }
+
+    internal fun keyword(text: String): String? = command.parse(text)
 
     internal fun songId(query: String): Long? {
         if (query.all { it in '0'..'9' }) return query.toLongOrNull()?.takeIf { it > 0L }
@@ -89,8 +150,18 @@ internal object BilibiliRequests {
             ?.substringAfter('=')?.takeIf { it.all { c -> c in '0'..'9' } }?.toLongOrNull()?.takeIf { it > 0L }
     }
 
-    @Synchronized private fun receive(message: DanmakuMessage, token: Long, simulated: Boolean) {
-        if (token != epoch) return
+    private fun receive(message: LiveDanmaku, token: Long, simulated: Boolean) {
+        if (message.uid > 0) {
+            val previous = recent.remove(message.uid)
+            recent[message.uid] = if (previous == null) message else message.copy(
+                user = message.user.ifBlank { previous.user },
+                admin = if (message.kind == LiveDanmaku.Kind.CHAT) message.admin else previous.admin || message.admin,
+                anchor = previous.anchor || message.anchor,
+                media = message.media.copy(avatar = message.media.avatar.ifBlank { previous.media.avatar }))
+            if (recent.size > 100) recent.remove(recent.keys.first())
+        }
+        if (message.uid !in hidden) feed.append(recent[message.uid] ?: message)
+        if (message.kind != LiveDanmaku.Kind.CHAT || message.uid in restricted || message.media.sticker.isNotEmpty()) return
         val query = keyword(message.text) ?: return
         val now = System.nanoTime()
         if (!simulated) {
@@ -101,7 +172,7 @@ internal object BilibiliRequests {
             if (viewers.size > 512) viewers.remove(viewers.keys.first())
             lastRequest = now
         }
-        val viewer = message.username.filter { !it.isISOControl() && it != '§' }.take(48)
+        val viewer = message.user
         search.execute {
             val tracks = runCatching {
                 val id = songId(query)
@@ -112,17 +183,22 @@ internal object BilibiliRequests {
                 }
             }.getOrDefault(emptyList())
             synchronized(this) {
-                if (token != epoch) return@synchronized
-                result = Result(query, viewer, tracks)
-                status = when (tracks.size) {
-                    0 -> "No matching requests"
-                    1 -> if (add(tracks[0], viewer)) "Request queued" else status
-                    else -> {
-                        candidates.add(Result(query, viewer, tracks))
-                        if (candidates.size > 8) candidates.removeAt(0)
-                        "Choose a song version"
-                    }
-                }
+                if (token != epoch || message.uid in restricted) return@synchronized
+                acceptResult(Result(query, viewer, tracks))
+            }
+        }
+    }
+
+    /** Only enqueue here. Playback runs under the player lock, never inside the search callback. */
+    @Synchronized internal fun acceptResult(match: Result) {
+        result = match
+        when {
+            match.tracks.isEmpty() -> status = "No matching requests"
+            autoQueue || match.tracks.size == 1 -> add(match.tracks.first(), match.viewer)
+            else -> {
+                candidates.add(match)
+                if (candidates.size > 8) candidates.removeAt(0)
+                status = "Choose a song version"
             }
         }
     }
@@ -136,6 +212,8 @@ internal object BilibiliRequests {
         status = "Request queued"
         return true
     }
+
+    @Synchronized fun queueSize() = entries.size
 
     @Synchronized fun queue(): List<Request> = entries.toList()
 

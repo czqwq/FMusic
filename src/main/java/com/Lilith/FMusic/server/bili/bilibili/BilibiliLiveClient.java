@@ -43,6 +43,11 @@ public final class BilibiliLiveClient {
 
     private static final byte[] DANMU_MSG_MARKER = "DANMU_MSG".getBytes(Strings.UTF_8);
 
+    private static final byte[][] LIVE_EVENTS = { DANMU_MSG_MARKER, "SEND_GIFT".getBytes(Strings.UTF_8),
+        "SUPER_CHAT_MESSAGE".getBytes(Strings.UTF_8), "GUARD_BUY".getBytes(Strings.UTF_8),
+        "INTERACT_WORD".getBytes(Strings.UTF_8), "WATCHED_CHANGE".getBytes(Strings.UTF_8) };
+
+    private final Consumer<JsonValue> liveEvents;
     private final Supplier<PluginSettings> settingsSource;
     private final CookieStore cookies;
     private final Consumer<DanmakuMessage> requests;
@@ -65,6 +70,7 @@ public final class BilibiliLiveClient {
     private volatile ExecutorService supervisor;
     private volatile String connectedHost = "";
     private volatile long connectedAt;
+    private volatile long anchorUid;
     private volatile String lastError = "";
     private volatile PluginSettings prefixSettings;
     private volatile byte[][] prefixPatterns = new byte[0][];
@@ -74,6 +80,7 @@ public final class BilibiliLiveClient {
             plugin::getSettings,
             cookies,
             requests::acceptDanmaku,
+            null,
             plugin::debug,
             plugin::info,
             plugin::warning,
@@ -81,15 +88,38 @@ public final class BilibiliLiveClient {
     }
 
     public BilibiliLiveClient(PluginSettings settings, CookieStore cookies, Consumer<DanmakuMessage> requests) {
-        this(() -> settings, cookies, requests, message -> {}, message -> {}, message -> {}, (level, error) -> {});
+        this(
+            () -> settings,
+            cookies,
+            requests,
+            null,
+            message -> {},
+            message -> {},
+            message -> {},
+            (level, error) -> {});
+    }
+
+    /** Fancy consumes chat and room activity before applying its editable song command. */
+    public static BilibiliLiveClient forLiveRoom(PluginSettings settings, CookieStore cookies,
+        Consumer<JsonValue> events) {
+        return new BilibiliLiveClient(
+            () -> settings,
+            cookies,
+            message -> {},
+            events,
+            message -> {},
+            message -> {},
+            message -> {},
+            (level, error) -> {});
     }
 
     private BilibiliLiveClient(Supplier<PluginSettings> settingsSource, CookieStore cookies,
-        Consumer<DanmakuMessage> requests, Consumer<String> debug, Consumer<String> info, Consumer<String> warning,
-        BiConsumer<Level, Throwable> failure) {
+        Consumer<DanmakuMessage> requests, Consumer<JsonValue> liveEvents, Consumer<String> debug,
+        Consumer<String> info, Consumer<String> warning, BiConsumer<Level, Throwable> failure) {
         this.settingsSource = settingsSource;
         this.cookies = cookies;
         this.requests = requests;
+        this.liveEvents = liveEvents;
         this.debug = debug;
         this.info = info;
         this.warning = warning;
@@ -215,6 +245,7 @@ public final class BilibiliLiveClient {
         BilibiliApiClient api = new BilibiliApiClient(http, cookies);
         RoomInfo room = api.resolveRoom(settings.roomId);
         realRoomId.set(room.realRoomId);
+        anchorUid = room.anchorUid;
         if (room.liveStatus == 0) {
             warning.accept(StatCollector.translateToLocalFormatted("fmusic.log.bili.room_offline", room.realRoomId));
         }
@@ -266,7 +297,7 @@ public final class BilibiliLiveClient {
             settings.network.connectTimeoutMillis,
             settings.network.websocketReadTimeoutMillis,
             settings.network.maxWebSocketFrameBytes,
-            cookies.header());
+            server.host.endsWith(".bilibili.com") ? cookies.header() : "");
         socketEpoch.set(myEpoch);
         SimpleWebSocketClient previous = socket.getAndSet(client);
         if (previous != null && previous != client) {
@@ -347,7 +378,7 @@ public final class BilibiliLiveClient {
         if (message == null) return;
         try {
             if (message.text) {
-                if (!containsBytes(message.payload, DANMU_MSG_MARKER)) {
+                if (!interestedIn(message.payload)) {
                     return;
                 }
                 JsonValue value = Json.parse(new String(message.payload, Strings.UTF_8));
@@ -363,6 +394,10 @@ public final class BilibiliLiveClient {
         }
     }
 
+    private boolean interestedIn(byte[] data) {
+        return liveEvents == null ? containsBytes(data, DANMU_MSG_MARKER) : containsAnyPrefix(data, LIVE_EVENTS);
+    }
+
     private void processPacket(BiliPacket packet) {
         if (packet.operation != BiliPacketCodec.OP_MESSAGE || packet.body.length == 0) {
             return;
@@ -371,11 +406,11 @@ public final class BilibiliLiveClient {
         // Fast path: most packets (gifts, superchats, entries, ...) are not danmaku and
         // most danmaku do not start with a request prefix. Skip string allocation and
         // JSON parsing whenever the raw payload cannot contain a song request at all.
-        if (!containsBytes(data, DANMU_MSG_MARKER)) {
+        if (!interestedIn(data)) {
             return;
         }
         PluginSettings settings = settingsSource.get();
-        if (settings != null && !containsAnyPrefix(data, prefixPatterns(settings))) {
+        if (liveEvents == null && settings != null && !containsAnyPrefix(data, prefixPatterns(settings))) {
             return;
         }
         try {
@@ -389,6 +424,11 @@ public final class BilibiliLiveClient {
     private void processCommand(JsonValue body) {
         String cmd = body.get("cmd")
             .asString("");
+        if (liveEvents != null) {
+            liveEvents.accept(body);
+            if (cmd.startsWith("DANMU_MSG")) danmakuCount.incrementAndGet();
+            return;
+        }
         if (!cmd.startsWith("DANMU_MSG")) {
             return;
         }
@@ -512,6 +552,10 @@ public final class BilibiliLiveClient {
 
     public long reconnectCount() {
         return reconnectCount.get();
+    }
+
+    public long anchorUid() {
+        return anchorUid;
     }
 
     public long realRoomId() {

@@ -34,7 +34,7 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * 设置页（侧栏齿轮）：两个标签 Lyrics / Music & HUD，每个标签是若干分组卡片，两列瀑布流排开。
+ * 设置页（侧栏齿轮）：按用途分类，每个标签是若干分组卡片，两列瀑布流排开。
  * 直接读写各模块的 @ModuleValue，改了立刻生效，ConfigManager 会自动存盘。
  */
 internal class SettingsPage(private val screen: MusicScreen, private val module: NeteaseMusicModule) {
@@ -53,6 +53,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
 
     /** 用 ◀ ▶ 切换的选项：设置名 → 每个值的显示名（从最小值开始） */
     private val choiceLabels = mapOf(
+        "playbackFocus" to listOf("Keep playing", "Pause and resume", "Lower volume"),
         "lyricColors" to listOf("Custom color", "Cover color", "Cover gradient", "Rainbow"),
         "cockpitStyle" to listOf("Lyric panel", "Perspective side display"),
         "cockpitSide" to listOf("Left", "Right"),
@@ -71,7 +72,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     private val audioDropdownHits = mutableListOf<LayoutBounds>()
 
     /** 显示成百分比的选项 */
-    private val percentKeys = setOf("volume", "envStrength", "glowRadius", "posX", "posY", "cockpitTint", "cockpitX", "cockpitY", "lightBackgroundBrightness")
+    private val percentKeys = setOf("requestQueueScale", "chatX", "chatY", "chatOpacity", "backgroundGain", "volume", "envStrength", "glowRadius", "posX", "posY", "cockpitTint", "cockpitX", "cockpitY", "lightBackgroundBrightness")
 
     private val tabs: List<List<Group>> by lazy { buildSettings() }
     private val audioModeSetting: IntValue by lazy { fieldsOf(module).getValue("audioOutput").second as IntValue }
@@ -82,7 +83,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     var captureBrightnessTrack: LayoutBounds? = null
         private set
     private val shownAudioMode: Int get() = captureAudioMode ?: audioModeSetting.value
-    private val tabLabels = listOf("Lyrics", "Music & HUD")
+    private val tabLabels = listOf("Lyrics", "Player", "HUD", "Live", "Hotkeys", "System")
     private val search = TextField(ui, 128, fontSize = 11f)
     private var searchFocused = false
     private var searchRect = LayoutBounds()
@@ -246,7 +247,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
     /** 点到别处时：收起快捷键录制和数值输入 */
     fun onClickElsewhere(hit: Hit?) {
         if (hit?.first !== searchRect) blurSearch()
-        if (openAudioDropdown != null && (hit == null || audioDropdownHits.none { it == hit.first })) closeAudioDropdown()
+        if (openAudioDropdown != null && (hit == null || audioDropdownHits.none { it === hit.first })) closeAudioDropdown()
         if (picker != null && (hit == null || pickerHits.none { it === hit.first })) closePicker()
         if (bindingKey != null && (hit == null || hit.first !in keyButtons)) bindingKey = null
         if (editRow != null && (hit == null || hit.first != editRect.intersect(area))) commitEdit()
@@ -262,7 +263,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             // 上游是在 take 之前逐个 remove 掉；这里按前缀统一跳过，省得以后再加字段时漏一个、
             // 让它掉进"其它 / Hotkeys"组里变成 4 个没意义的滑块。
             // HUD anchors are changed by dragging the visible card.
-            if (f.name.startsWith("window") || f.name.startsWith("hud") && ann.name.isEmpty()) continue
+            if (f.name.startsWith("window") || ann.name.isEmpty() && (f.name.startsWith("hud") || f.name.startsWith("browser"))) continue
             f.isAccessible = true
             val v = f.get(m) ?: continue
             out[f.name] = ann to v
@@ -347,8 +348,14 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         ly.take().let { if (it.isNotEmpty()) lyrics += Group("Other", "More", ly.m, false, it) }
 
         val player = Src(module,
-            deps = mapOf("envRain" to "envAudio", "envStrength" to "envAudio", "envRays" to "envAudio", "systemMediaOffset" to "systemMedia"),
+            deps = mapOf("requestQueueScale" to "bilibiliHud", "requestQueueRows" to "bilibiliHud",
+                "chatRows" to "chatHud", "chatX" to "chatHud", "chatY" to "chatHud",
+                "chatOpacity" to "chatHud", "chatLanes" to "scrollingChat", "chatSeconds" to "scrollingChat",
+                "envRain" to "envAudio", "envStrength" to "envAudio", "envRays" to "envAudio", "systemMediaOffset" to "systemMedia"),
             fmts = mapOf(
+                "requestQueueScale" to ::percent, "chatX" to ::percent, "chatY" to ::percent, "chatOpacity" to ::percent,
+                "backgroundGain" to ::percent, "chatSeconds" to { v -> "${(v as IntValue).value} s" },
+                "trackFade" to { v -> "${(v as IntValue).value} ms" },
                 "volume" to ::percent,
                 "lightBackgroundBrightness" to ::percent,
                 "envStrength" to ::percent,
@@ -363,8 +370,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         // 先取走，免得落进下面的 Hotkeys 组
         val updates = player.take(listOf("checkUpdates"))
         val multiplayer = player.take(listOf("shareNearby", "hearNearby", "shareRoom", "hearRoom", "roomTakeover", "nearbyNotice", "nearbyWithF1"))
-        val requests = player.take(listOf("bilibiliHud", "requestsWithF1"))
-        player.take(listOf("bilibiliRoom"))
+        val requests = player.take(listOf("autoQueueRequests", "bilibiliHud", "requestQueueScale", "requestQueueRows", "requestsWithF1"))
+        player.take(listOf("bilibiliRoom", "requestPrefixes", "requestSuffix"))
         val cacheSettings = player.take(listOf("cacheDirectory"))
         val environment = player.take(listOf("envAudio", "envRain", "envStrength", "envRays"))
         // 别的播放器只在 Windows 10+ 读得到，其它系统不显示
@@ -373,21 +380,35 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val music = listOf(
             Group("Player", "Playback", player.m, false, player.take(listOf("playerAppearance", "lightBackgroundBrightness", "volume", "normalize", "audioQuality", "neteaseQuality", "audioOutput", "audioDevice", "language"))),
             Group("Playback continuity", "Resume, prefetch and buffering", player.m, false, player.take(listOf("resumeSession", "prefetchNext", "audioBuffer"))),
-            Group("Audio cache", "Disk storage", player.m, false, cacheSettings),
-            Group("Credential storage", "Login data", player.m, false, player.take(listOf("credentialsInConfig"))),
+            Group("Background playback", "Playback", player.m, false, player.take(listOf("playbackFocus", "backgroundGain", "trackFade"))),
             Group("Environment audio", "Sound around you", player.m, false, environment),
-            Group("Listening rooms", "Multiplayer sharing", player.m, false, multiplayer),
-            Group("Bilibili requests", "Overlay", player.m, false, requests),
-        ) + listOfNotNull(
-            otherPlayers?.let { Group("Other players", "Windows media", player.m, false, it) },
-        ) + listOf(
-            Group("Hotkeys", "Click, then press a key · Backspace clears", player.m, false, player.take()),
+        ) + listOfNotNull(otherPlayers?.let { Group("Other players", "Windows media", player.m, false, it) })
+        val hud = listOf(
             Group("Song card", "Overlay", card.m, true, card.take()),
             nowPlaying,
             Group("Dynamic Island", "Overlay", island.m, true, island.take()),
+        )
+        val live = listOf(
+            Group("Live chat HUD", "Bilibili requests", player.m, false,
+                player.take(listOf("chatHud", "chatRows", "chatOpacity", "chatX", "chatY"))),
+            Group("Scrolling chat", "Bilibili requests", player.m, false,
+                player.take(listOf("scrollingChat", "chatLanes", "chatSeconds"))),
+            Group("Request queue", "Bilibili requests", player.m, false, requests),
+            Group("Listening rooms", "Multiplayer sharing", player.m, false, multiplayer),
+        )
+        val keys = listOf(
+            Group("Panels and HUD", "Synced with Minecraft controls", player.m, false,
+                player.take(listOf("openKey", "keyBrowser", "keyCursor", "keyLyrics"))),
+            Group("Playback", "Synced with Minecraft controls", player.m, false,
+                player.take(listOf("keyPause", "keyPrev", "keyNext", "keyVolUp", "keyVolDown"))),
+        )
+        val system = mutableListOf(
+            Group("Audio cache", "Disk storage", player.m, false, cacheSettings),
+            Group("Credential storage", "Login data", player.m, false, player.take(listOf("credentialsInConfig"))),
             Group("Updates", "GitHub releases", player.m, false, updates),
         )
-        return listOf(lyrics, music)
+        player.take().let { if (it.isNotEmpty()) system += Group("Other", "More", player.m, false, it) }
+        return listOf(lyrics, music, hud, live, keys, system)
     }
 
     // ---------------------------------------------------------------- 绘制
@@ -813,10 +834,10 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         }
     }
 
-    /** 标签：Lyrics / Music & HUD。红色选中块用弹簧滑过去，滑动时被拉长一点；文字颜色跟着渐变 */
+    /** 分类标签。红色选中块用弹簧滑过去，滑动时被拉长一点；文字颜色跟着渐变 */
     private fun drawTabs(page: LayoutBounds) {
         val names = tabLabels.map(I18n::text)
-        val tabW = 104f
+        val tabW = minOf(82f, (page.width - 110f) / names.size)
         val bar = LayoutBounds(page.right - tabW * names.size - 8f, page.y + 2f, tabW * names.size + 8f, 32f)
         ui.card(bar, ui.colors.card, 11f)
         val p = tabPill.tick(ScreenState.settingsTab.toFloat())
@@ -990,6 +1011,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
                 val toggle = LayoutBounds(cx, cy - 10f, 34f, 20f)
                 ui.toggleSwitch(toggle, v.get(), clip, key = v) {
                     v.toggle()
+                    if (v === module.autoQueueRequests) module.updateRequestSettings()
                     if (credentialRow) FancyMusic.instance.configManager.saveIfChanged()
                 }
                 ui.tip(toggle.expand(4f, 4f), if (r.desc.isNotEmpty()) I18n.text(r.desc) else I18n.text(r.label))
@@ -1139,6 +1161,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         ui.text(if (isOpen) "⌃" else "⌄", box.right - 15f, box.y + 7f, 13f, ui.colors.secondary)
         ui.tip(box, I18n.text(r.desc))
         val hit = box.intersect(clip)
+        audioDropdownHits += hit
         ui.hits += hit to {
             if (openAudioDropdown == r.key) closeAudioDropdown() else {
                 closePicker()
@@ -1150,7 +1173,6 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
             }
         }
         if (isOpen) {
-            audioDropdownHits += box
             audioDropdownAnchor = box
             audioDropdownOptions = options
             audioDropdownValue = selectedValue
@@ -1214,8 +1236,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         }
         // Row hits come before the panel hit so the background only absorbs clicks on empty space.
         hits += panel to {}
-        audioDropdownHits += panel
-        audioDropdownHits += hits.map { it.first }
+        for (hit in hits) audioDropdownHits += hit.first
         ui.hits.addAll(0, hits)
     }
 
@@ -1426,8 +1447,8 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         if (v != null) {
             when {
                 keyCode == Keys.ESCAPE -> {}
-                (keyCode == Keys.BACK || keyCode == Keys.DELETE) && v.minRange <= 0 -> v.setValue(0)
-                keyCode != 0 -> v.setValue(keyCode)
+                (keyCode == Keys.BACK || keyCode == Keys.DELETE) && v.minRange <= 0 -> module.bindKey(v, Keys.NONE)
+                keyCode != 0 -> module.bindKey(v, keyCode)
             }
             bindingKey = null
             return true
@@ -1449,7 +1470,7 @@ internal class SettingsPage(private val screen: MusicScreen, private val module:
         val value = bindingKey ?: return false
         // 左键 / 右键不能绑（绑上以后界面点不了），照常当点击处理
         if (allowedPlayerKey(Keys.mouse(button)) == Keys.NONE) return false
-        value.setValue(Keys.mouse(button))
+        module.bindKey(value, Keys.mouse(button))
         bindingKey = null
         return true
     }
