@@ -10,7 +10,7 @@ import cpw.mods.fml.client.registry.ClientRegistry
 /** saveOptions() 会把所有按键（包括其他模组的）写回 options.txt，所以只在我们的按键真的变了时才保存（issue #18） */
 object LegacyKeyBindings {
     private val mappings by lazy {
-        PlayerAction.values().associateWith { KeyBinding(it.translationKey, it.defaultKey, "key.categories.fmusic_dango") }
+        PlayerAction.values().associateWith { KeyBinding(it.translationKey, it.defaultKey, "key.categories.fmusic") }
     }
     private var registered = false
     private var links: List<KeyBindingLink>? = null

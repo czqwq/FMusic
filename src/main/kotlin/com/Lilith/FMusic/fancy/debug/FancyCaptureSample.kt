@@ -46,7 +46,13 @@ internal class FancyCaptureSample {
 
     private val morning = NeteaseTrack(102, "海边早班车", listOf("Cove"), 142_000, "")
     private val moon = NeteaseTrack(103, "Moonlit Factory", listOf("Birch"), 199_000, "")
-    val requests = listOf(BilibiliRequests.Request(morning, "Aster"), BilibiliRequests.Request(moon, "Cove"))
-    val versions = BilibiliRequests.Result(track.name, "Birch", listOf(track,
-        NeteaseTrack(104, "灯火越过河流 (Live)", listOf("FM Studio"), 191_000, "")))
+    val requester = "海盐汽水"
+    val requests by lazy { listOf(BilibiliRequests.Request(modern?.favoriteTracks?.get(2) ?: morning, "Aster"),
+        BilibiliRequests.Request(modern?.favoriteTracks?.get(3) ?: moon, "Cove")) }
+    val versions by lazy {
+        val song = modern?.favoriteTracks?.get(4) ?: track
+        BilibiliRequests.Result(song.name, "Birch", listOf(song,
+            NeteaseTrack(104, "${song.name} (Live)", song.artists, 191_000, "")))
+    }
+    val autoRequests by lazy { requests + BilibiliRequests.Request(versions.tracks.first(), versions.viewer) }
 }

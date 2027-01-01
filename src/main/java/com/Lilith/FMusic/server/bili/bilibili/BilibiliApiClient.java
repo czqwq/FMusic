@@ -42,7 +42,9 @@ public final class BilibiliApiClient {
             roomId,
             realRoom,
             data.get("live_status")
-                .asInt(-1));
+                .asInt(-1),
+            data.get("uid")
+                .asLong(0L));
     }
 
     public void ensureDeviceIds() throws IOException {

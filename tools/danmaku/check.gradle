@@ -1,0 +1,18 @@
+// From the repository root: .\gradlew.bat --offline -I tools/danmaku/check.gradle danmakuCheck
+// Keep this standalone program separate from JUnit's test discovery.
+allprojects { project ->
+    if (project != project.rootProject) return
+    project.pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
+        def tests = project.sourceSets.create("danmaku")
+        tests.kotlin.srcDir("tools/danmaku")
+        def compilations = project.extensions.getByName("kotlin").target.compilations
+        compilations.getByName("danmaku").associateWith(compilations.getByName("main"))
+        project.tasks.register("danmakuCheck", JavaExec) {
+            group = "verification"
+            description = "Run local Danmaku checks with synthetic messages and disposable credentials."
+            // Reuse the game's test runtime (including Gson), but compile the probe separately.
+            classpath = tests.output + project.sourceSets.test.runtimeClasspath
+            mainClass.set("com.Lilith.FMusic.fancy.music.DanmakuTestKt")
+        }
+    }
+}

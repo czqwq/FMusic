@@ -15,7 +15,16 @@ import kotlin.math.roundToInt
 
 /** A rendered card registers its actual bounds, including the module's own drawing scale.
  * Negative settings preserve the original pixel offsets until the first drag. */
-internal class HudAnchor(private val x: FloatValue, private val y: FloatValue) {
+internal class HudAnchor(
+    private val x: FloatValue,
+    private val y: FloatValue,
+    private val zoom: FloatValue? = null,
+    val scroll: ((Int) -> Unit)? = null,
+) {
+    private val initialZoom = zoom?.value
+    private var resize: Resize? = null
+    private class Resize(val x: Float, val y: Float, val width: Float, val height: Float, val scale: Float)
+    val resizable get() = zoom != null
     private val initialX = x.value
     private val initialY = y.value
     private var left = 0f
@@ -53,9 +62,24 @@ internal class HudAnchor(private val x: FloatValue, private val y: FloatValue) {
     fun grab(mx: Int, my: Int) {
         dx = mx - left
         dy = my - top
+        resize = if (zoom != null && dx >= w - HANDLE && dy >= h - HANDLE)
+            Resize(left, top, w, h, zoom.value) else null
     }
 
     fun drag(mx: Int, my: Int) {
+        val start = resize
+        if (start != null && zoom != null) {
+            // Project the pointer movement onto the diagonal. Always measure from the initial grab.
+            val size = start.width * start.width + start.height * start.height
+            val change = (mx - start.x - dx) * start.width + (my - start.y - dy) * start.height
+            zoom.setValue(start.scale * (1f + change / size))
+            val ratio = zoom.value / start.scale
+            val freeX = travelX + w - start.width * ratio
+            val freeY = travelY + h - start.height * ratio
+            x.setValue(if (freeX > 0f) start.x / freeX else 0f)
+            y.setValue(if (freeY > 0f) start.y / freeY else 0f)
+            return
+        }
         if (travelX > 0f) x.setValue(((mx - dx) / travelX).coerceIn(0f, 1f))
         if (travelY > 0f) y.setValue(((my - dy) / travelY).coerceIn(0f, 1f))
     }
@@ -63,6 +87,7 @@ internal class HudAnchor(private val x: FloatValue, private val y: FloatValue) {
     fun reset() {
         x.setValue(initialX)
         y.setValue(initialY)
+        initialZoom?.let { zoom?.setValue(it) }
     }
 
     fun outline() {
@@ -75,7 +100,13 @@ internal class HudAnchor(private val x: FloatValue, private val y: FloatValue) {
         LegacyHud.rect(l, b - 1, r, b, color)
         LegacyHud.rect(l, t, l + 1, b, color)
         LegacyHud.rect(r - 1, t, r, b, color)
+        if (resizable) {
+            LegacyHud.rect(r - HANDLE, b - 3, r, b, color)
+            LegacyHud.rect(r - 3, b - HANDLE, r, b, color)
+        }
     }
+
+    private companion object { const val HANDLE = 9 }
 }
 
 /** Hold the configured key to release the mouse. Only one HUD element can own a drag. */
@@ -99,7 +130,8 @@ internal class HudCursorScreen(private val keyHeld: () -> Boolean = { pressed() 
             LegacyHud.begin()
             try {
                 card.outline()
-                val hint = I18n.text("Drag to move · Right-click to reset")
+                val hint = I18n.text(if (card.resizable) "Drag corner to resize · Scroll list · Right-click to reset"
+                    else "Drag to move · Right-click to reset")
                 val x = (mouseX + 8).coerceIn(1, (width - mc.fontRenderer.getStringWidth(hint) - 6).coerceAtLeast(1))
                 val y = if (mouseY < 20) mouseY + 10 else mouseY - 16
                 LegacyHud.rect(x - 2, y - 2, x + mc.fontRenderer.getStringWidth(hint) + 2, y + 10, 0xE2191B26.toInt())
@@ -135,9 +167,13 @@ internal class HudCursorScreen(private val keyHeld: () -> Boolean = { pressed() 
     override fun handleMouseInput() {
         super.handleMouseInput()
         val wheel = Mouse.getEventDWheel()
-        if (wheel != 0 && grabbed == null && mc.currentScreen === this)
-            browser.scroll(Mouse.getEventX() * width / mc.displayWidth, height - Mouse.getEventY() * height / mc.displayHeight - 1,
-                BrowserWheel.normalize(wheel))
+        if (wheel == 0 || grabbed != null || mc.currentScreen !== this) return
+        scrollAt(Mouse.getEventX() * width / mc.displayWidth, height - Mouse.getEventY() * height / mc.displayHeight - 1, wheel)
+    }
+
+    internal fun scrollAt(x: Int, y: Int, wheel: Int) {
+        if (browser.captured || browser.hit(x, y)) return browser.scroll(x, y, BrowserWheel.normalize(wheel))
+        cards.lastOrNull { it.contains(x, y) }?.scroll?.invoke(if (wheel > 0) -1 else 1)
     }
 
     override fun keyTyped(typedChar: Char, keyCode: Int) {
